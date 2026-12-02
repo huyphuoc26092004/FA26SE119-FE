@@ -23,7 +23,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _runMatching() async {
     setState(() => _matching = true);
     try {
-      await ref.refresh(matchesProvider.future);
+      ref.invalidate(matchesProvider);
+      await ref.read(matchesProvider.future);
     } catch (e) {
       if (mounted) toast(context, ApiException.from(e).message);
     } finally {

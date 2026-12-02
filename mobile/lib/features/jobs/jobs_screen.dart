@@ -27,7 +27,7 @@ class JobCard extends ConsumerWidget {
       onTap: () => context.push(Uri(
         path: '/jobs/${job.id}',
         queryParameters: {
-          if (resumeId != null) 'cvId': resumeId!,
+          'cvId': ?resumeId,
           if (careerProfile) 'basis': 'CAREER_PROFILE',
         },
       ).toString()),
@@ -234,7 +234,10 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
               onRefresh: () async {
                 ref.invalidate(jobsProvider(_keyword));
                 ref.invalidate(savedJobListProvider);
-                if (_tab == _Tab.recommended) await ref.refresh(jobRecommendationsProvider(resumeId).future);
+                if (_tab == _Tab.recommended) {
+                  ref.invalidate(jobRecommendationsProvider(resumeId));
+                  await ref.read(jobRecommendationsProvider(resumeId).future);
+                }
               },
               children: [
                 Padding(
