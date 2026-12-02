@@ -71,7 +71,7 @@ class CandidateRepository {
       'workplacePreference': workplacePreference,
       'employmentType': employmentType,
       'profileSummary': profileSummary,
-      if (skills != null) 'skills': skills,
+      'skills': ?skills,
     });
     return CareerProfile.fromJson(asMap(res));
   }
@@ -473,7 +473,7 @@ class CandidateRepository {
 
   Future<ChatConversation> updateConversation(String id, {String? title, String? jobId, String? resumeId}) async =>
       ChatConversation.fromJson(asMap(await api.patch('/assistant/conversations/$id', data: {
-        if (title != null) 'title': title,
+        'title': ?title,
         if (jobId != null) 'related_job_id': jobId.isEmpty ? null : jobId,
         if (resumeId != null) 'related_resume_id': resumeId.isEmpty ? null : resumeId,
       })));

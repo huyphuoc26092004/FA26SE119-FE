@@ -282,8 +282,8 @@ class _AiToolsState extends ConsumerState<_AiTools> {
       if (!mounted) return;
       ref.invalidate(aiTasksProvider);
       ref.invalidate(roadmapsProvider);
-      if (task.resourceId != null && task.resourceId!.isNotEmpty) {
-        context.push('/roadmaps/${task.resourceId}');
+      if (task.resultId != null && task.resultId!.isNotEmpty) {
+        context.push('/roadmaps/${task.resultId}');
       } else {
         toast(context, tr('Đã đưa lộ trình vào hàng đợi AI. Kéo xuống để làm mới sau ít phút.', 'Roadmap queued. Refresh in a moment.'));
       }

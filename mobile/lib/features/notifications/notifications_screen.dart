@@ -57,7 +57,7 @@ class NotificationsScreen extends ConsumerWidget {
     final async = ref.watch(notificationsProvider);
     final announcements = ref.watch(announcementsProvider);
     final unread = ref.watch(unreadCountProvider);
-    final annList = announcements.valueOrNull ?? const <SystemAnnouncement>[];
+    final annList = announcements.value ?? const <SystemAnnouncement>[];
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('Thông báo', 'Notifications')),

@@ -7,7 +7,6 @@ import 'package:go_router/go_router.dart';
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
-import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../widgets/kit.dart';
 
@@ -222,19 +221,26 @@ class _SkillTestState extends ConsumerState<SkillTestScreen> {
                       Text('${i + 1}. ${q.prompt}', style: const TextStyle(fontWeight: FontWeight.w500)),
                       const SizedBox(height: 8),
                       for (final entry in q.options.entries)
-                        RadioListTile<String>(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          value: entry.key,
-                          groupValue: selected,
-                          title: Text('${entry.key}. ${entry.value}'),
-                          onChanged: isDone
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: isDone
                               ? null
-                              : (val) async {
-                                  if (val == null) return;
-                                  setState(() => _answers[q.id] = val);
-                                  await ref.read(repositoryProvider).saveAssessmentAnswer(session.id, q.id, val).catchError((_) {});
+                              : () async {
+                                  setState(() => _answers[q.id] = entry.key);
+                                  await ref.read(repositoryProvider).saveAssessmentAnswer(session.id, q.id, entry.key).catchError((_) {});
                                 },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+                            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Icon(
+                                selected == entry.key ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                                size: 20,
+                                color: selected == entry.key ? AppColors.brand : AppColors.subtle,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(child: Text('${entry.key}. ${entry.value}')),
+                            ]),
+                          ),
                         ),
                       if (isDone && q.explanation != null)
                         Padding(
