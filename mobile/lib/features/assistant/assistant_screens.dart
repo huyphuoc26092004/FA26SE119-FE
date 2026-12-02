@@ -162,14 +162,67 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen> {
   }
 
   Future<void> _rate(ChatMessage m, bool helpful) async {
+    final prev = _rated[m.id];
+    if (prev == helpful) {
+      setState(() => _rated.remove(m.id));
+      try {
+        await ref.read(repositoryProvider).removeAnswerFeedback(m.id);
+      } catch (e) {
+        if (mounted) {
+          setState(() => _rated[m.id] = helpful);
+          toast(context, ApiException.from(e).message);
+        }
+      }
+      return;
+    }
     setState(() => _rated[m.id] = helpful);
     try {
       await ref.read(repositoryProvider).rateAnswer(m.id, helpful);
     } catch (e) {
       if (mounted) {
-        setState(() => _rated.remove(m.id));
+        setState(() {
+          if (prev == null) {
+            _rated.remove(m.id);
+          } else {
+            _rated[m.id] = prev;
+          }
+        });
         toast(context, ApiException.from(e).message);
       }
+    }
+  }
+
+  Future<void> _rename(String current) async {
+    final ctrl = TextEditingController(text: current);
+    final next = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(tr('Đổi tên cuộc trò chuyện', 'Rename conversation')),
+        content: TextField(controller: ctrl, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Huỷ', 'Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(tr('Lưu', 'Save'))),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (next == null || next.isEmpty) return;
+    try {
+      await ref.read(repositoryProvider).updateConversation(widget.id, title: next);
+      ref.invalidate(conversationProvider(widget.id));
+      ref.invalidate(conversationsProvider);
+    } catch (e) {
+      if (mounted) toast(context, ApiException.from(e).message);
+    }
+  }
+
+  Future<void> _clearMessages() async {
+    try {
+      await ref.read(repositoryProvider).clearConversationMessages(widget.id);
+      ref.invalidate(conversationProvider(widget.id));
+      if (mounted) toast(context, tr('Đã xoá tin nhắn', 'Messages cleared'));
+    } catch (e) {
+      if (mounted) toast(context, ApiException.from(e).message);
     }
   }
 
@@ -195,14 +248,14 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen> {
             visualDensity: VisualDensity.compact,
             iconSize: 16,
             tooltip: tr('Hữu ích', 'Helpful'),
-            onPressed: rated == null ? () => _rate(m, true) : null,
+            onPressed: () => _rate(m, true),
             icon: Icon(rated == true ? Icons.thumb_up : Icons.thumb_up_outlined, color: AppColors.subtle),
           ),
           IconButton(
             visualDensity: VisualDensity.compact,
             iconSize: 16,
             tooltip: tr('Chưa đúng', 'Not helpful'),
-            onPressed: rated == null ? () => _rate(m, false) : null,
+            onPressed: () => _rate(m, false),
             icon: Icon(rated == false ? Icons.thumb_down : Icons.thumb_down_outlined, color: AppColors.subtle),
           ),
         ]),
@@ -215,7 +268,21 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen> {
     final async = ref.watch(conversationProvider(widget.id));
     final messages = async.value?.messages ?? const <ChatMessage>[];
     return Scaffold(
-      appBar: AppBar(title: Text(async.value?.title ?? tr('Trợ lý AI', 'AI assistant'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      appBar: AppBar(
+        title: Text(async.value?.title ?? tr('Trợ lý AI', 'AI assistant'), maxLines: 1, overflow: TextOverflow.ellipsis),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (v) {
+              if (v == 'rename') _rename(async.value?.title ?? '');
+              if (v == 'clear') _clearMessages();
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'rename', child: Text(tr('Đổi tên', 'Rename'))),
+              PopupMenuItem(value: 'clear', child: Text(tr('Xoá lịch sử tin nhắn', 'Clear messages'))),
+            ],
+          ),
+        ],
+      ),
       body: Column(children: [
         Expanded(
           child: async.isLoading && !async.hasValue

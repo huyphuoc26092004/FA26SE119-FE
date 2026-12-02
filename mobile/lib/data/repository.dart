@@ -42,10 +42,45 @@ class CandidateRepository {
   Future<CareerProfile> careerProfile() async =>
       CareerProfile.fromJson(asMap(await api.get('/me/career-profile')));
 
+  Future<List<SkillOption>> skillsCatalog() async =>
+      asList(await api.get('/skills')).map(SkillOption.fromJson).toList();
+
+  Future<CareerProfile> updateCareerProfile({
+    String? currentJobTitle,
+    String? currentCompany,
+    String? targetJobTitle,
+    String? careerGoal,
+    num? yearsExperience,
+    num? expectedSalary,
+    String salaryCurrency = 'VND',
+    String? preferredLocation,
+    String? workplacePreference,
+    String? employmentType,
+    String? profileSummary,
+    List<Map<String, dynamic>>? skills,
+  }) async {
+    final res = await api.put('/me/career-profile', data: {
+      'currentJobTitle': currentJobTitle,
+      'currentCompany': currentCompany,
+      'targetJobTitle': targetJobTitle,
+      'careerGoal': careerGoal,
+      'yearsExperience': yearsExperience,
+      'expectedSalary': expectedSalary,
+      'salaryCurrency': salaryCurrency,
+      'preferredLocation': preferredLocation,
+      'workplacePreference': workplacePreference,
+      'employmentType': employmentType,
+      'profileSummary': profileSummary,
+      if (skills != null) 'skills': skills,
+    });
+    return CareerProfile.fromJson(asMap(res));
+  }
+
   // Jobs
-  Future<List<Job>> jobs({String? keyword, int offset = 0, int limit = 50}) async {
+  Future<List<Job>> jobs({String? keyword, String? location, int offset = 0, int limit = 50}) async {
     final res = await api.get('/jobs', query: {
       if (keyword != null && keyword.isNotEmpty) 'q': keyword,
+      if (location != null && location.isNotEmpty) 'location': location,
       'limit': limit,
       'offset': offset,
     });
@@ -80,6 +115,18 @@ class CandidateRepository {
         timeout: careerToolsTimeout,
       )));
 
+  Future<SalaryEstimate> estimateSalary({required String targetJobTitle, String? location, String currency = 'VND'}) async =>
+      SalaryEstimate.fromJson(asMap(await api.post(
+        '/salary-estimations',
+        data: {
+          'targetJobTitle': targetJobTitle,
+          if (location != null && location.isNotEmpty) 'location': location,
+          'currency': currency,
+          'language': AppLanguage.vi.value ? 'vi' : 'en',
+        },
+        timeout: careerToolsTimeout,
+      )));
+
   Future<String> createTargetedResume(Job job, String sourceId) async {
     final source = asMap(await api.get('/resumes/$sourceId'));
     final created = asMap(await api.post('/jobs/${job.id}/resume-draft', data: {
@@ -110,6 +157,30 @@ class CandidateRepository {
 
   Future<void> saveApplicationDraft(String id, String content) async {
     await api.patch('/application-drafts/$id', data: {'content': content});
+  }
+
+  /// Mirrors Web's AI review of candidate-authored application emails via an ephemeral assistant conversation.
+  Future<String> reviewApplicationEmail({required String content, String? jobId, String? resumeId}) async {
+    final conv = await createConversation(
+      title: tr('Đánh giá thư ứng tuyển', 'Application review'),
+      jobId: jobId,
+      resumeId: resumeId,
+    );
+    try {
+      final reply = await api.post(
+        '/assistant/conversations/${conv.id}/messages',
+        data: {
+          'message': content,
+          'retrieve': false,
+          'applicationReview': true,
+          'language': AppLanguage.vi.value ? 'vi' : 'en',
+        },
+        timeout: aiTimeout,
+      );
+      return ChatMessage.fromJson(asMap(reply)).text;
+    } finally {
+      await deleteConversation(conv.id).catchError((_) {});
+    }
   }
 
   // Matching
@@ -185,7 +256,51 @@ class CandidateRepository {
   Future<ResumeAnalysis> analyse(String resumeId) async =>
       ResumeAnalysis.fromJson(asMap(await api.post('/resumes/$resumeId/analyses')));
 
-  // Consultations
+  Future<List<ResumeTemplate>> resumeTemplates() async =>
+      asList(await api.get('/resumes/templates')).map(ResumeTemplate.fromJson).toList();
+
+  Future<Resume> createManualResume({required String title, required String templateId, required Map<String, dynamic> structuredData, bool confirmReady = true}) async {
+    final created = asMap(await api.post('/resumes', data: {
+      'title': title,
+      'template_id': templateId,
+      'language': AppLanguage.vi.value ? 'vi' : 'en',
+      'structured_data': structuredData,
+    }));
+    final id = str(created, ['id']) ?? '';
+    if (confirmReady && id.isNotEmpty) {
+      await api.post('/resumes/$id/confirm', data: {'title': title, 'structured_data': structuredData});
+      return resume(id);
+    }
+    return Resume.fromJson(created);
+  }
+
+  Future<List<String>> resumeAiSupport({required String section, required String currentText, String? targetRole}) async {
+    final res = asMap(await api.post('/resumes/AI-support', data: {
+      'section': section,
+      'currentText': currentText,
+      if (targetRole != null && targetRole.isNotEmpty) 'targetRole': targetRole,
+      'language': AppLanguage.vi.value ? 'vi' : 'en',
+    }, timeout: aiTimeout));
+    return strings(res, ['suggestions', 'options']);
+  }
+
+  Future<ProfileAlignment?> latestProfileAlignment(String resumeId) async {
+    final list = asList(await api.get('/resumes/$resumeId/profile-alignments', query: {'limit': 1}));
+    return list.isEmpty ? null : ProfileAlignment.fromJson(list.first);
+  }
+
+  Future<ProfileAlignment> runProfileAlignment(String resumeId) async =>
+      ProfileAlignment.fromJson(asMap(await api.post('/resumes/$resumeId/profile-alignments', timeout: aiTimeout)));
+
+  Future<List<int>> downloadResumePdf(String resumeId) async {
+    final res = await api.dio.get<List<int>>(
+      '/resumes/$resumeId/download',
+      options: Options(responseType: ResponseType.bytes, headers: {'Accept': 'application/pdf'}),
+    );
+    return res.data ?? const [];
+  }
+
+  // Consultations (legacy read-only threads + Web Booking & Google Meet flow)
   Future<List<Consultation>> consultations() async =>
       asList(await api.get('/consultations')).map(Consultation.fromJson).toList()
         ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
@@ -193,32 +308,131 @@ class CandidateRepository {
   Future<Consultation> consultation(String id) async =>
       Consultation.fromJson(asMap(await api.get('/consultations/$id')));
 
-  Future<Consultation> createConsultation({required String subject, String? requestType, required String description}) async =>
-      Consultation.fromJson(asMap(await api.post('/consultations', data: {
-        'subject': subject,
-        'requestType': ?requestType,
-        'description': description,
-      })));
-
   Future<List<ConsultationMessage>> messages(String id) async =>
       asList(await api.get('/consultations/$id/messages', query: {'limit': 100})).map(ConsultationMessage.fromJson).toList()
         ..sort((a, b) => (a.createdAt ?? DateTime(0)).compareTo(b.createdAt ?? DateTime(0)));
 
-  Future<void> sendMessage(String id, String content) =>
-      api.post('/consultations/$id/messages', data: {'content': content});
+  Future<List<ConsultationServicePack>> consultationServices() async =>
+      asList(await api.get('/consultation-services')).map(ConsultationServicePack.fromJson).toList();
 
-  Future<void> closeConsultation(String id) => api.post('/consultations/$id/close');
+  Future<List<ConsultationOrder>> consultationOrders() async =>
+      asList(await api.get('/consultation-orders')).map(ConsultationOrder.fromJson).toList()
+        ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
 
-  // Plan
-  Future<SubscriptionInfo> subscription() async =>
-      SubscriptionInfo.fromJson(asMap(await api.get('/subscriptions/me')));
+  Future<ConsultationOrder> createConsultationOrder(String serviceId) async =>
+      ConsultationOrder.fromJson(asMap(await api.post('/consultation-orders', data: {'serviceId': serviceId})));
+
+  Future<void> cancelConsultationOrder(String orderId) =>
+      api.post('/consultation-orders/$orderId/cancel');
+
+  Future<List<ConsultantSummary>> consultants({String? targetRole}) async =>
+      asList(await api.get('/consultants', query: {if (targetRole != null && targetRole.isNotEmpty) 'targetRole': targetRole}))
+          .map(ConsultantSummary.fromJson)
+          .toList();
+
+  Future<List<ShiftSlot>> consultantSlots(String consultantId, {required DateTime from, required DateTime to, int durationMinutes = 60}) async =>
+      asList(await api.get('/consultants/$consultantId/slots', query: {
+        'from': from.toUtc().toIso8601String(),
+        'to': to.toUtc().toIso8601String(),
+        'durationMinutes': durationMinutes,
+      })).map(ShiftSlot.fromJson).toList();
+
+  Future<List<ConsultationBooking>> consultationBookings() async =>
+      asList(await api.get('/consultation-bookings')).map(ConsultationBooking.fromJson).toList()
+        ..sort((a, b) => b.startsAt.compareTo(a.startsAt));
+
+  Future<ConsultationBooking> createConsultationBooking({
+    required String consultantId,
+    required String creditOrderId,
+    required DateTime startsAt,
+    int durationMinutes = 60,
+    required String resumeId,
+    String? jobId,
+    String? subject,
+    String? note,
+  }) async =>
+      ConsultationBooking.fromJson(asMap(await api.post('/consultation-bookings', data: {
+        'consultantUserId': consultantId,
+        'creditOrderId': creditOrderId,
+        'startsAt': startsAt.toUtc().toIso8601String(),
+        'durationMinutes': durationMinutes,
+        'resumeId': resumeId,
+        if (jobId != null && jobId.isNotEmpty) 'jobId': jobId,
+        if (subject != null && subject.isNotEmpty) 'subject': subject,
+        if (note != null && note.isNotEmpty) 'candidateNote': note,
+      })));
+
+  Future<void> cancelConsultationBooking(String bookingId) =>
+      api.post('/consultation-bookings/$bookingId/cancel');
+
+  Future<void> retryBookingMeeting(String bookingId) =>
+      api.post('/consultation-bookings/$bookingId/meeting/retry');
+
+  Future<ConsultationAdvice?> publishedAdvice(String threadId) async {
+    final m = asMap(await api.get('/consultations/$threadId/advice'));
+    return m.isEmpty ? null : ConsultationAdvice.fromJson(m);
+  }
+
+  Future<void> rateConsultationBooking(String bookingId, {required int rating, required String comment}) =>
+      api.post('/consultation-bookings/$bookingId/rating', data: {'rating': rating, 'comment': comment.trim()});
+
+  // Plan, Token Wallet, SePay & Usage
+  Future<SubscriptionInfo> subscription() async {
+    final me = asMap(await api.get('/subscriptions/me'));
+    if (pick(me, ['expires_at', 'subscription.expires_at']) == null) {
+      final hist = asList(await api.get('/subscriptions/history'));
+      final active = hist.where((h) => (str(h, ['status']) ?? '').toUpperCase() == 'ACTIVE').firstOrNull;
+      if (active != null && active['expires_at'] != null) {
+        me['expires_at'] = active['expires_at'];
+      }
+    }
+    return SubscriptionInfo.fromJson(me);
+  }
+
   Future<List<PlanTier>> tiers() async =>
       asList(await api.get('/subscriptions/tiers')).map(PlanTier.fromJson).toList()
         ..sort((a, b) => a.monthlyPrice.compareTo(b.monthlyPrice));
 
-  // Notifications
+  Future<void> cancelSubscription(String subscriptionId) =>
+      api.post('/subscriptions/$subscriptionId/cancel');
+
+  Future<List<TokenPack>> tokenPacks() async =>
+      asList(await api.get('/token-packs')).map(TokenPack.fromJson).toList()
+        ..sort((a, b) => a.price.compareTo(b.price));
+
+  Future<TokenWallet> tokenWallet() async =>
+      TokenWallet.fromJson(asMap(await api.get('/token-wallet')));
+
+  Future<Json> sepayCheckout({required String tierId, int months = 1, String paymentMethod = 'BANK_TRANSFER'}) async =>
+      asMap(await api.post('/payments/sepay/checkout', data: {
+        'tierId': tierId,
+        'durationMonths': months,
+        'paymentMethod': paymentMethod,
+      }));
+
+  Future<Json> sepayOrderCheckout(String orderId, {String paymentMethod = 'BANK_TRANSFER'}) async =>
+      asMap(await api.post('/payments/orders/$orderId/sepay-checkout', data: {'paymentMethod': paymentMethod}));
+
+  Future<List<PaymentOrder>> paymentOrders() async =>
+      asList(await api.get('/payments/orders')).map(PaymentOrder.fromJson).toList();
+
+  Future<PaymentOrder> paymentOrder(String id) async =>
+      PaymentOrder.fromJson(asMap(await api.get('/payments/orders/$id')));
+
+  Future<void> reportPaymentIssue(String orderId, {required String reason, String? details}) =>
+      api.post('/payments/orders/$orderId/reports', data: {
+        'reason': reason,
+        if (details != null && details.isNotEmpty) 'details': details,
+      });
+
+  Future<List<AiUsageLog>> aiUsage({int limit = 50, int offset = 0}) async =>
+      asList(await api.get('/ai/usage', query: {'limit': limit, 'offset': offset})).map(AiUsageLog.fromJson).toList();
+
+  // Notifications & Announcements
   Future<List<AppNotification>> notifications() async =>
       asList(await api.get('/notifications')).map(AppNotification.fromJson).toList();
+  Future<List<SystemAnnouncement>> announcements() async =>
+      asList(await api.get('/announcements')).map(SystemAnnouncement.fromJson).toList();
   Future<void> markNotificationRead(String id) => api.patch('/notifications/$id/read');
   Future<void> markAllNotificationsRead() => api.post('/notifications/read-all');
 
@@ -249,9 +463,22 @@ class CandidateRepository {
   /// so it is only asked for on learning questions, like the web app.
   Future<ChatMessage> ask(String conversationId, String text) async => ChatMessage.fromJson(asMap(await api.post(
         '/assistant/conversations/$conversationId/messages',
-        data: {'message': text, 'retrieve': _learningQuestion.hasMatch(text)},
+        data: {
+          'message': text,
+          'retrieve': _learningQuestion.hasMatch(text),
+          'language': AppLanguage.vi.value ? 'vi' : 'en',
+        },
         timeout: aiTimeout,
       )));
+
+  Future<ChatConversation> updateConversation(String id, {String? title, String? jobId, String? resumeId}) async =>
+      ChatConversation.fromJson(asMap(await api.patch('/assistant/conversations/$id', data: {
+        if (title != null) 'title': title,
+        if (jobId != null) 'related_job_id': jobId.isEmpty ? null : jobId,
+        if (resumeId != null) 'related_resume_id': resumeId.isEmpty ? null : resumeId,
+      })));
+
+  Future<void> clearConversationMessages(String id) => api.delete('/assistant/conversations/$id/messages');
 
   /// Archives the conversation (history is kept on the server).
   Future<void> deleteConversation(String id) => api.delete('/assistant/conversations/$id');
@@ -259,10 +486,48 @@ class CandidateRepository {
   Future<void> rateAnswer(String messageId, bool helpful) => api.post('/assistant/messages/$messageId/feedback',
       data: {'is_helpful': helpful, 'rating': helpful ? 5 : 1});
 
-  // Learning roadmaps
+  Future<void> removeAnswerFeedback(String messageId) => api.delete('/assistant/messages/$messageId/feedback');
+
+  // Skill Assessments & Async AI Tasks
+  Future<List<AssessmentSession>> assessments() async =>
+      asList(await api.get('/assessments')).map(AssessmentSession.fromJson).toList()
+        ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+
+  Future<AssessmentSession> assessment(String id) async =>
+      AssessmentSession.fromJson(asMap(await api.get('/assessments/$id')));
+
+  Future<AiTaskItem> startAssessmentGeneration({String? jobId, String? jdText, String? resumeId, int questionCount = 10}) async =>
+      AiTaskItem.fromJson(asMap(await api.post('/assessments/generations', data: {
+        if (jobId != null && jobId.isNotEmpty) 'jobId': jobId,
+        if (jdText != null && jdText.isNotEmpty) 'jobDescription': jdText,
+        if (resumeId != null && resumeId.isNotEmpty) 'resumeId': resumeId,
+        'questionCount': questionCount,
+        'language': AppLanguage.vi.value ? 'vi' : 'en',
+      })));
+
+  Future<void> saveAssessmentAnswer(String sessionId, String questionId, String selectedOption) =>
+      api.put('/assessments/$sessionId/answers', data: {'questionId': questionId, 'selectedOption': selectedOption});
+
+  Future<AssessmentSession> submitAssessment(String sessionId) async =>
+      AssessmentSession.fromJson(asMap(await api.post('/assessments/$sessionId/submit')));
+
+  Future<List<AiTaskItem>> aiTasks() async =>
+      asList(await api.get('/ai-tasks')).map(AiTaskItem.fromJson).toList();
+
+  Future<void> cancelAiTask(String taskId) => api.post('/ai-tasks/$taskId/cancel');
+
+  // Learning roadmaps (sync + async /ai-tasks/roadmaps)
   Future<List<Roadmap>> roadmaps() async => asList(await api.get('/roadmaps')).map(Roadmap.fromJson).toList()
     ..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
   Future<Roadmap> roadmap(String id) async => Roadmap.fromJson(asMap(await api.get('/roadmaps/$id')));
+
+  Future<AiTaskItem> enqueueRoadmap({required String jobId, String? resumeId, String? assessmentId}) async =>
+      AiTaskItem.fromJson(asMap(await api.post('/ai-tasks/roadmaps', data: {
+        'jobId': jobId,
+        if (resumeId != null && resumeId.isNotEmpty) 'resumeId': resumeId,
+        if (assessmentId != null && assessmentId.isNotEmpty) 'assessmentId': assessmentId,
+        'language': AppLanguage.vi.value ? 'vi' : 'en',
+      })));
 
   /// Plans the required skills of a job that the CV does not show yet.
   Future<Roadmap> createRoadmap({required String jobId, String? resumeId}) async =>
@@ -389,6 +654,54 @@ final ticketsProvider = FutureProvider.autoDispose<List<SupportTicket>>(
 );
 final ticketProvider = FutureProvider.autoDispose.family<SupportTicket, String>(
   (ref, id) => ref.watch(repositoryProvider).ticket(id),
+);
+final skillsCatalogProvider = FutureProvider.autoDispose<List<SkillOption>>(
+  (ref) => ref.watch(repositoryProvider).skillsCatalog(),
+);
+final resumeTemplatesProvider = FutureProvider.autoDispose<List<ResumeTemplate>>(
+  (ref) => ref.watch(repositoryProvider).resumeTemplates(),
+);
+final profileAlignmentProvider = FutureProvider.autoDispose.family<ProfileAlignment?, String>(
+  (ref, resumeId) => ref.watch(repositoryProvider).latestProfileAlignment(resumeId),
+);
+final consultationServicesProvider = FutureProvider.autoDispose<List<ConsultationServicePack>>(
+  (ref) => ref.watch(repositoryProvider).consultationServices(),
+);
+final consultationOrdersProvider = FutureProvider.autoDispose<List<ConsultationOrder>>(
+  (ref) => ref.watch(repositoryProvider).consultationOrders(),
+);
+final consultationBookingsProvider = FutureProvider.autoDispose<List<ConsultationBooking>>(
+  (ref) => ref.watch(repositoryProvider).consultationBookings(),
+);
+final consultantsProvider = FutureProvider.autoDispose.family<List<ConsultantSummary>, String?>(
+  (ref, targetRole) => ref.watch(repositoryProvider).consultants(targetRole: targetRole),
+);
+final publishedAdviceProvider = FutureProvider.autoDispose.family<ConsultationAdvice?, String>(
+  (ref, threadId) => ref.watch(repositoryProvider).publishedAdvice(threadId),
+);
+final tokenPacksProvider = FutureProvider.autoDispose<List<TokenPack>>(
+  (ref) => ref.watch(repositoryProvider).tokenPacks(),
+);
+final tokenWalletProvider = FutureProvider.autoDispose<TokenWallet>(
+  (ref) => ref.watch(repositoryProvider).tokenWallet(),
+);
+final paymentOrdersProvider = FutureProvider.autoDispose<List<PaymentOrder>>(
+  (ref) => ref.watch(repositoryProvider).paymentOrders(),
+);
+final aiUsageProvider = FutureProvider.autoDispose<List<AiUsageLog>>(
+  (ref) => ref.watch(repositoryProvider).aiUsage(),
+);
+final announcementsProvider = FutureProvider.autoDispose<List<SystemAnnouncement>>(
+  (ref) => ref.watch(repositoryProvider).announcements(),
+);
+final assessmentsProvider = FutureProvider.autoDispose<List<AssessmentSession>>(
+  (ref) => ref.watch(repositoryProvider).assessments(),
+);
+final assessmentProvider = FutureProvider.autoDispose.family<AssessmentSession, String>(
+  (ref, id) => ref.watch(repositoryProvider).assessment(id),
+);
+final aiTasksProvider = FutureProvider.autoDispose<List<AiTaskItem>>(
+  (ref) => ref.watch(repositoryProvider).aiTasks(),
 );
 
 /// Ids of the jobs in the saved jobs (GET /saved-jobs/ids), updated

@@ -422,6 +422,8 @@ void toast(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message, textAlign: TextAlign.center)));
 }
 
+void showError(BuildContext context, Object error) => toast(context, '$error');
+
 String relativeDate(DateTime? d) {
   if (d == null) return '';
   final diff = DateTime.now().difference(d);

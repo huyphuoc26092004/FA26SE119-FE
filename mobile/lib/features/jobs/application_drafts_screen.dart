@@ -192,6 +192,8 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
   final _subject = TextEditingController();
   final _content = TextEditingController();
   bool _saving = false;
+  bool _reviewing = false;
+  String? _reviewResult;
 
   @override
   void initState() {
@@ -231,6 +233,25 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
     }
   }
 
+  Future<void> _review() async {
+    final text = _content.text.trim();
+    if (text.isEmpty) {
+      toast(context, tr('Nhập nội dung bản nháp.', 'Enter the draft content.'));
+      return;
+    }
+    final subject = _subject.text.trim();
+    final full = subject.isEmpty ? text : '$subject\n\n$text';
+    setState(() => _reviewing = true);
+    try {
+      final feedback = await ref.read(repositoryProvider).reviewApplicationEmail(content: full);
+      if (mounted) setState(() => _reviewResult = feedback);
+    } catch (error) {
+      if (mounted) toast(context, ApiException.from(error).message);
+    } finally {
+      if (mounted) setState(() => _reviewing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(_draftTitle(widget.draft))),
@@ -239,14 +260,14 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
         if (widget.draft.isEmail)
           TextField(
             controller: _subject,
-            enabled: !_saving,
+            enabled: !_saving && !_reviewing,
             decoration: InputDecoration(
               labelText: tr('Tiêu đề email', 'Subject'),
             ),
           ),
         TextField(
           controller: _content,
-          enabled: !_saving,
+          enabled: !_saving && !_reviewing,
           minLines: 8,
           maxLines: null,
           decoration: InputDecoration(labelText: tr('Nội dung', 'Content')),
@@ -256,6 +277,21 @@ class _DraftEditorState extends ConsumerState<_DraftEditor> {
           busy: _saving,
           onPressed: _save,
         ),
+        BigButton(
+          label: tr('AI nhận xét bản nháp', 'AI review draft'),
+          tone: ButtonTone.secondary,
+          icon: Icons.auto_awesome_outlined,
+          busy: _reviewing,
+          onPressed: _review,
+        ),
+        if (_reviewResult != null)
+          AppCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(tr('Nhận xét của AI', 'AI review'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 8),
+              SelectableText(_reviewResult!, style: const TextStyle(fontSize: 13, height: 1.5)),
+            ]),
+          ),
       ],
     ),
   );
