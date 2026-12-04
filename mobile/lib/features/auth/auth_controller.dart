@@ -4,7 +4,7 @@ import '../../core/api_client.dart';
 import '../../core/json.dart';
 import '../../data/models.dart';
 
-enum AuthStatus { loading, signedOut, signedIn }
+enum AuthStatus { loading, offline, signedOut, signedIn }
 
 class AuthState {
   const AuthState(this.status, [this.user]);
@@ -38,10 +38,20 @@ class AuthController extends Notifier<AuthState> {
     }
     try {
       state = AuthState(AuthStatus.signedIn, await _loadMe());
-    } catch (_) {
+    } on ApiException catch (e) {
+      // Without a status the server was unreachable: keep the session and let the user retry.
+      if (e.status == null || e.status! >= 500) {
+        state = const AuthState(AuthStatus.offline);
+        return;
+      }
       await _tokens.clear();
       state = const AuthState(AuthStatus.signedOut);
     }
+  }
+
+  Future<void> retryRestore() async {
+    state = const AuthState(AuthStatus.loading);
+    await _restore();
   }
 
   Future<AppUser> _loadMe() async => AppUser.fromJson(asMap(await _api.get('/me')));
@@ -50,17 +60,16 @@ class AuthController extends Notifier<AuthState> {
   Future<void> login(String email, String password) async {
     final body = asMap(await _api.post('/auth/login',
         data: {'email': email.trim(), 'password': password}, auth: false));
-    final access = str(body, ['accessToken', 'access_token', 'token']);
+    final access = str(body, ['accessToken']);
     if (access == null) throw ApiException('Máy chủ không trả về token');
-    await _tokens.save(access, str(body, ['refreshToken', 'refresh_token']));
+    await _tokens.save(access, str(body, ['refreshToken']));
     final user = await _loadMe();
     state = AuthState(AuthStatus.signedIn, user);
   }
 
   Future<void> logout() async {
-    final refresh = _tokens.refresh;
     try {
-      await _api.post('/auth/logout', data: {'refreshToken': ?refresh});
+      await _api.post('/auth/logout');
     } catch (_) {
       // Signing out locally is enough if the server call fails.
     }

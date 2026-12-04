@@ -1,26 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
-import '../../data/repository.dart';
+import '../../data/providers.dart';
+import '../../widgets/choice_fields.dart';
 import '../../widgets/kit.dart';
-
-/// Opens a new assistant conversation (optionally about a job or CV)
-/// and shows it.
-Future<void> startAssistantChat(BuildContext context, WidgetRef ref, {String? title, String? jobId, String? resumeId}) async {
-  try {
-    final c = await ref.read(repositoryProvider).createConversation(title: title, jobId: jobId, resumeId: resumeId);
-    ref.invalidate(conversationsProvider);
-    if (context.mounted) context.push('/assistant/${c.id}');
-  } catch (e) {
-    if (context.mounted) toast(context, ApiException.from(e).message);
-  }
-}
 
 class AssistantListScreen extends ConsumerStatefulWidget {
   const AssistantListScreen({super.key});
@@ -29,93 +16,39 @@ class AssistantListScreen extends ConsumerStatefulWidget {
 }
 
 class _AssistantListScreenState extends ConsumerState<AssistantListScreen> {
-  bool _creating = false;
+  bool _busy = false;
 
   Future<void> _new() async {
-    setState(() => _creating = true);
-    await startAssistantChat(context, ref, title: tr('Trò chuyện mới', 'New chat'));
-    if (mounted) setState(() => _creating = false);
-  }
-
-  Future<void> _archive(ChatConversation c) async {
+    setState(() => _busy = true);
     try {
-      await ref.read(repositoryProvider).deleteConversation(c.id);
+      final chat = await ref.read(repositoryProvider).createConversation();
       ref.invalidate(conversationsProvider);
+      if (mounted) await context.push('/assistant/${chat.id}');
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final async = ref.watch(conversationsProvider);
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Trợ lý AI', 'AI assistant'))),
-      body: ScreenList(
-        onRefresh: () async => ref.invalidate(conversationsProvider),
+  Widget build(BuildContext context) => DetailPage(
+        title: tr('Trợ lý AI', 'AI assistant'),
+        onRefresh: () => ref.refresh(conversationsProvider.future),
+        bottom: BigButton(label: tr('Cuộc trò chuyện mới', 'New chat'), busy: _busy, onPressed: _new),
         children: [
-          AppCard(
-            dark: true,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr('Trợ lý nghề nghiệp', 'Career assistant'),
-                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: Colors.white)),
-              const SizedBox(height: 6),
-              Text(
-                tr('Trợ lý đọc hồ sơ và CV của bạn để trả lời. Hỏi về cách viết CV, kỹ năng cần học hay chuẩn bị phỏng vấn.',
-                    'The assistant reads your profile and CVs. Ask about CV writing, skills to learn or interview prep.'),
-                style: TextStyle(fontSize: 13, height: 1.5, color: Colors.white.withValues(alpha: .8)),
-              ),
-            ]),
-          ),
-          BigButton(label: tr('Cuộc trò chuyện mới', 'New conversation'), icon: Icons.add, busy: _creating, onPressed: _new),
-          ...async.when(
-            loading: () => [const Skeleton(rows: 2)],
-            error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(conversationsProvider))],
+          AsyncView(
+            value: ref.watch(conversationsProvider),
+            onRetry: () => ref.invalidate(conversationsProvider),
             data: (list) => list.isEmpty
-                ? [EmptyBox(title: tr('Chưa có cuộc trò chuyện nào.', 'No conversations yet.'))]
-                : [
+                ? EmptyBox(title: tr('Chưa có cuộc trò chuyện nào.', 'No chats yet.'), detail: tr('Hỏi về CV, phỏng vấn, lương hay hướng đi nghề nghiệp.', 'Ask about your CV, interviews, salary or career direction.'))
+                : ListGroup(children: [
                     for (final c in list)
-                      Dismissible(
-                        key: ValueKey(c.id),
-                        direction: DismissDirection.endToStart,
-                        background: Container(
-                          alignment: Alignment.centerRight,
-                          padding: const EdgeInsets.only(right: 20),
-                          decoration: BoxDecoration(color: AppColors.danger50, borderRadius: BorderRadius.circular(16)),
-                          child: const Icon(Icons.archive_outlined, color: AppColors.danger),
-                        ),
-                        onDismissed: (_) => _archive(c),
-                        child: AppCard(
-                          onTap: () => context.push('/assistant/${c.id}'),
-                          child: Row(children: [
-                            const Icon(Icons.chat_bubble_outline, color: AppColors.brand, size: 20),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                                Text(
-                                  [
-                                    if (c.jobId != null) tr('Về một việc làm', 'About a job'),
-                                    if (c.resumeId != null) tr('Về một CV', 'About a CV'),
-                                    relativeDate(c.updatedAt),
-                                  ].join(' · '),
-                                  style: const TextStyle(fontSize: 12, color: AppColors.subtle),
-                                ),
-                              ]),
-                            ),
-                            const Icon(Icons.chevron_right, color: AppColors.subtle),
-                          ]),
-                        ),
-                      ),
-                    Text(tr('Vuốt sang trái để lưu trữ một cuộc trò chuyện.', 'Swipe left to archive a conversation.'),
-                        textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                  ],
+                      ListRowTile(icon: Icons.chat_bubble_outline, title: c.title, detail: relativeDate(c.updatedAt), onTap: () => context.push('/assistant/${c.id}')),
+                  ]),
           ),
         ],
-      ),
-    );
-  }
+      );
 }
 
 class AssistantChatScreen extends ConsumerStatefulWidget {
@@ -128,8 +61,10 @@ class AssistantChatScreen extends ConsumerStatefulWidget {
 class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
-  String? _pending; // question shown while the AI answers
-  final Map<String, bool> _rated = {};
+
+  /// The question on its way to the backend, shown until the chat is read again.
+  String? _pending;
+  final _feedback = <String, String?>{};
 
   @override
   void dispose() {
@@ -138,196 +73,238 @@ class _AssistantChatScreenState extends ConsumerState<AssistantChatScreen> {
     super.dispose();
   }
 
-  void _toBottom() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
-      });
+  Future<void> _reload() async {
+    ref.invalidate(conversationProvider(widget.id));
+    await ref.read(conversationProvider(widget.id).future);
+  }
 
-  Future<void> _send() async {
-    final text = _input.text.trim();
+  Future<void> _send([String? question]) async {
+    final text = (question ?? _input.text).trim();
     if (text.isEmpty || _pending != null) return;
-    setState(() => _pending = text);
     _input.clear();
-    _toBottom();
+    setState(() => _pending = text);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
     try {
       await ref.read(repositoryProvider).ask(widget.id, text);
-      ref.invalidate(conversationProvider(widget.id));
-      await ref.read(conversationProvider(widget.id).future);
+      await _reload();
+      ref.invalidate(conversationsProvider);
+      ref.invalidate(subscriptionProvider);
     } catch (e) {
-      _input.text = text;
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (!mounted) return;
+      showError(context, e);
+      if (_input.text.isEmpty) _input.text = text;
     } finally {
       if (mounted) setState(() => _pending = null);
-      _toBottom();
     }
   }
 
-  Future<void> _rate(ChatMessage m, bool helpful) async {
-    final prev = _rated[m.id];
-    if (prev == helpful) {
-      setState(() => _rated.remove(m.id));
-      try {
-        await ref.read(repositoryProvider).removeAnswerFeedback(m.id);
-      } catch (e) {
-        if (mounted) {
-          setState(() => _rated[m.id] = helpful);
-          toast(context, ApiException.from(e).message);
-        }
-      }
-      return;
-    }
-    setState(() => _rated[m.id] = helpful);
+  Future<void> _rate(ChatMessage m, String value) async {
+    final before = _feedback.containsKey(m.id) ? _feedback[m.id] : m.feedback;
+    final next = before == value ? null : value;
+    setState(() => _feedback[m.id] = next);
     try {
-      await ref.read(repositoryProvider).rateAnswer(m.id, helpful);
+      await ref.read(repositoryProvider).setMessageFeedback(m.id, next);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          if (prev == null) {
-            _rated.remove(m.id);
-          } else {
-            _rated[m.id] = prev;
-          }
-        });
-        toast(context, ApiException.from(e).message);
-      }
+      if (!mounted) return;
+      setState(() => _feedback[m.id] = before);
+      showError(context, e);
     }
   }
 
-  Future<void> _rename(String current) async {
-    final ctrl = TextEditingController(text: current);
-    final next = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(tr('Đổi tên cuộc trò chuyện', 'Rename conversation')),
-        content: TextField(controller: ctrl, autofocus: true),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Huỷ', 'Cancel'))),
-          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text.trim()), child: Text(tr('Lưu', 'Save'))),
-        ],
-      ),
-    );
-    ctrl.dispose();
-    if (next == null || next.isEmpty) return;
+  Future<void> _try(Future<void> Function() work) async {
     try {
-      await ref.read(repositoryProvider).updateConversation(widget.id, title: next);
-      ref.invalidate(conversationProvider(widget.id));
+      await work();
       ref.invalidate(conversationsProvider);
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) showError(context, e);
     }
   }
 
-  Future<void> _clearMessages() async {
-    try {
-      await ref.read(repositoryProvider).clearConversationMessages(widget.id);
-      ref.invalidate(conversationProvider(widget.id));
-      if (mounted) toast(context, tr('Đã xoá tin nhắn', 'Messages cleared'));
-    } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+  Future<void> _menu(String action, ChatConversation chat) async {
+    final repo = ref.read(repositoryProvider);
+    switch (action) {
+      case 'rename':
+        final title = await showAppSheet<String>(context, title: tr('Đổi tên', 'Rename'), builder: (_) => _RenameSheet(chat.title));
+        if (title == null || title.trim().isEmpty) return;
+        await _try(() async {
+          await repo.renameConversation(chat.id, title);
+          await _reload();
+        });
+      case 'clear':
+        if (!await confirm(context, title: tr('Xóa hết tin nhắn?', 'Clear all messages?'), body: tr('Không lấy lại được.', 'This cannot be undone.'), action: tr('Xóa tin nhắn', 'Clear messages'))) return;
+        await _try(() async {
+          await repo.clearConversation(chat.id);
+          await _reload();
+        });
+      case 'delete':
+        if (!await confirm(context, title: tr('Xóa cuộc trò chuyện?', 'Delete this chat?'), body: tr('Không lấy lại được.', 'This cannot be undone.'), action: tr('Xóa', 'Delete'))) return;
+        await _try(() async {
+          await repo.deleteConversation(chat.id);
+          if (mounted) context.pop();
+        });
     }
-  }
-
-  Widget _footer(ChatMessage m) {
-    final rated = _rated[m.id];
-    return Padding(
-      padding: const EdgeInsets.only(top: 6),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final s in m.sources)
-          InkWell(
-            onTap: s.url == null ? null : () => launchUrl(Uri.parse(s.url!), mode: LaunchMode.externalApplication),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(children: [
-                const Icon(Icons.link, size: 14, color: AppColors.brand),
-                const SizedBox(width: 4),
-                Flexible(child: Text(s.label, style: const TextStyle(fontSize: 12, color: AppColors.brand))),
-              ]),
-            ),
-          ),
-        Row(mainAxisSize: MainAxisSize.min, children: [
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            iconSize: 16,
-            tooltip: tr('Hữu ích', 'Helpful'),
-            onPressed: () => _rate(m, true),
-            icon: Icon(rated == true ? Icons.thumb_up : Icons.thumb_up_outlined, color: AppColors.subtle),
-          ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            iconSize: 16,
-            tooltip: tr('Chưa đúng', 'Not helpful'),
-            onPressed: () => _rate(m, false),
-            icon: Icon(rated == false ? Icons.thumb_down : Icons.thumb_down_outlined, color: AppColors.subtle),
-          ),
-        ]),
-      ]),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(conversationProvider(widget.id));
-    final messages = async.value?.messages ?? const <ChatMessage>[];
+    final value = ref.watch(conversationProvider(widget.id));
+    final chat = value.value;
+    final messages = chat?.messages ?? const <ChatMessage>[];
+    // Newest first: the list is drawn from the bottom up.
+    final rows = <Widget>[
+      if (_pending != null) ...[
+        Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.only(bottom: 10), child: AiWaiting(tr('AI đang trả lời…', 'AI is replying…')))),
+        ChatBubble(text: _pending!, mine: true),
+      ],
+      for (final m in messages.reversed) ChatBubble(text: m.text, mine: m.fromUser, time: m.createdAt, footer: m.fromUser ? null : _footer(m)),
+    ];
+    final ideas = chat?.jobId != null
+        ? [tr('Việc này có hợp với tôi không?', 'Does this job suit me?'), tr('Tôi nên chuẩn bị gì cho phỏng vấn?', 'How should I prepare for the interview?')]
+        : [tr('CV của tôi nên sửa gì trước?', 'What should I fix first in my CV?'), tr('Tôi nên học gì tiếp theo?', 'What should I learn next?'), tr('Làm sao để đàm phán lương?', 'How do I negotiate salary?')];
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(async.value?.title ?? tr('Trợ lý AI', 'AI assistant'), maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: Text(chat?.title ?? tr('Trợ lý AI', 'AI assistant')),
         actions: [
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              if (v == 'rename') _rename(async.value?.title ?? '');
-              if (v == 'clear') _clearMessages();
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(value: 'rename', child: Text(tr('Đổi tên', 'Rename'))),
-              PopupMenuItem(value: 'clear', child: Text(tr('Xoá lịch sử tin nhắn', 'Clear messages'))),
-            ],
-          ),
+          if (chat != null)
+            PopupMenuButton<String>(
+              onSelected: (v) => _menu(v, chat),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'rename', child: Text(tr('Đổi tên', 'Rename'))),
+                PopupMenuItem(value: 'clear', child: Text(tr('Xóa hết tin nhắn', 'Clear messages'))),
+                PopupMenuItem(value: 'delete', child: Text(tr('Xóa cuộc trò chuyện', 'Delete chat'), style: const TextStyle(color: AppColors.danger))),
+              ],
+            ),
         ],
       ),
       body: Column(children: [
+        if (chat != null) _ContextBar(chat: chat, onChanged: () => _try(_reload)),
         Expanded(
-          child: async.isLoading && !async.hasValue
-              ? const Center(child: CircularProgressIndicator(color: AppColors.brand))
-              : async.hasError && !async.hasValue
-                  ? Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: ErrorBox(error: async.error!, onRetry: () => ref.invalidate(conversationProvider(widget.id))),
-                    )
-                  : ListView(
-                      controller: _scroll,
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        if (messages.isEmpty && _pending == null)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 24),
-                            child: Text(
-                              tr('Hãy hỏi điều bạn muốn biết, ví dụ: “CV của tôi còn thiếu gì cho vị trí Frontend?”',
-                                  'Ask anything, e.g. “What is my CV missing for a frontend role?”'),
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.subtle),
-                            ),
-                          ),
-                        for (final m in messages)
-                          ChatBubble(
-                            text: m.text,
-                            mine: m.fromUser,
-                            name: m.fromUser ? null : 'CCV AI',
-                            time: m.createdAt,
-                            footer: m.fromUser ? null : _footer(m),
-                          ),
-                        if (_pending != null) ...[
-                          ChatBubble(text: _pending!, mine: true),
-                          ChatBubble(text: tr('Đang soạn câu trả lời… có thể mất vài phút.', 'Writing an answer… this can take a few minutes.'), mine: false, name: 'CCV AI'),
-                        ],
-                      ],
-                    ),
+          child: chat == null
+              ? ScreenList(children: [AsyncView(value: value, onRetry: () => ref.invalidate(conversationProvider(widget.id)), data: (_) => const SizedBox.shrink())])
+              : rows.isEmpty
+                  ? ScreenList(children: [
+                      BodyText(tr('Bạn muốn hỏi gì?', 'What would you like to ask?'), size: 18),
+                      for (final q in ideas) AppCard(onTap: () => _send(q), child: Row(children: [Expanded(child: BodyText(q)), const Icon(Icons.arrow_upward, size: 18, color: AppColors.action)])),
+                    ])
+                  : ListView(controller: _scroll, reverse: true, padding: const EdgeInsets.all(16), keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: rows),
         ),
-        ChatComposer(
-          controller: _input,
-          sending: _pending != null,
-          onSend: _send,
-          hint: tr('Hỏi trợ lý…', 'Ask the assistant…'),
-        ),
+        ChatComposer(controller: _input, onSend: _send, hint: tr('Nhập câu hỏi', 'Type a question'), sending: _pending != null),
       ]),
     );
   }
+
+  Widget _footer(ChatMessage m) {
+    final value = _feedback.containsKey(m.id) ? _feedback[m.id] : m.feedback;
+    Widget thumb(String v, IconData on, IconData off, String label) => IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: label,
+          onPressed: () => _rate(m, v),
+          icon: Icon(value == v ? on : off, size: 18, color: value == v ? AppColors.action : AppColors.muted),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final (label, url) in m.sources)
+        InkWell(
+          onTap: () => openLink(context, url),
+          child: Padding(padding: const EdgeInsets.only(top: 6), child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.action, decoration: TextDecoration.underline))),
+        ),
+      Row(mainAxisSize: MainAxisSize.min, children: [
+        thumb('like', Icons.thumb_up, Icons.thumb_up_outlined, tr('Hữu ích', 'Helpful')),
+        thumb('dislike', Icons.thumb_down, Icons.thumb_down_outlined, tr('Chưa hữu ích', 'Not helpful')),
+      ]),
+    ]);
+  }
+}
+
+/// What the AI knows about in this chat: one CV and one job.
+class _ContextBar extends ConsumerWidget {
+  const _ContextBar({required this.chat, required this.onChanged});
+  final ChatConversation chat;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cv = chat.resumeId == null ? null : ref.watch(resumesProvider).value?.where((r) => r.id == chat.resumeId).firstOrNull?.name ?? 'CV';
+    final job = chat.jobId == null ? null : ref.watch(jobProvider(chat.jobId!)).value?.title ?? tr('Việc làm', 'Job');
+    final text = [cv, job].whereType<String>().join(' · ');
+    return Material(
+      color: AppColors.surface,
+      child: InkWell(
+        onTap: () async {
+          final saved = await showAppSheet<bool>(context, title: tr('AI dựa vào', 'AI looks at'), builder: (_) => _ContextSheet(chat));
+          if (saved == true) onChanged();
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.border))),
+          child: Row(children: [
+            const Icon(Icons.attach_file, size: 18, color: AppColors.action),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text.isEmpty ? tr('Đính kèm CV hoặc việc làm', 'Attach a CV or job') : text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13))),
+            Text(text.isEmpty ? tr('Chọn', 'Choose') : tr('Đổi', 'Change'), style: const TextStyle(fontSize: 13, color: AppColors.action)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContextSheet extends ConsumerStatefulWidget {
+  const _ContextSheet(this.chat);
+  final ChatConversation chat;
+  @override
+  ConsumerState<_ContextSheet> createState() => _ContextSheetState();
+}
+
+class _ContextSheetState extends ConsumerState<_ContextSheet> {
+  late String? _resumeId = widget.chat.resumeId;
+  late String? _jobId = widget.chat.jobId;
+  bool _busy = false;
+  Object? _error;
+
+  Future<void> _save() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(repositoryProvider).setConversationContext(widget.chat.id, jobId: _jobId, resumeId: _resumeId);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        ResumeField(label: 'CV', value: _resumeId, noneLabel: tr('Không đính kèm', 'None'), onChanged: (v) => setState(() => _resumeId = v)),
+        const SizedBox(height: 16),
+        JobField(label: tr('Việc làm', 'Job'), value: _jobId, optional: true, onChanged: (v) => setState(() => _jobId = v)),
+        const SizedBox(height: 20),
+        if (_error != null) ...[ErrorBox(error: _error!), const SizedBox(height: 16)],
+        BigButton(label: tr('Lưu', 'Save'), busy: _busy, onPressed: _save),
+      ]);
+}
+
+class _RenameSheet extends StatefulWidget {
+  const _RenameSheet(this.title);
+  final String title;
+  @override
+  State<_RenameSheet> createState() => _RenameSheetState();
+}
+
+class _RenameSheetState extends State<_RenameSheet> {
+  late final _title = TextEditingController(text: widget.title);
+
+  @override
+  void dispose() {
+    _title.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        LabeledField(label: tr('Tên cuộc trò chuyện', 'Chat name'), controller: _title, maxLength: 255),
+        const SizedBox(height: 16),
+        BigButton(label: tr('Lưu', 'Save'), onPressed: () => Navigator.of(context).pop(_title.text)),
+      ]);
 }

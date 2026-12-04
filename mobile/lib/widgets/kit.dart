@@ -1,10 +1,15 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api_client.dart';
 import '../core/i18n.dart';
 import '../core/theme.dart';
+import '../data/models.dart' show trimNumber;
 
 /// Building blocks for the screens, ported from the web app's MobileKit:
 /// rounded cards on a light canvas, pill buttons, thin bars and score rings.
@@ -93,7 +98,7 @@ class BigButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (bg, fg, border) = switch (tone) {
-      ButtonTone.primary => (AppColors.ink, Colors.white, AppColors.ink),
+      ButtonTone.primary => (AppColors.action, Colors.white, AppColors.action),
       ButtonTone.secondary => (AppColors.surface, AppColors.ink, AppColors.ink.withValues(alpha: .25)),
       ButtonTone.danger => (AppColors.surface, AppColors.danger, const Color(0xFFF0C9C2)),
     };
@@ -113,8 +118,8 @@ class BigButton extends StatelessWidget {
         child: busy
             ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: fg))
             : Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(label),
-                if (icon != null) ...[const SizedBox(width: 8), Icon(icon, size: 17)],
+                if (icon != null) ...[Icon(icon, size: 18), const SizedBox(width: 8)],
+                Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
               ]),
       ),
     );
@@ -129,8 +134,8 @@ class Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-        color: active ? AppColors.ink : AppColors.surface,
-        shape: StadiumBorder(side: BorderSide(color: active ? AppColors.ink : AppColors.ink.withValues(alpha: .2))),
+        color: active ? AppColors.action : AppColors.surface,
+        shape: StadiumBorder(side: BorderSide(color: active ? AppColors.action : AppColors.ink.withValues(alpha: .2))),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
@@ -176,7 +181,7 @@ class Tag extends StatelessWidget {
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(99)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (icon != null) ...[Icon(icon, size: 12, color: fg), const SizedBox(width: 4)],
-        Text(label, style: TextStyle(fontSize: 12, color: fg)),
+        Flexible(child: Text(label, style: TextStyle(fontSize: 12, color: fg))),
       ]),
     );
   }
@@ -184,7 +189,8 @@ class Tag extends StatelessWidget {
 
 class ScoreRing extends StatelessWidget {
   const ScoreRing({super.key, required this.value, this.size = 56});
-  final int? value;
+  /// 0–100; null shows a dash.
+  final num? value;
   final double size;
 
   @override
@@ -194,7 +200,7 @@ class ScoreRing extends StatelessWidget {
         child: CustomPaint(
           painter: _RingPainter((value ?? 0).clamp(0, 100) / 100),
           child: Center(
-            child: Text(value?.toString() ?? '–',
+            child: Text(value == null ? '–' : trimNumber(value!),
                 style: TextStyle(fontSize: size * .27, fontWeight: FontWeight.w500, fontFeatures: const [FontFeature.tabularFigures()])),
           ),
         ),
@@ -317,8 +323,9 @@ class Skeleton extends StatelessWidget {
 }
 
 class EmptyBox extends StatelessWidget {
-  const EmptyBox({super.key, required this.title, this.action});
+  const EmptyBox({super.key, required this.title, this.detail, this.action});
   final String title;
+  final String? detail;
   final Widget? action;
 
   @override
@@ -330,6 +337,10 @@ class EmptyBox extends StatelessWidget {
         ),
         child: Column(children: [
           Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15)),
+          if (detail != null) ...[
+            const SizedBox(height: 6),
+            Text(detail!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.muted)),
+          ],
           if (action != null) ...[const SizedBox(height: 16), action!],
         ]),
       );
@@ -347,7 +358,13 @@ class ErrorBox extends StatelessWidget {
         decoration: BoxDecoration(color: AppColors.danger50, borderRadius: BorderRadius.circular(16)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(ApiException.from(error).message, style: const TextStyle(fontSize: 14, color: AppColors.danger)),
-          if (onRetry != null)
+          if (ApiException.from(error).needsPlan)
+            TextButton(
+              onPressed: () => context.push('/plans'),
+              style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: AppColors.danger),
+              child: Text(tr('Xem các gói', 'See plans')),
+            )
+          else if (onRetry != null)
             TextButton(
               onPressed: onRetry,
               style: TextButton.styleFrom(padding: EdgeInsets.zero, foregroundColor: AppColors.danger),
@@ -397,9 +414,11 @@ class Initials extends StatelessWidget {
 /// Bottom sheet with a title, a sentence and stacked buttons.
 Future<T?> showActionSheet<T>(BuildContext context, {required String title, required String body, required List<Widget> actions}) {
   return showModalBottomSheet<T>(
+    useRootNavigator: true,
     context: context,
     backgroundColor: AppColors.canvas,
     showDragHandle: true,
+    isScrollControlled: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
     builder: (_) => SafeArea(
       child: Padding(
@@ -422,7 +441,17 @@ void toast(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message, textAlign: TextAlign.center)));
 }
 
-void showError(BuildContext context, Object error) => toast(context, '$error');
+void showError(BuildContext context, Object error) {
+  final e = ApiException.from(error);
+  if (!e.needsPlan) return toast(context, e.message);
+  final router = GoRouter.of(context);
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(e.message),
+      action: SnackBarAction(label: tr('Xem gói', 'Plans'), textColor: Colors.white, onPressed: () => router.push('/plans')),
+    ));
+}
 
 String relativeDate(DateTime? d) {
   if (d == null) return '';
@@ -430,7 +459,374 @@ String relativeDate(DateTime? d) {
   if (diff.inDays >= 30) return '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
   if (diff.inDays >= 1) return tr('${diff.inDays} ngày trước', '${diff.inDays}d ago');
   if (diff.inHours >= 1) return tr('${diff.inHours} giờ trước', '${diff.inHours}h ago');
+  if (diff.inMinutes >= 1) return tr('${diff.inMinutes} phút trước', '${diff.inMinutes}m ago');
   return tr('Vừa xong', 'Just now');
+}
+
+String _two(int n) => n.toString().padLeft(2, '0');
+String formatDate(DateTime? d) => d == null ? '' : '${_two(d.day)}/${_two(d.month)}/${d.year}';
+String formatTime(DateTime d) => '${_two(d.hour)}:${_two(d.minute)}';
+String formatDateTime(DateTime? d) => d == null ? '' : '${formatDate(d)} ${formatTime(d)}';
+
+/// Loading, error with retry, or the data.
+class AsyncView<T> extends StatelessWidget {
+  const AsyncView({super.key, required this.value, required this.data, this.onRetry, this.skeletonRows = 3, this.loading});
+  final AsyncValue<T> value;
+  final Widget Function(T data) data;
+  final VoidCallback? onRetry;
+  final int skeletonRows;
+  final Widget? loading;
+
+  @override
+  Widget build(BuildContext context) {
+    if (value.isLoading && !value.hasValue) return loading ?? Skeleton(rows: skeletonRows);
+    if (value.hasError && !value.isLoading) return ErrorBox(error: value.error!, onRetry: onRetry);
+    return value.hasValue ? data(value.requireValue) : loading ?? Skeleton(rows: skeletonRows);
+  }
+}
+
+/// A pushed screen: title, scrolling content and an optional pinned button.
+class DetailPage extends StatelessWidget {
+  const DetailPage({super.key, required this.title, required this.children, this.actions, this.onRefresh, this.bottom});
+  final String title;
+  final List<Widget> children;
+  final List<Widget>? actions;
+  final Future<void> Function()? onRefresh;
+  final Widget? bottom;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title), actions: actions),
+        body: ScreenList(onRefresh: onRefresh, children: children),
+        bottomNavigationBar: bottom == null
+            ? null
+            : Container(
+                decoration: const BoxDecoration(color: AppColors.canvas, border: Border(top: BorderSide(color: AppColors.border))),
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.viewInsetsOf(context).bottom),
+                    child: bottom,
+                  ),
+                ),
+              ),
+      );
+}
+
+/// Text box with its label above.
+class LabeledField extends StatelessWidget {
+  const LabeledField({
+    super.key, required this.label, this.controller, this.hint, this.helper, this.maxLines = 1, this.minLines, this.keyboardType,
+    this.obscure = false, this.onChanged, this.suffix, this.maxLength, this.autofillHints, this.textInputAction, this.onSubmitted,
+  });
+  final String label;
+  final TextEditingController? controller;
+  final String? hint, helper;
+  final int? maxLines, minLines, maxLength;
+  final TextInputType? keyboardType;
+  final bool obscure;
+  final ValueChanged<String>? onChanged, onSubmitted;
+  final Widget? suffix;
+  final Iterable<String>? autofillHints;
+  final TextInputAction? textInputAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final plain = obscure || keyboardType == TextInputType.emailAddress || keyboardType == TextInputType.url;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (label.isNotEmpty) FieldLabel(label),
+      Semantics(
+        label: label,
+        child: TextField(
+          controller: controller,
+          maxLines: obscure ? 1 : maxLines,
+          minLines: minLines,
+          maxLength: maxLength,
+          keyboardType: keyboardType,
+          obscureText: obscure,
+          autocorrect: !plain,
+          enableSuggestions: !plain,
+          textCapitalization: plain ? TextCapitalization.none : TextCapitalization.sentences,
+          autofillHints: autofillHints,
+          textInputAction: textInputAction,
+          onChanged: onChanged,
+          onSubmitted: onSubmitted,
+          decoration: InputDecoration(hintText: hint, helperText: helper, helperMaxLines: 3, suffixIcon: suffix, counterText: ''),
+        ),
+      ),
+    ]);
+  }
+}
+
+class FieldLabel extends StatelessWidget {
+  const FieldLabel(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 6),
+        child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+      );
+}
+
+/// Shows the chosen value; tapping opens a list to pick from.
+class PickField extends StatelessWidget {
+  const PickField({super.key, required this.label, required this.value, required this.onTap, this.placeholder, this.onClear});
+  final String label;
+  final String? value;
+  final String? placeholder;
+  final VoidCallback? onTap;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (label.isNotEmpty) FieldLabel(label),
+        Material(
+          color: AppColors.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.border)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 54),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16, right: 8),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(value ?? placeholder ?? tr('Chọn', 'Choose'),
+                        maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: value == null ? AppColors.subtle : onTap == null ? AppColors.muted : AppColors.ink)),
+                  ),
+                  if (value != null && onClear != null)
+                    IconButton(onPressed: onClear, tooltip: tr('Bỏ chọn', 'Clear'), icon: const Icon(Icons.close, size: 18, color: AppColors.muted))
+                  else if (onTap != null)
+                    const Padding(padding: EdgeInsets.all(8), child: Icon(Icons.expand_more, color: AppColors.muted)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ]);
+}
+
+/// Rounded sheet that grows with its content and stays above the keyboard.
+Future<T?> showAppSheet<T>(BuildContext context, {required String title, required Widget Function(BuildContext context) builder}) =>
+    showModalBottomSheet<T>(
+      useRootNavigator: true,
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.canvas,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (context) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 16),
+              builder(context),
+            ]),
+          ),
+        ),
+      ),
+    );
+
+/// Pick one item from a list; long lists get a search box.
+Future<T?> pickOne<T>(
+  BuildContext context, {
+  required String title,
+  required List<T> items,
+  required String Function(T item) label,
+  String? Function(T item)? detail,
+  T? selected,
+  String? emptyText,
+}) =>
+    showModalBottomSheet<T>(
+      useRootNavigator: true,
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor: AppColors.canvas,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (_) => _PickSheet<T>(title: title, items: items, label: label, detail: detail, selected: selected, emptyText: emptyText),
+    );
+
+class _PickSheet<T> extends StatefulWidget {
+  const _PickSheet({required this.title, required this.items, required this.label, this.detail, this.selected, this.emptyText});
+  final String title;
+  final List<T> items;
+  final String Function(T) label;
+  final String? Function(T)? detail;
+  final T? selected;
+  final String? emptyText;
+
+  @override
+  State<_PickSheet<T>> createState() => _PickSheetState<T>();
+}
+
+class _PickSheetState<T> extends State<_PickSheet<T>> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final shown = q.isEmpty
+        ? widget.items
+        : widget.items.where((i) => '${widget.label(i)} ${widget.detail?.call(i) ?? ''}'.toLowerCase().contains(q)).toList();
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .75),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Text(widget.title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w500)),
+          ),
+          if (widget.items.length > 8)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                autocorrect: false,
+                onChanged: (v) => setState(() => _query = v),
+                decoration: InputDecoration(hintText: tr('Tìm kiếm', 'Search'), prefixIcon: const Icon(Icons.search)),
+              ),
+            ),
+          if (shown.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(widget.items.isEmpty ? widget.emptyText ?? tr('Chưa có lựa chọn.', 'Nothing to choose.') : tr('Không tìm thấy.', 'No matches.'),
+                  style: const TextStyle(color: AppColors.muted)),
+            ),
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 24),
+              itemCount: shown.length,
+              separatorBuilder: (_, _) => const Divider(indent: 20, endIndent: 20),
+              itemBuilder: (_, i) {
+                final item = shown[i];
+                final detail = widget.detail?.call(item);
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  title: Text(widget.label(item), style: const TextStyle(fontSize: 15)),
+                  subtitle: detail == null || detail.isEmpty ? null : Text(detail, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+                  trailing: item == widget.selected ? const Icon(Icons.check, color: AppColors.action) : null,
+                  onTap: () => Navigator.of(context).pop(item),
+                );
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Asks before something that cannot be undone.
+Future<bool> confirm(BuildContext context, {required String title, required String body, required String action}) async =>
+    await showActionSheet<bool>(context, title: title, body: body, actions: [
+      Builder(builder: (c) => BigButton(label: action, tone: ButtonTone.danger, onPressed: () => Navigator.of(c).pop(true))),
+      Builder(builder: (c) => BigButton(label: tr('Không', 'No'), tone: ButtonTone.secondary, onPressed: () => Navigator.of(c).pop(false))),
+    ]) ==
+    true;
+
+/// Opens an http(s) link in the browser.
+Future<void> openLink(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  final ok = uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
+  if (!ok && context.mounted) toast(context, tr('Không mở được liên kết.', 'Could not open the link.'));
+}
+
+class BulletList extends StatelessWidget {
+  const BulletList(this.items, {super.key, this.icon, this.color = AppColors.muted});
+  final List<String> items;
+  final IconData? icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final item in items)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: EdgeInsets.only(top: icon == null ? 8 : 2),
+                child: icon == null ? CircleAvatar(radius: 2.5, backgroundColor: color) : Icon(icon, size: 17, color: color),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text(item, style: const TextStyle(fontSize: 14, height: 1.5))),
+            ]),
+          ),
+      ]);
+}
+
+/// A titled card, the usual block of a detail screen.
+class Section extends StatelessWidget {
+  const Section({super.key, required this.title, required this.children, this.trailing});
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500))),
+            ?trailing,
+          ]),
+          const SizedBox(height: 10),
+          ...children,
+        ]),
+      );
+}
+
+class BodyText extends StatelessWidget {
+  const BodyText(this.text, {super.key, this.color = AppColors.ink, this.size = 14});
+  final String text;
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Text(text, style: TextStyle(fontSize: size, height: 1.5, color: color));
+}
+
+/// Shown while an AI call runs: it can take a minute, so say so.
+class AiWaiting extends StatelessWidget {
+  const AiWaiting(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => AppCard(
+        child: Row(children: [
+          const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.action)),
+          const SizedBox(width: 14),
+          Expanded(child: BodyText(text, color: AppColors.muted)),
+        ]),
+      );
+}
+
+class Markdown extends StatelessWidget {
+  const Markdown(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => MarkdownBody(
+        data: text,
+        selectable: true,
+        onTapLink: (_, href, _) => href == null ? null : openLink(context, href),
+        styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+          p: const TextStyle(fontSize: 14, height: 1.5, color: AppColors.ink),
+          listBullet: const TextStyle(fontSize: 14, color: AppColors.ink),
+          a: const TextStyle(color: AppColors.action, decoration: TextDecoration.underline),
+          h1: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+          h2: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          h3: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+        ),
+      );
 }
 
 /// One chat message; used by the assistant and support threads.
@@ -450,13 +846,16 @@ class ChatBubble extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 10),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: mine ? AppColors.ink : AppColors.surface,
+            color: mine ? AppColors.action : AppColors.surface,
             border: mine ? null : Border.all(color: AppColors.border),
             borderRadius: BorderRadius.circular(18),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (!mine && name != null) Text(name!, style: const TextStyle(fontSize: 12, color: AppColors.brand)),
-            SelectableText(text, style: TextStyle(fontSize: 14, height: 1.45, color: mine ? Colors.white : AppColors.ink)),
+            if (mine)
+              SelectableText(text, style: const TextStyle(fontSize: 14, height: 1.45, color: Colors.white))
+            else
+              Markdown(text),
             if (time != null) ...[
               const SizedBox(height: 2),
               Text(relativeDate(time),
@@ -493,7 +892,8 @@ class ChatComposer extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             IconButton.filled(
-              style: IconButton.styleFrom(backgroundColor: AppColors.ink),
+              tooltip: tr('Gửi', 'Send'),
+              style: IconButton.styleFrom(backgroundColor: AppColors.action),
               onPressed: sending ? null : onSend,
               icon: sending
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))

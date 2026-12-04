@@ -1,561 +1,219 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
+import '../../data/job_content.dart';
 import '../../data/models.dart';
-import '../../data/repository.dart';
+import '../../data/providers.dart';
+import '../../widgets/choice_fields.dart';
 import '../../widgets/kit.dart';
-import '../assistant/assistant_screens.dart';
-import 'jobs_screen.dart';
+import 'job_widgets.dart';
+import 'salary_screen.dart';
 
 class JobDetailScreen extends ConsumerWidget {
-  const JobDetailScreen({super.key, required this.jobId, this.resumeId, this.careerProfile = false});
+  const JobDetailScreen({super.key, required this.jobId, this.resumeId});
   final String jobId;
   final String? resumeId;
-  final bool careerProfile;
+
+  Future<void> _apply(BuildContext context, WidgetRef ref, Job job) async {
+    final go = await showActionSheet<bool>(
+      context,
+      title: tr('Mở ${job.sourceName}?', 'Open ${job.sourceName}?'),
+      body: tr('Bạn nộp hồ sơ trên trang của nhà tuyển dụng. CCV ghi nhận là bạn đã mở tin này.',
+          'You apply on the recruiter\'s page. CCV records that you opened this post.'),
+      actions: [Builder(builder: (c) => BigButton(label: tr('Mở trang ứng tuyển', 'Open application page'), onPressed: () => Navigator.of(c).pop(true)))],
+    );
+    if (go != true || !context.mounted) return;
+    var url = job.sourceUrl;
+    try {
+      final target = sourceLink(await ref.read(repositoryProvider).externalApply(job.id, resumeId: resumeId), null);
+      if (target.isNotEmpty) url = target;
+    } catch (e) {
+      // Recording failed; the person can still apply when the post has a link.
+      if (url.isEmpty) {
+        if (context.mounted) showError(context, e);
+        return;
+      }
+    }
+    if (context.mounted) await openLink(context, url);
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(jobProvider(jobId));
-    final fit = jobFitProvider((jobId: jobId, resumeId: resumeId, careerProfile: careerProfile));
-    final match = ref.watch(fit);
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Việc làm', 'Job'))),
-      body: async.when(
-        loading: () => const Padding(padding: EdgeInsets.all(16), child: Skeleton()),
-        error: (e, _) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: ErrorBox(error: e, onRetry: () => ref.invalidate(jobProvider(jobId))),
-        ),
-        data: (job) => _Body(job: job, match: match, retryMatch: () => ref.invalidate(fit)),
-      ),
-      bottomNavigationBar: async.hasValue ? _ActionBar(job: async.value!, resumeId: resumeId) : null,
+    final value = ref.watch(jobProvider(jobId));
+    final job = value.value;
+    return DetailPage(
+      title: tr('Việc làm', 'Job'),
+      actions: [SaveJobButton(jobId), const SizedBox(width: 8)],
+      onRefresh: () => ref.refresh(jobProvider(jobId).future),
+      bottom: job == null
+          ? null
+          : job.status != null && job.status != 'ACTIVE'
+              ? BodyText(tr('Tin này đã ngừng nhận hồ sơ.', 'This job no longer takes applications.'), color: AppColors.warning)
+              : BigButton(label: tr('Ứng tuyển', 'Apply'), onPressed: () => _apply(context, ref, job)),
+      children: job == null ? [AsyncView(value: value, onRetry: () => ref.invalidate(jobProvider(jobId)), data: (_) => const SizedBox.shrink())] : _content(context, ref, job),
     );
   }
-}
 
-class _Body extends StatelessWidget {
-  const _Body({required this.job, required this.match, required this.retryMatch});
-  final Job job;
-  final AsyncValue<JobMatch?> match;
-  final VoidCallback retryMatch;
-
-  @override
-  Widget build(BuildContext context) {
-    final detail = match.value;
-    final facts = <(String, String?)>[
+  List<Widget> _content(BuildContext context, WidgetRef ref, Job job) {
+    final facts = [
       (tr('Mức lương', 'Salary'), job.salary),
-      (tr('Hình thức', 'Type'), _employmentLabel(job.jobType)),
-      (tr('Cấp bậc', 'Level'), job.level),
-      (tr('Hạn nộp', 'Deadline'),
-          job.deadline == null ? null : '${job.deadline!.day}/${job.deadline!.month}/${job.deadline!.year}'),
-    ].where((f) => f.$2 != null && f.$2!.isNotEmpty).toList();
-
-    final sections = [
+      (tr('Địa điểm', 'Location'), job.location),
+      (tr('Hình thức', 'Type'), employmentLabel(job.type, vi: AppLanguage.vi.value)),
+      (tr('Cấp bậc', 'Level'), job.level ?? ''),
+      (tr('Ngày đăng', 'Posted'), formatDate(job.postedAt)),
+      (tr('Hạn nộp', 'Deadline'), formatDate(job.deadline)),
+    ].where((f) => f.$2.isNotEmpty).toList();
+    final sections = parseJobContent(job.contentHtml, job.description);
+    final lists = [
       (tr('Bạn sẽ làm gì', 'What you will do'), job.responsibilities),
-      (tr('Yêu cầu', 'Requirements'), job.requirements),
+      (tr('Yêu cầu ứng viên', 'Requirements'), job.requirements),
       (tr('Quyền lợi', 'Benefits'), job.benefits),
-    ].where((s) => s.$2.isNotEmpty).toList();
+    ].where((s) => s.$2.isNotEmpty);
+    final query = Uri(queryParameters: {'cvId': ?resumeId}).query;
 
-    return ScreenList(children: [
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CompanyBadge(job.initial, size: 56),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(job.title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w500, height: 1.25)),
-            const SizedBox(height: 4),
-            Text(job.company, style: const TextStyle(fontSize: 14, color: AppColors.muted)),
-            const SizedBox(height: 4),
-            Text([job.location, relativeDate(job.postedAt)].where((x) => x != null && x.isNotEmpty).join(' · '),
-                style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-          ]),
-        ),
+    return [
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(job.title, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500, height: 1.25)),
+        const SizedBox(height: 4),
+        BodyText(job.company, color: AppColors.muted, size: 15),
       ]),
-      if (facts.isNotEmpty)
-        LayoutBuilder(builder: (context, c) {
-          final w = (c.maxWidth - 12) / 2;
-          return Wrap(spacing: 12, runSpacing: 12, children: [
-            for (final f in facts)
-              SizedBox(
-                width: w,
-                child: AppCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(f.$1, style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                    const SizedBox(height: 2),
-                    Text(f.$2!, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
-                  ]),
-                ),
-              ),
-          ]);
-        }),
-      if (match.isLoading) const Skeleton(),
-      if (match.hasError) ErrorBox(error: match.error!, onRetry: retryMatch),
-      if (detail != null)
-        AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              ScoreRing(value: detail.scoreAvailable ? detail.score : null, size: 64),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(tr('Mức độ phù hợp với bạn', 'How well you fit'),
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-                  if (detail.explanation != null)
-                    Text(detail.explanation!, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-                ]),
-              ),
-            ]),
-            if (detail.matchedSkills.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(tr('Bạn đã có', 'You have'), style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final s in detail.matchedSkills) Tag(s, tone: TagTone.brand, icon: Icons.check),
-              ]),
-            ],
-            if (detail.missingSkills.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(tr('Còn thiếu', 'Missing'), style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-              const SizedBox(height: 8),
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                for (final s in detail.missingSkills) Tag(s, tone: TagTone.warn),
-              ]),
-            ],
-            if (detail.evidenceItems.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(tr('Bằng chứng yêu cầu', 'Requirement evidence'),
-                  style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-              const SizedBox(height: 8),
-              for (final item in detail.evidenceItems)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: Text(item.requirement, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
-                      const SizedBox(width: 8),
-                      Tag(
-                        item.status,
-                        tone: item.status == 'MET'
-                            ? TagTone.brand
-                            : item.status == 'NOT_MET'
-                                ? TagTone.danger
-                                : TagTone.warn,
-                      ),
-                    ]),
-                    if (item.evidence != null && item.evidence!.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(item.evidence!, style: const TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4)),
-                    ],
-                  ]),
-                ),
-            ],
-          ]),
-        ),
-      _AiTools(job: job),
-      if (job.description != null || job.skills.isNotEmpty)
-        AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('Mô tả công việc', 'About the job'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-            if (job.description != null) ...[
-              const SizedBox(height: 8),
-              Text(job.description!, style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF3F4843))),
-            ],
-            if (job.skills.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Wrap(spacing: 6, runSpacing: 6, children: [for (final s in job.skills) Tag(s)]),
-            ],
-          ]),
-        ),
-      for (var i = 0; i < sections.length; i++) _Collapsible(title: sections[i].$1, items: sections[i].$2, initiallyOpen: i == 0),
-    ]);
-  }
-}
-
-class _AiTools extends ConsumerStatefulWidget {
-  const _AiTools({required this.job});
-  final Job job;
-  @override
-  ConsumerState<_AiTools> createState() => _AiToolsState();
-}
-
-class _AiToolsState extends ConsumerState<_AiTools> {
-  String? _busy;
-  AtsResult? _ats;
-  String? _atsCv;
-  SalaryEstimate? _salary;
-
-  Future<Resume?> _pickCv() async {
-    final resumes = (await ref.read(resumesProvider.future)).where((r) => r.status == 'READY').toList();
-    if (!mounted) return null;
-    if (resumes.isEmpty) {
-      toast(context, tr('Bạn cần một CV ở trạng thái Sẵn sàng.', 'You need a Ready CV first.'));
-      return null;
-    }
-    if (resumes.length == 1) return resumes.first;
-    resumes.sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
-    return showModalBottomSheet<Resume>(
-      context: context,
-      backgroundColor: AppColors.canvas,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16), children: [
-          Text(tr('Chọn CV', 'Choose a CV'), style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w500)),
-          const SizedBox(height: 12),
-          ListGroup(children: [
-            for (final r in resumes)
-              ListRowTile(
-                icon: Icons.description_outlined,
-                title: r.name,
-                detail: r.isPrimary ? tr('CV chính', 'Primary CV') : r.position,
-                onTap: () => Navigator.of(ctx).pop(r),
-              ),
-          ]),
-        ]),
+      AppCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Column(children: [for (final f in facts) InfoRow(f.$1, f.$2)]),
       ),
-    );
-  }
-
-  Future<void> _run(String what, Future<void> Function() action) async {
-    if (_busy != null) return;
-    setState(() => _busy = what);
-    try {
-      await action();
-    } catch (e) {
-      final apiErr = ApiException.from(e);
-      if (mounted) {
-        if (apiErr.status == 402) {
-          showActionSheet(
-            context,
-            title: tr('Không đủ token AI', 'Insufficient AI tokens'),
-            body: apiErr.message,
-            actions: [
-              BigButton(
-                label: tr('Xem Gói & Token', 'View Plans & Tokens'),
-                onPressed: () {
-                  Navigator.pop(context);
-                  context.push('/plans');
-                },
-              ),
-            ],
-          );
-        } else {
-          toast(context, apiErr.message);
-        }
-      }
-    } finally {
-      if (mounted) setState(() => _busy = null);
-    }
-  }
-
-  Future<void> _checkAts() => _run('ats', () async {
-    final cv = await _pickCv();
-    if (cv == null || !mounted) return;
-    final res = await ref.read(repositoryProvider).ats(widget.job.id, cv.id);
-    if (mounted) {
-      setState(() {
-        _ats = res;
-        _atsCv = cv.name;
-      });
-    }
-  });
-
-  Future<void> _roadmap() => _run('roadmap', () async {
-    final cv = await _pickCv();
-    if (cv == null || !mounted) return;
-    final repo = ref.read(repositoryProvider);
-    try {
-      final r = await repo.createRoadmap(jobId: widget.job.id, resumeId: cv.id);
-      if (!mounted) return;
-      ref.invalidate(roadmapsProvider);
-      context.push('/roadmaps/${r.id}');
-    } catch (e) {
-      final err = ApiException.from(e);
-      if (err.status == 402) rethrow;
-      final task = await repo.enqueueRoadmap(jobId: widget.job.id, resumeId: cv.id);
-      if (!mounted) return;
-      ref.invalidate(aiTasksProvider);
-      ref.invalidate(roadmapsProvider);
-      if (task.resultId != null && task.resultId!.isNotEmpty) {
-        context.push('/roadmaps/${task.resultId}');
-      } else {
-        toast(context, tr('Đã đưa lộ trình vào hàng đợi AI. Kéo xuống để làm mới sau ít phút.', 'Roadmap queued. Refresh in a moment.'));
-      }
-    }
-  });
-
-  Future<void> _estimateSalary() => _run('salary', () async {
-    final estimate = await ref.read(repositoryProvider).estimateJobSalary(widget.job.id);
-    if (mounted) setState(() => _salary = estimate);
-  });
-
-  Future<void> _tailorResume() => _run('resume', () async {
-    final cv = await _pickCv();
-    if (cv == null || !mounted) return;
-    final id = await ref.read(repositoryProvider).createTargetedResume(widget.job, cv.id);
-    if (!mounted) return;
-    ref.invalidate(resumesProvider);
-    context.push('/resumes/$id/edit');
-  });
-
-  Future<void> _chat() => _run('chat', () => startAssistantChat(
-        context,
-        ref,
-        title: tr('Về ${widget.job.title}', 'About ${widget.job.title}'),
-        jobId: widget.job.id,
-      ));
-
-  Widget _list(String title, List<String> items, {TagTone? tone}) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SizedBox(height: 12),
-        Text(title, style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-        const SizedBox(height: 6),
-        if (tone != null)
-          Wrap(spacing: 6, runSpacing: 6, children: [for (final s in items) Tag(s, tone: tone)])
-        else
-          for (final s in items)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text('• $s', style: const TextStyle(fontSize: 13, height: 1.5, color: Color(0xFF3F4843))),
-            ),
-      ]);
-
-  @override
-  Widget build(BuildContext context) {
-    final ats = _ats;
-    final salary = _salary;
-    final money = NumberFormat.decimalPattern(tr('vi_VN', 'en_US'));
-    final slow = tr('AI chạy trên máy chủ, có thể mất vài phút.', 'AI runs on the server and can take a few minutes.');
-    return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(tr('Công cụ AI', 'AI tools'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-        if (_busy != null) ...[
-          const SizedBox(height: 4),
-          Text(slow, style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-        ],
-        if (ats != null) ...[
-          const SizedBox(height: 12),
-          Row(children: [
-            ScoreRing(value: ats.score, size: 56),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(tr('Điểm ATS', 'ATS score'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                if (_atsCv != null) Text(_atsCv!, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-              ]),
-            ),
-          ]),
-          if (ats.strengths.isNotEmpty) _list(tr('Điểm mạnh', 'Strengths'), ats.strengths),
-          if (ats.missingSkills.isNotEmpty) _list(tr('Kỹ năng còn thiếu', 'Missing skills'), ats.missingSkills, tone: TagTone.warn),
-          if (ats.suggestions.isNotEmpty) _list(tr('Nên sửa CV', 'Improve your CV'), ats.suggestions),
-        ],
-        const SizedBox(height: 12),
-        BigButton(
-          label: ats == null ? tr('Chấm CV theo việc này', 'Score my CV for this job') : tr('Chấm lại', 'Score again'),
-          tone: ButtonTone.secondary,
-          icon: Icons.fact_check_outlined,
-          busy: _busy == 'ats',
-          onPressed: _busy == null ? _checkAts : null,
+      ListGroup(children: [
+        ListRowTile(
+          icon: Icons.insights_outlined,
+          title: tr('Bạn hợp việc này đến đâu?', 'How well do you fit?'),
+          detail: tr('Độ phù hợp và điểm ATS của CV', 'Match and ATS score'),
+          onTap: () => context.push('/jobs/${job.id}/fit${query.isEmpty ? '' : '?$query'}'),
         ),
-        const SizedBox(height: 10),
-        if (salary != null) ...[
-          Text('${money.format(salary.min.round())} – ${money.format(salary.max.round())} ${salary.currency}',
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-          if (salary.reasoning.isNotEmpty)
-            _list(tr('Cơ sở ước lượng', 'Reasoning'), salary.reasoning.take(4).toList()),
-          const SizedBox(height: 10),
-        ],
-        BigButton(
-          label: tr('Ước lượng lương', 'Estimate salary'),
-          tone: ButtonTone.secondary,
-          busy: _busy == 'salary',
-          onPressed: _busy == null ? _estimateSalary : null,
+        ListRowTile(
+          icon: Icons.payments_outlined,
+          title: tr('Ước tính lương', 'Estimate salary'),
+          detail: tr('Theo việc này và hồ sơ của bạn', 'For this job and your profile'),
+          onTap: () => showAppSheet<void>(context, title: tr('Ước tính lương', 'Salary estimate'), builder: (_) => JobSalarySheet(jobId: job.id)),
         ),
-        const SizedBox(height: 10),
-        BigButton(
-          label: tr('Tạo CV theo việc này', 'Tailor a CV for this job'),
-          tone: ButtonTone.secondary,
-          busy: _busy == 'resume',
-          onPressed: _busy == null ? _tailorResume : null,
+        ListRowTile(
+          icon: Icons.description_outlined,
+          title: tr('Tạo CV cho việc này', 'Make a CV for this job'),
+          detail: tr('AI viết lại từ CV bạn chọn', 'AI rewrites a CV you choose'),
+          onTap: () => showAppSheet<void>(context, title: tr('CV cho việc này', 'CV for this job'), builder: (_) => _TargetedCvSheet(job: job, resumeId: resumeId, page: context)),
         ),
-        const SizedBox(height: 10),
-        BigButton(
-          label: tr('Hỗ trợ ứng tuyển', 'Application help'),
-          tone: ButtonTone.secondary,
-          onPressed: _busy == null ? () => context.push('/applications?jobId=${Uri.encodeQueryComponent(widget.job.id)}') : null,
+        ListRowTile(
+          icon: Icons.mail_outline,
+          title: tr('Viết thư ứng tuyển', 'Write an application letter'),
+          onTap: () => context.push('/applications?jobId=${job.id}'),
         ),
-        const SizedBox(height: 10),
-        BigButton(
-          label: tr('Tạo lộ trình học kỹ năng còn thiếu', 'Plan the missing skills'),
-          tone: ButtonTone.secondary,
+        ListRowTile(
+          icon: Icons.quiz_outlined,
+          title: tr('Làm bài kiểm tra kỹ năng', 'Take a skill test'),
+          onTap: () => context.push('/assessments/new?jobId=${job.id}'),
+        ),
+        ListRowTile(
           icon: Icons.route_outlined,
-          busy: _busy == 'roadmap',
-          onPressed: _busy == null ? _roadmap : null,
+          title: tr('Tạo lộ trình học', 'Make a learning roadmap'),
+          onTap: () => _roadmap(context, ref, job),
         ),
-        const SizedBox(height: 10),
-        BigButton(
-          label: tr('Hỏi trợ lý AI về việc này', 'Ask the AI about this job'),
-          tone: ButtonTone.secondary,
-          icon: Icons.auto_awesome_outlined,
-          busy: _busy == 'chat',
-          onPressed: _busy == null ? _chat : null,
+        ListRowTile(
+          icon: Icons.chat_bubble_outline,
+          title: tr('Hỏi trợ lý AI', 'Ask the AI assistant'),
+          onTap: () async {
+            try {
+              final chat = await ref.read(repositoryProvider).createConversation(title: job.title, jobId: job.id, resumeId: resumeId);
+              ref.invalidate(conversationsProvider);
+              if (context.mounted) await context.push('/assistant/${chat.id}');
+            } catch (e) {
+              if (context.mounted) showError(context, e);
+            }
+          },
         ),
       ]),
+      if (job.skills.isNotEmpty)
+        Section(title: tr('Kỹ năng cần có', 'Skills'), children: [Wrap(spacing: 6, runSpacing: 6, children: [for (final s in job.skills) Tag(s)])]),
+      if (sections.isNotEmpty)
+        for (final s in sections)
+          Section(title: s.title ?? tr('Mô tả công việc', 'Job description'), children: [for (final b in s.blocks) _block(b)])
+      else
+        for (final s in lists) Section(title: s.$1, children: [BulletList(s.$2)]),
+      if (job.sourceUrl.isNotEmpty)
+        TextButton(onPressed: () => openLink(context, job.sourceUrl), child: Text(tr('Xem tin gốc trên ${job.sourceName}', 'View the original on ${job.sourceName}'))),
+    ];
+  }
+
+  Widget _block(JobBlock b) => switch (b.kind) {
+        BlockKind.heading => Padding(padding: const EdgeInsets.only(top: 8, bottom: 4), child: Text(b.text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+        BlockKind.paragraph => Padding(padding: const EdgeInsets.only(bottom: 6), child: BodyText(b.text)),
+        BlockKind.bullet => BulletList([b.text]),
+      };
+
+  Future<void> _roadmap(BuildContext context, WidgetRef ref, Job job) async {
+    final yes = await showActionSheet<bool>(
+      context,
+      title: tr('Tạo lộ trình học cho việc này?', 'Make a roadmap for this job?'),
+      body: tr('AI dựa vào mô tả công việc. Muốn lộ trình sát với bạn hơn, hãy làm bài kiểm tra kỹ năng trước.',
+          'AI uses the job description. For a roadmap closer to your level, take the skill test first.'),
+      actions: [Builder(builder: (c) => BigButton(label: tr('Tạo lộ trình', 'Make roadmap'), onPressed: () => Navigator.of(c).pop(true)))],
     );
+    if (yes != true) return;
+    try {
+      ref.read(aiTasksProvider.notifier).track(await ref.read(repositoryProvider).startJobRoadmap(job.id));
+    } catch (e) {
+      if (context.mounted) showError(context, e);
+    }
   }
 }
 
-class _Collapsible extends StatelessWidget {
-  const _Collapsible({required this.title, required this.items, this.initiallyOpen = false});
-  final String title;
-  final List<String> items;
-  final bool initiallyOpen;
-
-  @override
-  Widget build(BuildContext context) => AppCard(
-        padding: EdgeInsets.zero,
-        child: Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            initiallyExpanded: initiallyOpen,
-            iconColor: AppColors.muted,
-            collapsedIconColor: AppColors.muted,
-            tilePadding: const EdgeInsets.symmetric(horizontal: 16),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-            children: [
-              for (final item in items)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      margin: const EdgeInsets.only(top: 9, right: 10),
-                      decoration: const BoxDecoration(color: AppColors.brand, shape: BoxShape.circle),
-                    ),
-                    Expanded(child: Text(item, style: const TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF3F4843)))),
-                  ]),
-                ),
-            ],
-          ),
-        ),
-      );
-}
-
-class _ActionBar extends ConsumerStatefulWidget {
-  const _ActionBar({required this.job, this.resumeId});
+class _TargetedCvSheet extends ConsumerStatefulWidget {
+  const _TargetedCvSheet({required this.job, required this.page, this.resumeId});
   final Job job;
   final String? resumeId;
+
+  /// The screen below the sheet, to open the new CV from.
+  final BuildContext page;
   @override
-  ConsumerState<_ActionBar> createState() => _ActionBarState();
+  ConsumerState<_TargetedCvSheet> createState() => _TargetedCvSheetState();
 }
 
-class _ActionBarState extends ConsumerState<_ActionBar> {
+class _TargetedCvSheetState extends ConsumerState<_TargetedCvSheet> {
+  late String? _source = widget.resumeId;
   bool _busy = false;
+  Object? _error;
 
-  String get _source => widget.job.sourceName ?? 'ITviec / TopCV';
-
-  Future<void> _apply(String? resumeId) async {
-    setState(() => _busy = true);
+  Future<void> _create(String sourceId) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      // The backend logs the click and returns the live source link.
-      final url = await ref.read(repositoryProvider).externalApply(widget.job.id, resumeId: resumeId) ?? widget.job.sourceUrl;
-      if (url == null) throw ApiException(tr('Việc làm này không còn link gốc.', 'This job has no source link.'));
+      final id = await ref.read(repositoryProvider).createTargetedResume(widget.job, sourceId);
+      if (id.isEmpty) throw ApiException(tr('Không tạo được CV.', 'Could not create the CV.'));
+      resumesChanged(ref, id);
       if (!mounted) return;
-      await ref.read(appliedJobsProvider.notifier).add(widget.job.id);
-      if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)) {
-        throw ApiException(tr('Không mở được trang tuyển dụng.', 'Could not open the job source.'));
-      }
+      Navigator.of(context).pop();
+      if (widget.page.mounted) await widget.page.push('/resumes/$id/edit');
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _confirmApply() async {
-    final resumes = ref.read(resumesProvider).value ?? const <Resume>[];
-    var resumeId = widget.resumeId ?? '';
-    final ready = resumes.where((cv) => cv.status == 'READY').toList();
-    if (!ready.any((cv) => cv.id == resumeId)) resumeId = '';
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (context) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
-        title: Text(tr('Ứng tuyển qua $_source', 'Apply on $_source')),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(tr('Bạn sẽ được chuyển sang $_source để nộp hồ sơ.', 'Continue on $_source to submit your application.')),
-          if (ready.isNotEmpty)
-            DropdownButton<String>(
-              value: resumeId,
-              isExpanded: true,
-              items: [
-                DropdownMenuItem(value: '', child: Text(tr('Không chọn CV', 'No CV selected'))),
-                for (final cv in ready)
-                  DropdownMenuItem(value: cv.id, child: Text(cv.name, overflow: TextOverflow.ellipsis)),
-              ],
-              onChanged: (id) => setDialogState(() => resumeId = id ?? ''),
-            ),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Hủy', 'Cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(context, resumeId), child: Text(tr('Mở $_source', 'Open $_source'))),
-        ],
-      )),
-    );
-    if (choice != null && mounted) await _apply(choice.isEmpty ? null : choice);
-  }
-
   @override
   Widget build(BuildContext context) {
-    ref.watch(resumesProvider);
-    final saved = ref.watch(savedJobsProvider).contains(widget.job.id);
-    final applied = ref.watch(appliedJobsProvider).contains(widget.job.id);
-    return Container(
-      decoration: const BoxDecoration(color: AppColors.canvas, border: Border(top: BorderSide(color: AppColors.border))),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: SafeArea(
-        top: false,
-        child: Row(children: [
-          SizedBox(
-            width: 52,
-            height: 52,
-            child: OutlinedButton(
-              style: OutlinedButton.styleFrom(
-                padding: EdgeInsets.zero,
-                shape: const CircleBorder(),
-                side: BorderSide(color: AppColors.ink.withValues(alpha: .25)),
-                backgroundColor: AppColors.surface,
-              ),
-              onPressed: () => toggleSavedJob(context, ref, widget.job.id),
-              child: Icon(saved ? Icons.bookmark : Icons.bookmark_border, color: saved ? AppColors.brand : AppColors.ink),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: BigButton(
-              label: applied ? tr('Đã ứng tuyển · Mở lại', 'Applied · Open again') : tr('Ứng tuyển', 'Apply'),
-              busy: _busy,
-              onPressed: _confirmApply,
-            ),
-          ),
-        ]),
-      ),
-    );
+    final source = _source ?? readyResumes(ref.watch(resumesProvider).value ?? const []).firstOrNull?.id;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      BodyText(tr('AI chỉ dùng thông tin có trong CV gốc. Bạn xem lại và xác nhận trước khi dùng.', 'AI only uses what is in the original CV. You review and confirm it before use.'), color: AppColors.muted),
+      const SizedBox(height: 16),
+      ResumeField(label: tr('CV gốc', 'Original CV'), value: source, onChanged: (v) => setState(() => _source = v)),
+      const SizedBox(height: 16),
+      if (_error != null) ...[ErrorBox(error: _error!), const SizedBox(height: 16)],
+      if (_busy) ...[AiWaiting(tr('AI đang viết CV, có thể mất một phút.', 'AI is writing the CV. This can take a minute.')), const SizedBox(height: 16)],
+      BigButton(label: tr('Tạo CV', 'Make CV'), busy: _busy, onPressed: source == null ? null : () => _create(source)),
+    ]);
   }
 }
-
-String? _employmentLabel(String? v) => switch (v?.toUpperCase()) {
-      null => null,
-      'FULL_TIME' => tr('Toàn thời gian', 'Full-time'),
-      'PART_TIME' => tr('Bán thời gian', 'Part-time'),
-      'CONTRACT' => tr('Hợp đồng', 'Contract'),
-      'INTERNSHIP' => tr('Thực tập', 'Internship'),
-      'REMOTE' => tr('Từ xa', 'Remote'),
-      _ => v,
-    };

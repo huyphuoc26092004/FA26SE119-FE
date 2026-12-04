@@ -1,0 +1,222 @@
+import 'package:ccv_mobile/core/api_errors.dart';
+import 'package:ccv_mobile/data/job_content.dart';
+import 'package:ccv_mobile/data/job_filter.dart';
+import 'package:ccv_mobile/data/models.dart';
+import 'package:ccv_mobile/data/repository.dart';
+import 'package:ccv_mobile/features/auth/auth_screens.dart';
+import 'package:ccv_mobile/features/consultations/consultation_detail_screen.dart';
+import 'package:ccv_mobile/features/consultations/new_booking_screen.dart';
+import 'package:ccv_mobile/features/notifications/notifications_screen.dart';
+import 'package:ccv_mobile/features/payments/sepay_screen.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Rows look like the backend's answers; expected values are what the web shows.
+void main() {
+  group('career profile', () {
+    final row = {
+      'id': 'p1',
+      'current_job_title': 'Frontend Developer',
+      'current_company': 'abc',
+      'target_job_title': 'Fullstack developer',
+      'years_experience': 1,
+      'expected_salary': 20000000,
+      'salary_currency': 'VND',
+      'preferred_location': 'Ho Chi Minh',
+      'workplace_preference': 'HYBRID',
+      'skills': [
+        {'skill_id': 's1', 'name': 'Java', 'proficiency_level': 'ADVANCED', 'years_experience': 2},
+      ],
+      'preferences_json': {
+        'theme': 'x',
+        'frontend': {'name': 'An', 'skills': ['Flutter'], 'website': 'https://an.dev', 'detailedSkills': [{'name': 'Flutter', 'level': 'Basic'}, {'name': 'PHP', 'level': 'Basic'}]},
+      },
+    };
+
+    test('reads columns and the fields shared with the web', () {
+      final p = CareerProfile.fromJson(row, userName: 'Khác');
+      expect(p.name, 'An');
+      expect(p.headline, 'Frontend Developer · abc');
+      expect(p.experienceLevel, '1 năm kinh nghiệm');
+      expect(p.skills, ['Flutter', 'Java']);
+      expect(p.completion, 70); // phone, goal and bio are missing
+    });
+
+    test('saving keeps what this app does not edit', () {
+      final body = careerProfileBody(row, [SkillOption.fromJson({'id': 's1', 'name': 'Java'})],
+          name: 'An', headline: 'Backend · xyz', phone: '', bio: '', location: 'Ha Noi', targetPosition: 'Backend', experienceLevel: '2,5 năm',
+          employmentType: 'FULL_TIME', expectedSalary: null, salaryCurrency: 'GBP', careerGoal: ' ', skills: ['java', 'Flutter']);
+      expect(body['currentJobTitle'], 'Backend');
+      expect(body['currentCompany'], 'xyz');
+      expect(body['yearsExperience'], 2.5);
+      expect(body['salaryCurrency'], 'VND');
+      expect(body['careerGoal'], isNull);
+      expect(body['workplacePreference'], 'HYBRID');
+      expect(body['preferences']['theme'], 'x');
+      expect(body['preferences']['frontend']['website'], 'https://an.dev');
+      expect(body['preferences']['frontend']['detailedSkills'], [{'name': 'Flutter', 'level': 'Basic'}]);
+      expect(body['skills'], [
+        {'skillId': 's1', 'proficiencyLevel': 'ADVANCED', 'yearsExperience': 2},
+      ]);
+    });
+  });
+
+  group('jobs', () {
+    Job job(String id, {String location = 'Ho Chi Minh', String? level, String type = 'FULL_TIME', num? max, String posted = '2026-12-01T00:00:00Z'}) => Job.fromJson({
+          'id': id, 'job_title': 'Dev $id', 'company_name': 'ACME', 'location': location, 'parsed_seniority': level, 'employment_type': type,
+          'monthly_salary_max_vnd': max, 'posted_at': posted, 'skills': [{'name': 'kotlin'}],
+        });
+
+    test('maps a row like the web', () {
+      final j = job('1', level: 'SENIOR');
+      expect((j.title, j.level, j.salary, j.skills.single), ('Dev 1', 'Senior', 'Thỏa thuận', 'kotlin'));
+      expect(sourceLink('itviec.com/it-jobs/1', 'ITVIEC'), 'https://itviec.com/it-jobs/1');
+      expect(sourceLink('javascript:alert(1)', 'TOPCV'), 'https://www.topcv.vn');
+    });
+
+    test('filters and sorts', () {
+      final jobs = [
+        job('1', max: 10000000),
+        job('2', location: 'Cầu Giấy, Hà Nội', level: 'junior', max: 50000000, posted: '2026-12-03T00:00:00Z'),
+        job('3', location: 'Quận 1, HCM', level: 'senior', type: 'Full-time', max: 30000000, posted: '2026-12-02T00:00:00Z'),
+      ];
+      List<String> ids(JobFilter f) => f.apply(jobs).map((j) => j.id).toList();
+      expect(ids(const JobFilter()), ['2', '3', '1']);
+      expect(ids(const JobFilter(bySalary: true)), ['2', '3', '1']);
+      expect(ids(const JobFilter(locations: {'Ho Chi Minh'})), ['3', '1']);
+      expect(ids(const JobFilter(levels: {'Junior'})), ['2']);
+      expect(ids(const JobFilter(types: {'Full-time'})), ['2', '3', '1']);
+      expect(ids(const JobFilter(salaryMin: 30000000)), ['2', '3']);
+      expect(ids(const JobFilter(query: ' KOTLIN ')), hasLength(3));
+      expect(ids(const JobFilter(query: 'php')), isEmpty);
+    });
+
+    test('match score is cut, never rounded up', () {
+      expect(JobMatch.fromJson({'final_score': 0.9997}).scoreText, '99.9');
+      expect(JobMatch.fromJson({'final_score': 0.29}).scoreText, '29');
+    });
+
+    test('splits a post into sections', () {
+      final s = parseJobHtml('<h2>Yêu cầu</h2><ul><li>Java</li><li>SQL</li></ul>');
+      expect(s.single.title, 'Yêu cầu');
+      expect(s.single.blocks.map((b) => (b.kind, b.text)), [(BlockKind.bullet, 'Java'), (BlockKind.bullet, 'SQL')]);
+    });
+  });
+
+  group('CV', () {
+    test('dates', () {
+      expect(toIsoDate('1/2023'), '2023-01-01');
+      expect(toIsoDate('2023'), '2023-01-01');
+      expect(toIsoDate('hôm qua'), isNull);
+    });
+
+    test('an edit keeps fields this app has no input for', () {
+      final cv = Resume.fromJson({
+        'id': 'r1', 'title': 'CV', 'status': 'READY', 'language': 'vi',
+        'structured_data': {
+          'full_name': 'An',
+          'hobbies': ['chess'],
+          'skills': [{'name': 'Java', 'category': 'BACKEND'}],
+          'experience': [{'job_title': 'Dev', 'company_name': 'ACME', 'start_date': '2022-03-01', 'is_current': true, 'team_size': 4}],
+        },
+      });
+      expect(cv.experience.single.period, '03/2022 – Hiện tại');
+      final data = cv.toWriteJson()['structured_data'];
+      expect(data['hobbies'], ['chess']);
+      expect(data['skills'], [{'name': 'Java', 'category': 'BACKEND'}]);
+      expect(data['experience'][0]['team_size'], 4);
+      expect(data['experience'][0]['start_date'], '2022-03-01');
+      expect(data['experience'][0]['is_current'], true);
+    });
+
+    test('AI text is cleaned', () {
+      expect(cleanSuggestion('Dưới đây là gợi ý:\n- **Xây** API\n2. Viết test', 'experience'), 'Xây API\nViết test');
+    });
+  });
+
+  test('roadmap never puts a skill before its prerequisite', () {
+    RoadmapNode node(String id, int order, [String? needs]) => RoadmapNode.fromJson({
+          'id': id, 'skill_name': id, 'sequence_order': order, 'prerequisites': [if (needs != null) {'prerequisite_node_id': needs}],
+        });
+    expect(orderLearningNodes([node('spring', 1, 'java'), node('java', 2), node('sql', 3)]).map((n) => n.id), ['java', 'spring', 'sql']);
+    expect(orderLearningNodes([node('a', 1, 'b'), node('b', 2, 'a')]), hasLength(2));
+  });
+
+  test('test score comes from the graded answers', () {
+    final a = Assessment.fromJson({'id': 'a', 'status': 'completed', 'skill_scores': [{'skill': 'Java', 'correct': 2, 'total': 3, 'score': 67}]});
+    expect((a.correct, a.total, a.score), (2, 3, 67));
+  });
+
+  group('consultation', () {
+    final start = DateTime.utc(2026, 12, 10, 2).toLocal(), end = start.add(const Duration(hours: 1));
+    Booking booking({String status = 'ACCEPTED', String meeting = 'READY', String? url = 'https://meet.google.com/abc-defg-hij', String? openedAt}) => Booking.fromJson({
+          'id': 'b', 'status': status, 'starts_at': start.toUtc().toIso8601String(), 'ends_at': end.toUtc().toIso8601String(),
+          'duration_minutes': 60, 'meeting_status': meeting, 'meeting_url': url, 'meeting_opened_at': openedAt,
+        });
+
+    test('past and own busy hours cannot be booked', () {
+      final slots = [OpenSlot(start, end, {'c'}), OpenSlot(end, end.add(const Duration(hours: 1)), {'c'})];
+      expect(bookableSlots(slots, [booking()], start.subtract(const Duration(days: 1))), [slots[1]]);
+      expect(bookableSlots(slots, [booking(status: 'CANCELLED')], start.subtract(const Duration(days: 1))), slots);
+      expect(bookableSlots(slots, [], end.add(const Duration(minutes: 1))), isEmpty);
+    });
+
+    test('meeting text follows the booking', () {
+      final before = start.subtract(const Duration(hours: 1)), during = start.add(const Duration(minutes: 5));
+      expect(meetingMessage(booking(), before), contains('Phòng họp mở lúc'));
+      expect(meetingMessage(booking(openedAt: start.toUtc().toIso8601String()), during), contains('Bạn có thể vào'));
+      expect(meetingMessage(booking(meeting: 'FAILED'), before), contains('Chưa tạo được cuộc họp'));
+      expect(meetingMessage(booking(status: 'CANCELLED'), before), contains('đã hủy'));
+      expect(meetingMessage(booking(), end), contains('đã kết thúc'));
+    });
+
+    test('only real Google Meet links open', () {
+      expect(googleLink('https://meet.google.com/abc-defg-hij', meet: true), isNotNull);
+      expect(googleLink('https://meet.google.com.evil.com/abc-defg-hij', meet: true), isNull);
+      expect(googleLink('http://meet.google.com/abc-defg-hij', meet: true), isNull);
+    });
+  });
+
+  group('payment', () {
+    test('SePay gets the signed fields in order', () {
+      final c = SePayCheckout.fromJson({
+        'order': {'id': 'o1'}, 'checkoutUrl': 'https://pay',
+        'formFields': [{'name': 'z', 'value': 'a b&c'}, {'name': 'a', 'value': 'ệ'}],
+      });
+      expect(c.orderId, 'o1');
+      expect(sepayFormBody(c.fields), 'z=a+b%26c&a=%E1%BB%87');
+    });
+
+    test('the return page is recognised only for this order', () {
+      expect(sepayReturn('http://localhost:5173/x?payment=success&orderId=o1', 'o1'), 'success');
+      expect(sepayReturn('http://localhost:5173/x?payment=success&orderId=o2', 'o1'), isNull);
+    });
+
+    test('remaining tokens count the plan and the wallet', () {
+      final s = Subscription.fromJson({
+        'tier': {'id': 't', 'tier_code': 'FREE', 'display_name': 'Free'}, 'tokensUsedThisMonth': 31000, 'tokenWalletBalance': 500,
+        'quotas': [{'feature_code': 'AI_TOTAL_TOKENS', 'quota_value': 30000}],
+      }, const []);
+      expect((s.tokenLimit, s.available, s.usedPercent), (30000, 500, 100));
+      expect(money(1234567), '1.234.567 ₫');
+    });
+  });
+
+  test('notifications open the right screen', () {
+    AppNotification n(String? type, String? id) => AppNotification.fromJson({'id': 'n', 'reference_type': type, 'reference_id': id});
+    expect(notificationRoute(n('SUPPORT_TICKET', '1')), '/support/1');
+    expect(notificationRoute(n('CONSULTATION', '1')), '/consultations/1');
+    expect(notificationRoute(n(null, null)), isNull);
+  });
+
+  test('reset code is taken from a pasted link', () {
+    expect(resetToken('https://ccv.vn/reset-password?token=abc'), 'abc');
+    expect(resetToken('https://ccv.vn/reset-password#token=abc'), 'abc');
+    expect(resetToken(' abc '), 'abc');
+  });
+
+  test('backend errors read in Vietnamese', () {
+    expect(translateApiError('Invalid email or password', vi: true), 'Email hoặc mật khẩu không đúng.');
+    expect(translateApiError('AI token quota exceeded; upgrade your subscription, top up tokens or wait', vi: true), contains('hết token AI'));
+    expect(translateApiError('Something new', vi: true), 'Something new');
+  });
+}

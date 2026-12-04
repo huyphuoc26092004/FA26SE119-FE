@@ -4,276 +4,422 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
-import '../../data/repository.dart';
+import '../../data/models.dart';
+import '../../data/providers.dart';
+import '../../widgets/choice_fields.dart';
 import '../../widgets/kit.dart';
 
-class AssessmentListScreen extends ConsumerStatefulWidget {
+class AssessmentListScreen extends ConsumerWidget {
   const AssessmentListScreen({super.key});
+
   @override
-  ConsumerState<AssessmentListScreen> createState() => _AssessmentListState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final making = ref.watch(aiTasksProvider.select((s) => s.active?.kind == 'ASSESSMENT'));
+    return DetailPage(
+      title: tr('Bài kiểm tra kỹ năng', 'Skill tests'),
+      onRefresh: () => ref.refresh(assessmentsProvider.future),
+      bottom: BigButton(label: tr('Tạo bài kiểm tra', 'New test'), onPressed: making ? null : () => context.push('/assessments/new')),
+      children: [
+        if (making) AiWaiting(tr('AI đang soạn câu hỏi. Bài sẽ hiện ở đây khi xong.', 'AI is writing the questions. The test appears here when ready.')),
+        AsyncView(
+          value: ref.watch(assessmentsProvider),
+          onRetry: () => ref.invalidate(assessmentsProvider),
+          data: (list) => list.isEmpty
+              ? making
+                  ? const SizedBox.shrink()
+                  : EmptyBox(title: tr('Bạn chưa làm bài nào.', 'No tests yet.'), detail: tr('AI soạn câu hỏi theo một việc làm để bạn biết mình thiếu kỹ năng gì.', 'AI writes questions from a job so you learn which skills to work on.'))
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (final a in list)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: AppCard(
+                        onTap: () => context.push('/assessments/${a.id}'),
+                        child: Row(children: [
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(a.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                              const SizedBox(height: 6),
+                              Tag(a.completed ? tr('Đã nộp', 'Submitted') : tr('Đang làm', 'In progress'), tone: a.completed ? TagTone.brand : TagTone.warn),
+                              const SizedBox(height: 6),
+                              BodyText(formatDateTime(a.createdAt), size: 13, color: AppColors.muted),
+                            ]),
+                          ),
+                          if (a.score != null) ScoreRing(value: a.score) else const Icon(Icons.chevron_right, color: AppColors.subtle),
+                        ]),
+                      ),
+                    ),
+                ]),
+        ),
+      ],
+    );
+  }
 }
 
-class _AssessmentListState extends ConsumerState<AssessmentListScreen> {
-  String? _jobId;
-  String? _resumeId;
+class NewAssessmentScreen extends ConsumerStatefulWidget {
+  const NewAssessmentScreen({super.key, this.jobId});
+  final String? jobId;
+  @override
+  ConsumerState<NewAssessmentScreen> createState() => _NewAssessmentScreenState();
+}
+
+class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
+  late String? _jobId = widget.jobId;
+  bool _paste = false;
   final _jd = TextEditingController();
-  bool _starting = false;
-  Timer? _poller;
-  String? _activeTaskId;
+  String? _resumeId;
+  bool _noResume = false;
+  bool _busy = false;
+  Object? _error;
 
   @override
   void dispose() {
-    _poller?.cancel();
     _jd.dispose();
     super.dispose();
   }
 
-  Future<void> _startGeneration() async {
-    final jdText = _jd.text.trim();
-    if ((_jobId == null || _jobId!.isEmpty) && jdText.length < 30) {
-      showError(context, ApiException(tr('Chọn việc làm hoặc dán mô tả JD (>= 30 ký tự).', 'Pick a job or paste a JD (>= 30 chars).')));
-      return;
-    }
-    setState(() => _starting = true);
+  Future<void> _start(String? resumeId) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final task = await ref.read(repositoryProvider).startAssessmentGeneration(
-            jobId: _jobId,
-            jdText: jdText.isEmpty ? null : jdText,
-            resumeId: _resumeId,
-          );
-      _activeTaskId = task.id;
-      _poller?.cancel();
-      _poller = Timer.periodic(const Duration(seconds: 2), (_) async {
-        try {
-          final tasks = await ref.read(repositoryProvider).aiTasks();
-          final current = tasks.where((t) => t.id == _activeTaskId).firstOrNull;
-          if (current == null) return;
-          if (current.status == 'SUCCEEDED') {
-            _poller?.cancel();
-            ref.invalidate(assessmentsProvider);
-            if (mounted) {
-              setState(() => _starting = false);
-              if (current.resultId != null) context.push('/assessments/${current.resultId}');
-            }
-          } else if (current.status == 'FAILED' || current.status == 'CANCELLED') {
-            _poller?.cancel();
-            if (mounted) {
-              setState(() => _starting = false);
-              showError(context, ApiException(current.errorMessage ?? tr('Tạo bài kiểm tra thất bại.', 'Assessment generation failed.')));
-            }
-          }
-        } catch (_) {}
-      });
+      final task = await ref.read(repositoryProvider).startAssessment(jobId: _paste ? null : _jobId, jdText: _paste ? _jd.text.trim() : null, resumeId: resumeId);
+      ref.read(aiTasksProvider.notifier).track(task);
+      // Replace this form so "back" does not return to it.
+      if (mounted) context.pushReplacement('/assessments');
     } catch (e) {
-      if (mounted) {
-        setState(() => _starting = false);
-        showError(context, e);
-      }
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final assessmentsAsync = ref.watch(assessmentsProvider);
-    final jobs = ref.watch(jobsProvider('')).value ?? const [];
-    final readyResumes = (ref.watch(resumesProvider).value ?? const []).where((r) => r.status == 'READY').toList();
+    final length = _jd.text.trim().length;
+    final ready = _paste ? length >= 30 && length <= 50000 : _jobId != null;
+    final resumeId = _noResume ? null : _resumeId ?? readyResumes(ref.watch(resumesProvider).value ?? const []).firstOrNull?.id;
+    final aiBusy = ref.watch(aiTasksProvider.select((s) => s.active != null));
+    return DetailPage(
+      title: tr('Tạo bài kiểm tra', 'New test'),
+      bottom: BigButton(label: tr('Tạo bài kiểm tra', 'Make test'), busy: _busy, onPressed: ready && !aiBusy ? () => _start(resumeId) : null),
+      children: [
+        Row(children: [
+          Pill(label: tr('Theo việc làm', 'From a job'), active: !_paste, onTap: () => setState(() => _paste = false)),
+          const SizedBox(width: 8),
+          Pill(label: tr('Dán mô tả công việc', 'Paste a job description'), active: _paste, onTap: () => setState(() => _paste = true)),
+        ]),
+        if (_paste)
+          LabeledField(
+            label: tr('Mô tả công việc', 'Job description'),
+            controller: _jd,
+            minLines: 8,
+            maxLines: 16,
+            keyboardType: TextInputType.multiline,
+            helper: tr('Từ 30 đến 50.000 ký tự', '30 to 50,000 characters'),
+            onChanged: (_) => setState(() {}),
+          )
+        else
+          JobField(label: tr('Việc làm', 'Job'), value: _jobId, onChanged: (v) => setState(() => _jobId = v)),
+        ResumeField(
+          label: tr('CV để AI bám theo kinh nghiệm của bạn', 'CV so AI follows your experience'),
+          value: resumeId,
+          noneLabel: tr('Không dùng CV', 'No CV'),
+          onChanged: (v) => setState(() {
+            _resumeId = v;
+            _noResume = v == null;
+          }),
+        ),
+        BodyText(tr('Bài có giới hạn thời gian, tính từ lúc AI soạn xong.', 'The test is timed from the moment AI finishes writing it.'), size: 13, color: AppColors.muted),
+        if (aiBusy) BodyText(tr('AI đang xử lý việc khác của bạn. Chờ xong rồi tạo bài mới.', 'AI is working on another task. Wait for it to finish.'), color: AppColors.warning),
+        if (_error != null) ErrorBox(error: _error!),
+      ],
+    );
+  }
+}
 
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Đánh giá kỹ năng', 'Skill assessment'))),
-      body: ScreenList(
-        onRefresh: () async => ref.invalidate(assessmentsProvider),
-        children: [
-          AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr('Tạo bài kiểm tra AI theo JD', 'Generate AI JD Assessment'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String?>(
-                initialValue: _jobId,
-                decoration: InputDecoration(labelText: tr('Chọn việc làm (tùy chọn)', 'Catalog job (optional)')),
-                items: [
-                  DropdownMenuItem<String?>(value: null, child: Text(tr('Dán mô tả JD bên dưới', 'Use pasted JD below'))),
-                  for (final j in jobs.take(25)) DropdownMenuItem<String?>(value: j.id, child: Text('${j.title} — ${j.company}', overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => setState(() => _jobId = v),
-              ),
-              if (_jobId == null) ...[
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _jd,
-                  maxLines: 4,
-                  decoration: InputDecoration(labelText: tr('Dán mô tả công việc (30–50,000 ký tự)', 'Paste JD (30–50,000 chars)')),
-                ),
-              ],
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String?>(
-                initialValue: _resumeId,
-                decoration: InputDecoration(labelText: tr('CV đính kèm (tùy chọn)', 'Optional READY CV')),
-                items: [
-                  DropdownMenuItem<String?>(value: null, child: Text(tr('Không đính kèm CV', 'No CV'))),
-                  for (final r in readyResumes) DropdownMenuItem<String?>(value: r.id, child: Text(r.name)),
-                ],
-                onChanged: (v) => setState(() => _resumeId = v),
-              ),
-              const SizedBox(height: 12),
-              Row(children: [
-                Expanded(
-                  child: BigButton(
-                    label: _starting ? tr('Đang tạo câu hỏi...', 'Generating...') : tr('Bắt đầu kiểm tra', 'Start assessment'),
-                    busy: _starting,
-                    onPressed: _startGeneration,
-                  ),
-                ),
-                if (_starting && _activeTaskId != null) ...[
-                  const SizedBox(width: 8),
-                  TextButton(
-                    onPressed: () async {
-                      _poller?.cancel();
-                      await ref.read(repositoryProvider).cancelAiTask(_activeTaskId!).catchError((_) {});
-                      if (mounted) setState(() => _starting = false);
-                    },
-                    child: Text(tr('Dừng', 'Stop')),
-                  ),
-                ],
-              ]),
+class AssessmentScreen extends ConsumerWidget {
+  const AssessmentScreen({super.key, required this.id});
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = ref.watch(assessmentProvider(id));
+    final test = value.value;
+    if (test == null) {
+      return DetailPage(title: tr('Bài kiểm tra', 'Skill test'), children: [AsyncView(value: value, onRetry: () => ref.invalidate(assessmentProvider(id)), data: (_) => const SizedBox.shrink())]);
+    }
+    return test.completed ? _Result(test) : _Runner(key: ValueKey(test.id), test: test);
+  }
+}
+
+class _Runner extends ConsumerStatefulWidget {
+  const _Runner({super.key, required this.test});
+  final Assessment test;
+  @override
+  ConsumerState<_Runner> createState() => _RunnerState();
+}
+
+class _RunnerState extends ConsumerState<_Runner> {
+  late final Map<String, String> _answers = {...widget.test.answers};
+  late int _index = _firstOpen();
+  final _saving = <String, Future<void>>{};
+  final _failed = <String>{};
+  Timer? _clock;
+  bool _submitting = false;
+  bool _autoSubmitted = false;
+  Object? _error;
+
+  int _firstOpen() {
+    final i = widget.test.questions.indexWhere((q) => !_answers.containsKey(q.id));
+    return i < 0 ? 0 : i;
+  }
+
+  Duration? get _left => widget.test.expiresAt?.difference(DateTime.now());
+  bool get _expired => _left != null && _left! <= Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      setState(() {});
+      if (_expired && !_autoSubmitted) {
+        _autoSubmitted = true;
+        _submit();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  void _choose(AssessmentQuestion q, String option) {
+    if (_expired || _submitting || _answers[q.id] == option) return;
+    final before = _answers[q.id];
+    setState(() {
+      _answers[q.id] = option;
+      _failed.remove(q.id);
+      _error = null;
+    });
+    // One save at a time per question, so the last tap is what the server keeps.
+    final previous = _saving[q.id] ?? Future<void>.value();
+    _saving[q.id] = previous.then((_) => ref.read(repositoryProvider).saveAnswer(widget.test.id, q.id, option)).catchError((Object e) {
+      if (!mounted || _answers[q.id] != option) return;
+      setState(() {
+        _answers.remove(q.id); // back to what the server has
+        if (before != null) _answers[q.id] = before;
+        _failed.add(q.id);
+        _error = e;
+      });
+    });
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await Future.wait(_saving.values);
+      if (_failed.isNotEmpty && !_expired) return;
+      await ref.read(repositoryProvider).submitAssessment(widget.test.id);
+      ref.invalidate(assessmentsProvider);
+      ref.invalidate(assessmentProvider(widget.test.id));
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  Future<void> _finish() async {
+    final open = widget.test.questions.length - _answers.length;
+    if (open > 0 && !_expired) {
+      toast(context, tr('Còn $open câu chưa trả lời.', '$open questions left.'));
+      return setState(() => _index = _firstOpen());
+    }
+    final yes = await showActionSheet<bool>(context,
+        title: tr('Nộp bài?', 'Submit the test?'),
+        body: tr('Sau khi nộp bạn không đổi được câu trả lời.', 'You cannot change answers after submitting.'),
+        actions: [Builder(builder: (c) => BigButton(label: tr('Nộp bài', 'Submit'), onPressed: () => Navigator.of(c).pop(true)))]);
+    if (yes == true) await _submit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final questions = widget.test.questions;
+    if (questions.isEmpty) return DetailPage(title: widget.test.title, children: [EmptyBox(title: tr('Bài này không có câu hỏi.', 'This test has no questions.'))]);
+    final q = questions[_index];
+    final left = _left;
+    final seconds = left?.inSeconds.clamp(0, 1 << 30);
+    final last = _index == questions.length - 1;
+    return DetailPage(
+      title: tr('Câu ${_index + 1}/${questions.length}', 'Question ${_index + 1}/${questions.length}'),
+      actions: [
+        if (seconds != null)
+          Padding(
+            padding: const EdgeInsets.only(right: 16),
+            child: Center(
+              child: Text('${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: seconds <= 60 ? AppColors.danger : AppColors.ink, fontFeatures: const [FontFeature.tabularFigures()])),
+            ),
+          ),
+      ],
+      bottom: Row(children: [
+        Expanded(child: BigButton(label: tr('Câu trước', 'Back'), tone: ButtonTone.secondary, onPressed: _index == 0 ? null : () => setState(() => _index--))),
+        const SizedBox(width: 10),
+        Expanded(
+          child: last || _expired
+              ? BigButton(label: tr('Nộp bài', 'Submit'), busy: _submitting, onPressed: _expired ? _submit : _finish)
+              : BigButton(label: tr('Câu tiếp', 'Next'), onPressed: () => setState(() => _index++)),
+        ),
+      ]),
+      children: [
+        ThinBar(value: _answers.length / questions.length * 100),
+        if (_expired) BodyText(tr('Đã hết giờ. Bài được nộp với các câu đã trả lời.', 'Time is up. Your answers are being submitted.'), color: AppColors.warning),
+        if (q.skill.isNotEmpty) Align(alignment: Alignment.centerLeft, child: Tag(q.skill)),
+        Text(q.text, style: const TextStyle(fontSize: 18, height: 1.4, fontWeight: FontWeight.w500)),
+        for (final (key, text) in q.options) _Option(letter: key, text: text, selected: _answers[q.id] == key, onTap: _expired || _submitting ? null : () => _choose(q, key)),
+        if (_error != null) ErrorBox(error: _error!),
+        TextButton(
+          onPressed: () async {
+            final i = await pickOne<int>(context,
+                title: tr('Danh sách câu hỏi', 'Questions'),
+                items: [for (var i = 0; i < questions.length; i++) i],
+                selected: _index,
+                label: (i) => '${i + 1}. ${questions[i].text}',
+                detail: (i) => _answers.containsKey(questions[i].id) ? tr('Đã trả lời', 'Answered') : tr('Chưa trả lời', 'Not answered'));
+            if (i != null) setState(() => _index = i);
+          },
+          child: Text(tr('Đã trả lời ${_answers.length}/${questions.length}. Xem danh sách', '${_answers.length}/${questions.length} answered. See all')),
+        ),
+      ],
+    );
+  }
+}
+
+class _Option extends StatelessWidget {
+  const _Option({required this.letter, required this.text, required this.selected, this.onTap, this.correct});
+  final String letter, text;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  /// On the result page: whether this is the right answer.
+  final bool? correct;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = correct == true ? AppColors.action : selected ? (correct == false ? AppColors.danger : AppColors.action) : AppColors.border;
+    final mark = correct == true ? Icons.check_circle : selected ? (correct == false ? Icons.cancel : Icons.radio_button_checked) : Icons.radio_button_off;
+    return Semantics(
+      selected: selected,
+      button: onTap != null,
+      child: Material(
+        color: color == AppColors.border ? AppColors.surface : color.withValues(alpha: .07),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: color)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(mark, size: 20, color: color == AppColors.border ? AppColors.subtle : color),
+              const SizedBox(width: 12),
+              Expanded(child: BodyText('$letter. $text', size: 15)),
             ]),
           ),
-          SectionTitle(tr('Lịch sử đánh giá (điểm đạt: 70%)', 'Assessment history (pass mark: 70%)')),
-          ...assessmentsAsync.when(
-            loading: () => [const Skeleton(rows: 2)],
-            error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(assessmentsProvider))],
-            data: (list) => list.isEmpty
-                ? [EmptyBox(title: tr('Chưa có bài kiểm tra nào.', 'No assessments yet.'))]
-                : [
-                    for (final a in list)
-                      AppCard(
-                        onTap: () => context.push('/assessments/${a.id}'),
-                        child: Row(children: [
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(a.title ?? 'Skill Assessment', style: const TextStyle(fontWeight: FontWeight.w500)),
-                              Text(
-                                a.status == 'completed'
-                                    ? '${tr('Điểm:', 'Score:')} ${a.score ?? 0}% (${(a.score ?? 0) >= 70 ? tr('Đạt', 'Passed') : tr('Cần cải thiện', 'Needs practice')})'
-                                    : tr('Đang làm bài', 'In progress'),
-                                style: const TextStyle(fontSize: 13, color: AppColors.muted),
-                              ),
-                            ]),
-                          ),
-                          Tag(
-                            a.status == 'completed' ? '${a.score ?? 0}%' : tr('Tiếp tục', 'Resume'),
-                            tone: (a.score ?? 0) >= 70 ? TagTone.brand : TagTone.warn,
-                          ),
-                        ]),
-                      ),
-                  ],
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class SkillTestScreen extends ConsumerStatefulWidget {
-  const SkillTestScreen({super.key, required this.id});
-  final String id;
+class _Result extends ConsumerStatefulWidget {
+  const _Result(this.test);
+  final Assessment test;
   @override
-  ConsumerState<SkillTestScreen> createState() => _SkillTestState();
+  ConsumerState<_Result> createState() => _ResultState();
 }
 
-class _SkillTestState extends ConsumerState<SkillTestScreen> {
-  final Map<String, String> _answers = {};
-  bool _submitting = false;
+class _ResultState extends ConsumerState<_Result> {
+  bool _busy = false;
+
+  Future<void> _roadmap() async {
+    setState(() => _busy = true);
+    try {
+      ref.read(aiTasksProvider.notifier).track(await ref.read(repositoryProvider).startRoadmap(widget.test));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(assessmentProvider(widget.id));
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Bài kiểm tra kỹ năng', 'Skill Test'))),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => ErrorBox(error: e, onRetry: () => ref.invalidate(assessmentProvider(widget.id))),
-        data: (session) {
-          final isDone = session.status == 'completed';
-          return ScreenList(
-            children: [
-              AppCard(
-                dark: true,
+    final t = widget.test;
+    final roadmap = ref.watch(roadmapsForTestProvider(t.id)).value?.firstOrNull;
+    final aiBusy = ref.watch(aiTasksProvider.select((s) => s.active != null));
+    return DetailPage(
+      title: tr('Kết quả', 'Result'),
+      onRefresh: () async {
+        ref.invalidate(roadmapsForTestProvider(t.id));
+        ref.invalidate(assessmentProvider(t.id));
+        await ref.read(assessmentProvider(t.id).future);
+      },
+      bottom: roadmap != null
+          ? BigButton(label: tr('Xem lộ trình học', 'Open roadmap'), onPressed: () => context.push('/roadmaps/${roadmap.id}'))
+          : BigButton(label: tr('Tạo lộ trình học từ kết quả', 'Make a roadmap from this'), busy: _busy, onPressed: aiBusy ? null : _roadmap),
+      children: [
+        AppCard(
+          child: Row(children: [
+            ScoreRing(value: t.score, size: 72),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(t.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                BodyText(tr('Đúng ${t.correct}/${t.total} câu', '${t.correct} of ${t.total} correct'), color: AppColors.muted),
+              ]),
+            ),
+          ]),
+        ),
+        if (t.skillScores.isNotEmpty)
+          Section(title: tr('Theo kỹ năng', 'By skill'), children: [
+            for (final s in t.skillScores)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(session.title ?? 'Skill Assessment', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: Colors.white)),
+                  Row(children: [
+                    Expanded(child: BodyText(s.skill)),
+                    Tag(s.score >= skillPassScore ? tr('Đạt', 'Pass') : tr('Cần ôn', 'Practise'), tone: s.score >= skillPassScore ? TagTone.brand : TagTone.warn),
+                    const SizedBox(width: 8),
+                    BodyText('${s.score}'),
+                  ]),
                   const SizedBox(height: 6),
-                  Text(
-                    isDone
-                        ? '${tr('Kết quả:', 'Score:')} ${session.score ?? 0}% • ${(session.score ?? 0) >= 70 ? tr('ĐẠT (>=70%)', 'PASSED (>=70%)') : tr('CHƯA ĐẠT (<70%)', 'BELOW 70%')}'
-                        : '${session.questions.length} ${tr('câu hỏi • Thời gian:', 'questions • Time limit:')} ${(session.timeLimitSeconds / 60).round()} ${tr('phút', 'min')}',
-                    style: const TextStyle(color: Colors.white70),
-                  ),
+                  ThinBar(value: s.score),
                 ]),
               ),
-              for (var i = 0; i < session.questions.length; i++)
-                Builder(builder: (_) {
-                  final q = session.questions[i];
-                  final selected = _answers[q.id] ?? q.selectedOption;
-                  return AppCard(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${i + 1}. ${q.prompt}', style: const TextStyle(fontWeight: FontWeight.w500)),
-                      const SizedBox(height: 8),
-                      for (final entry in q.options.entries)
-                        InkWell(
-                          borderRadius: BorderRadius.circular(8),
-                          onTap: isDone
-                              ? null
-                              : () async {
-                                  setState(() => _answers[q.id] = entry.key);
-                                  await ref.read(repositoryProvider).saveAssessmentAnswer(session.id, q.id, entry.key).catchError((_) {});
-                                },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Icon(
-                                selected == entry.key ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-                                size: 20,
-                                color: selected == entry.key ? AppColors.brand : AppColors.subtle,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(child: Text('${entry.key}. ${entry.value}')),
-                            ]),
-                          ),
-                        ),
-                      if (isDone && q.explanation != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            '${tr('Đáp án:', 'Correct:')} ${q.correctOption ?? '—'} — ${q.explanation}',
-                            style: const TextStyle(fontSize: 12, color: AppColors.brand),
-                          ),
-                        ),
-                    ]),
-                  );
-                }),
-              if (!isDone)
-                BigButton(
-                  label: tr('Nộp bài & chấm điểm', 'Submit & grade'),
-                  busy: _submitting,
-                  onPressed: () async {
-                    setState(() => _submitting = true);
-                    try {
-                      await ref.read(repositoryProvider).submitAssessment(session.id);
-                      ref.invalidate(assessmentProvider(widget.id));
-                      ref.invalidate(assessmentsProvider);
-                    } catch (e) {
-                      if (context.mounted) showError(context, e);
-                    } finally {
-                      if (mounted) setState(() => _submitting = false);
-                    }
-                  },
-                ),
-            ],
-          );
-        },
-      ),
+          ]),
+        SectionTitle(tr('Xem lại từng câu', 'Review answers')),
+        for (final (i, q) in t.questions.indexed)
+          AppCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('${i + 1}. ${q.text}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, height: 1.4)),
+              for (final (key, text) in q.options) ...[
+                const SizedBox(height: 8),
+                _Option(letter: key, text: text, selected: t.answers[q.id] == key, correct: q.correctOption == null ? null : key == q.correctOption),
+              ],
+              if (!t.answers.containsKey(q.id)) ...[const SizedBox(height: 8), BodyText(tr('Bạn bỏ trống câu này.', 'You left this blank.'), size: 13, color: AppColors.danger)],
+              if (q.explanation.isNotEmpty) ...[const SizedBox(height: 10), BodyText(q.explanation, size: 13, color: AppColors.muted)],
+            ]),
+          ),
+      ],
     );
   }
 }

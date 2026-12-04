@@ -2,73 +2,62 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
-import '../../data/models.dart';
-import '../../data/repository.dart';
+import '../../data/providers.dart';
 import '../../widgets/kit.dart';
 
-/// Same category codes as the web app (support_tickets.category).
-List<(String, String)> get _categories => [
-      ('technical', tr('Lỗi kỹ thuật', 'Technical issue')),
-      ('billing', tr('Thanh toán', 'Billing')),
-      ('ai_accuracy', tr('Kết quả AI chưa đúng', 'AI result is wrong')),
-      ('consultation', tr('Tư vấn', 'Consultation')),
-      ('feature_request', tr('Góp ý tính năng', 'Feature idea')),
-      ('other', tr('Khác', 'Other')),
-    ];
+/// Same codes as the web support page.
+Map<String, String> get ticketCategories => {
+      'technical': tr('Lỗi kỹ thuật', 'Technical issue'),
+      'billing': tr('Thanh toán', 'Billing'),
+      'ai_accuracy': tr('Kết quả AI chưa đúng', 'Wrong AI result'),
+      'consultation': tr('Tư vấn', 'Consultation'),
+      'feature_request': tr('Đề xuất tính năng', 'Feature request'),
+      'other': tr('Khác', 'Other'),
+    };
 
-String _categoryLabel(String? code) => _categories.where((c) => c.$1 == code).firstOrNull?.$2 ?? (code ?? '');
-
-(String, TagTone) _status(SupportTicket t) => switch (t.status) {
+(String, TagTone) _status(String s) => switch (s) {
+      'OPEN' => (tr('Đã gửi', 'Sent'), TagTone.warn),
       'IN_PROGRESS' => (tr('Đang xử lý', 'In progress'), TagTone.brand),
-      'RESOLVED' => (tr('Đã giải quyết', 'Resolved'), TagTone.neutral),
+      'RESOLVED' => (tr('Đã giải quyết', 'Resolved'), TagTone.brand),
       'CLOSED' => (tr('Đã đóng', 'Closed'), TagTone.neutral),
-      _ => (tr('Đang chờ', 'Open'), TagTone.warn),
+      _ => (s, TagTone.neutral),
     };
 
 class SupportListScreen extends ConsumerWidget {
   const SupportListScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(ticketsProvider);
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Hỗ trợ', 'Support'))),
-      body: ScreenList(
-        onRefresh: () async => ref.invalidate(ticketsProvider),
+  Widget build(BuildContext context, WidgetRef ref) => DetailPage(
+        title: tr('Hỗ trợ', 'Support'),
+        onRefresh: () => ref.refresh(ticketsProvider.future),
+        bottom: BigButton(label: tr('Gửi yêu cầu', 'New request'), onPressed: () => context.push('/support/new')),
         children: [
-          BigButton(label: tr('Gửi yêu cầu hỗ trợ', 'New support request'), icon: Icons.add, onPressed: () => context.push('/support/new')),
-          ...async.when(
-            loading: () => [const Skeleton(rows: 2)],
-            error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(ticketsProvider))],
+          AsyncView(
+            value: ref.watch(ticketsProvider),
+            onRetry: () => ref.invalidate(ticketsProvider),
             data: (list) => list.isEmpty
-                ? [EmptyBox(title: tr('Bạn chưa gửi yêu cầu hỗ trợ nào.', 'You have not sent a support request yet.'))]
-                : [
+                ? EmptyBox(title: tr('Bạn chưa gửi yêu cầu nào.', 'No requests yet.'), detail: tr('Gặp lỗi hoặc cần hỏi? Gửi yêu cầu, CCV sẽ trả lời tại đây.', 'Something wrong or a question? Send a request and CCV replies here.'))
+                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     for (final t in list)
-                      AppCard(
-                        onTap: () => context.push('/support/${t.id}'),
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Expanded(child: Text(t.subject, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500))),
-                            const SizedBox(width: 12),
-                            Builder(builder: (_) {
-                              final (label, tone) = _status(t);
-                              return Tag(label, tone: tone);
-                            }),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: AppCard(
+                          onTap: () => context.push('/support/${t.id}'),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(t.subject, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                            const SizedBox(height: 4),
+                            BodyText('${ticketCategories[t.category] ?? t.category} · ${relativeDate(t.createdAt)}', size: 13, color: AppColors.muted),
+                            const SizedBox(height: 8),
+                            Tag(_status(t.status).$1, tone: _status(t.status).$2),
                           ]),
-                          const SizedBox(height: 6),
-                          Text([_categoryLabel(t.category), relativeDate(t.createdAt)].where((s) => s.isNotEmpty).join(' · '),
-                              style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                        ]),
+                        ),
                       ),
-                  ],
+                  ]),
           ),
         ],
-      ),
-    );
-  }
+      );
 }
 
 class NewTicketScreen extends ConsumerStatefulWidget {
@@ -79,94 +68,81 @@ class NewTicketScreen extends ConsumerStatefulWidget {
 
 class _NewTicketScreenState extends ConsumerState<NewTicketScreen> {
   final _subject = TextEditingController();
-  final _description = TextEditingController();
+  final _text = TextEditingController();
   String _category = 'technical';
   bool _busy = false;
+  Object? _error;
 
   @override
   void dispose() {
     _subject.dispose();
-    _description.dispose();
+    _text.dispose();
     super.dispose();
   }
 
-  Future<void> _submit() async {
-    setState(() => _busy = true);
+  Future<void> _send() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final t = await ref.read(repositoryProvider).createTicket(
-            subject: _subject.text,
-            category: _category,
-            description: _description.text,
-          );
+      final t = await ref.read(repositoryProvider).createTicket(subject: _subject.text, category: _category, description: _text.text);
       ref.invalidate(ticketsProvider);
       if (mounted) context.pushReplacement('/support/${t.id}');
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(tr('Yêu cầu hỗ trợ', 'Support request'))),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          Text(tr('Loại vấn đề', 'Category'), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final c in _categories) Pill(label: c.$2, active: _category == c.$1, onTap: () => setState(() => _category = c.$1)),
+  Widget build(BuildContext context) => DetailPage(
+        title: tr('Gửi yêu cầu', 'New request'),
+        bottom: BigButton(label: tr('Gửi', 'Send'), busy: _busy, onPressed: _subject.text.trim().isEmpty || _text.text.trim().isEmpty ? null : _send),
+        children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FieldLabel(tr('Loại', 'Type')),
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              for (final c in ticketCategories.entries) Pill(label: c.value, active: c.key == _category, onTap: () => setState(() => _category = c.key)),
+            ]),
           ]),
-          const SizedBox(height: 16),
-          Text(tr('Tiêu đề', 'Subject'), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-          const SizedBox(height: 6),
-          TextField(controller: _subject, maxLength: 255, onChanged: (_) => setState(() {})),
-          const SizedBox(height: 8),
-          Text(tr('Mô tả', 'Description'), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _description,
-            minLines: 5,
-            maxLines: 10,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(hintText: tr('Bạn gặp vấn đề gì, ở màn hình nào?', 'What went wrong, and where?')),
-          ),
-          const SizedBox(height: 24),
-          BigButton(
-            label: tr('Gửi', 'Send'),
-            busy: _busy,
-            onPressed: _subject.text.trim().isEmpty || _description.text.trim().isEmpty ? null : _submit,
-          ),
-        ]),
+          LabeledField(label: tr('Tiêu đề', 'Subject'), controller: _subject, maxLength: 255, onChanged: (_) => setState(() {})),
+          LabeledField(label: tr('Nội dung', 'Details'), controller: _text, minLines: 5, maxLines: 12, keyboardType: TextInputType.multiline, onChanged: (_) => setState(() {})),
+          if (_error != null) ErrorBox(error: _error!),
+        ],
       );
 }
 
-class TicketDetailScreen extends ConsumerStatefulWidget {
-  const TicketDetailScreen({super.key, required this.id});
+class TicketScreen extends ConsumerStatefulWidget {
+  const TicketScreen({super.key, required this.id});
   final String id;
   @override
-  ConsumerState<TicketDetailScreen> createState() => _TicketDetailScreenState();
+  ConsumerState<TicketScreen> createState() => _TicketScreenState();
 }
 
-class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
-  final _input = TextEditingController();
+class _TicketScreenState extends ConsumerState<TicketScreen> {
+  final _reply = TextEditingController();
   bool _sending = false;
 
   @override
   void dispose() {
-    _input.dispose();
+    _reply.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
-    final text = _input.text.trim();
+    final text = _reply.text.trim();
     if (text.isEmpty) return;
     setState(() => _sending = true);
     try {
       await ref.read(repositoryProvider).replyTicket(widget.id, text);
-      _input.clear();
+      _reply.clear();
+      ref.invalidate(ticketsProvider);
       ref.invalidate(ticketProvider(widget.id));
+      await ref.read(ticketProvider(widget.id).future);
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -174,51 +150,34 @@ class _TicketDetailScreenState extends ConsumerState<TicketDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(ticketProvider(widget.id));
-    final t = async.value;
+    final value = ref.watch(ticketProvider(widget.id));
+    final t = value.value;
     return Scaffold(
-      appBar: AppBar(title: Text(t?.subject ?? tr('Hỗ trợ', 'Support'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      appBar: AppBar(title: Text(tr('Yêu cầu hỗ trợ', 'Support request'))),
       body: Column(children: [
         Expanded(
-          child: async.when(
-            loading: () => const Center(child: CircularProgressIndicator(color: AppColors.brand)),
-            error: (e, _) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: ErrorBox(error: e, onRetry: () => ref.invalidate(ticketProvider(widget.id))),
-            ),
-            data: (t) => RefreshIndicator(
-              color: AppColors.brand,
-              onRefresh: () async => ref.invalidate(ticketProvider(widget.id)),
-              child: ListView(padding: const EdgeInsets.all(16), children: [
-                Row(children: [
-                  Builder(builder: (_) {
-                    final (label, tone) = _status(t);
-                    return Tag(label, tone: tone);
-                  }),
-                  const SizedBox(width: 8),
-                  Text(_categoryLabel(t.category), style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                ]),
-                const SizedBox(height: 12),
-                if (t.description != null) ChatBubble(text: t.description!, mine: true, time: t.createdAt),
-                for (final m in t.messages)
-                  ChatBubble(
-                    text: m.content,
-                    mine: m.senderId == t.ownerId,
-                    name: m.senderName ?? 'CCV',
-                    time: m.createdAt,
-                  ),
-                if (t.messages.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(tr('Đội ngũ CCV sẽ trả lời ở đây.', 'The CCV team replies here.'),
-                        textAlign: TextAlign.center, style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-                  ),
-              ]),
-            ),
+          child: ScreenList(
+            onRefresh: () => ref.refresh(ticketProvider(widget.id).future),
+            children: t == null
+                ? [AsyncView(value: value, onRetry: () => ref.invalidate(ticketProvider(widget.id)), data: (_) => const SizedBox.shrink())]
+                : [
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(t.subject, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 8),
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        Tag(_status(t.status).$1, tone: _status(t.status).$2),
+                        Tag(ticketCategories[t.category] ?? t.category),
+                        if (t.feature != null) Tag(t.feature!),
+                      ]),
+                    ]),
+                    for (final m in t.messages) ChatBubble(text: m.content, mine: m.mine, name: m.senderName, time: m.createdAt),
+                  ],
           ),
         ),
-        if (t != null && !t.isClosed)
-          ChatComposer(controller: _input, sending: _sending, onSend: _send, hint: tr('Trả lời…', 'Reply…')),
+        if (t != null)
+          t.isClosed
+              ? Padding(padding: const EdgeInsets.all(20), child: BodyText(tr('Yêu cầu này đã đóng.', 'This request is closed.'), color: AppColors.muted))
+              : ChatComposer(controller: _reply, onSend: _send, hint: tr('Nhập trả lời', 'Type a reply'), sending: _sending),
       ]),
     );
   }

@@ -4,196 +4,156 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/i18n.dart';
 import '../../data/models.dart';
-import '../../data/repository.dart';
+import '../../data/providers.dart';
 import '../../widgets/kit.dart';
+import '../../widgets/skills_field.dart';
 
-class CareerProfileEditScreen extends ConsumerStatefulWidget {
-  const CareerProfileEditScreen({super.key});
+/// Same values as the web profile form; the backend stores them as text.
+const _levels = [
+  'Entry-level (0-1 năm)', 'Junior (1-2 năm)', 'Mid-level (2-4 năm)', 'Senior Level (4+ years)', 'Lead / Principal (6+ years)', 'Engineering Manager',
+];
+const _employment = [
+  'Full-time / Toàn thời gian', 'Full-time / Hybrid / Remote', 'Remote Only / Làm việc từ xa', 'Part-time / Bán thời gian', 'Contract / Freelance',
+];
+
+class CareerProfileScreen extends ConsumerWidget {
+  const CareerProfileScreen({super.key});
+
   @override
-  ConsumerState<CareerProfileEditScreen> createState() => _CareerProfileEditState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(careerProfileProvider);
+    // Keep the form while a refresh runs, so typing is never lost.
+    if (profile.hasValue) return _Form(profile: profile.requireValue);
+    return DetailPage(title: tr('Hồ sơ nghề nghiệp', 'Career profile'), children: [
+      AsyncView(value: profile, onRetry: () => ref.invalidate(careerProfileProvider), data: (_) => const SizedBox.shrink()),
+    ]);
+  }
 }
 
-class _CareerProfileEditState extends ConsumerState<CareerProfileEditScreen> {
-  final _headline = TextEditingController();
-  final _company = TextEditingController();
-  final _target = TextEditingController();
-  final _goal = TextEditingController();
-  final _years = TextEditingController();
-  final _salary = TextEditingController();
-  final _location = TextEditingController();
-  final _summary = TextEditingController();
-  String _currency = 'VND';
-  String _workplace = 'HYBRID';
-  String _empType = 'FULL_TIME';
-  final Set<String> _selectedSkillIds = {};
-  bool _loaded = false;
-  bool _saving = false;
+class _Form extends ConsumerStatefulWidget {
+  const _Form({required this.profile});
+  final CareerProfile profile;
+  @override
+  ConsumerState<_Form> createState() => _FormState();
+}
+
+class _FormState extends ConsumerState<_Form> {
+  late final CareerProfile p = widget.profile;
+  late final _name = TextEditingController(text: p.name);
+  late final _headline = TextEditingController(text: p.headline);
+  late final _phone = TextEditingController(text: p.phone);
+  late final _location = TextEditingController(text: p.location);
+  late final _target = TextEditingController(text: p.targetPosition);
+  late final _salary = TextEditingController(text: p.expectedSalary == null ? '' : groupDigits(p.expectedSalary!));
+  late final _goal = TextEditingController(text: p.careerGoal);
+  late final _bio = TextEditingController(text: p.bio);
+  late String _level = p.experienceLevel;
+  late String _type = p.employmentType;
+  late String _currency = p.salaryCurrency;
+  late List<String> _skills = p.skills;
+  bool _busy = false;
 
   @override
   void dispose() {
-    _headline.dispose();
-    _company.dispose();
-    _target.dispose();
-    _goal.dispose();
-    _years.dispose();
-    _salary.dispose();
-    _location.dispose();
-    _summary.dispose();
+    for (final c in [_name, _headline, _phone, _location, _target, _salary, _goal, _bio]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  void _populate(CareerProfile p) {
-    if (_loaded) return;
-    _loaded = true;
-    _headline.text = p.headline ?? '';
-    _company.text = p.currentCompany ?? '';
-    _target.text = p.targetPosition ?? '';
-    _goal.text = p.careerGoal ?? '';
-    _years.text = p.yearsExperience?.toString() ?? '';
-    _salary.text = p.expectedSalary?.toString() ?? '';
-    _location.text = p.preferredLocation ?? '';
-    _summary.text = p.profileSummary ?? '';
-    _currency = {'VND', 'USD', 'EUR'}.contains(p.salaryCurrency) ? p.salaryCurrency : 'VND';
-    _workplace = p.workplacePreference ?? 'HYBRID';
-    _empType = p.employmentType ?? 'FULL_TIME';
-    for (final s in p.skillItems) {
-      _selectedSkillIds.add(s.skillId);
-    }
+  Future<void> _pick(String title, List<String> options, String current, ValueChanged<String> onPicked) async {
+    final value = await pickOne(context,
+        title: title,
+        items: [...options, if (current.isNotEmpty && !options.contains(current)) current],
+        selected: current,
+        label: (v) => employmentLabel(v, vi: AppLanguage.vi.value));
+    if (value != null) setState(() => onPicked(value));
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
+    setState(() => _busy = true);
     try {
-      await ref.read(repositoryProvider).updateCareerProfile(
-        currentJobTitle: _headline.text.trim(),
-        currentCompany: _company.text.trim(),
-        targetJobTitle: _target.text.trim(),
-        careerGoal: _goal.text.trim(),
-        yearsExperience: num.tryParse(_years.text.trim()),
-        expectedSalary: num.tryParse(_salary.text.trim()),
-        salaryCurrency: _currency,
-        preferredLocation: _location.text.trim(),
-        workplacePreference: _workplace,
-        employmentType: _empType,
-        profileSummary: _summary.text.trim(),
-        skills: [
-          for (final id in _selectedSkillIds) {'skillId': id, 'proficiencyLevel': 'INTERMEDIATE'},
-        ],
-      );
+      final digits = _salary.text.replaceAll(RegExp(r'\D'), '');
+      final amount = digits.isEmpty ? null : num.parse(digits);
+      await ref.read(repositoryProvider).saveCareerProfile(
+            name: _name.text, headline: _headline.text, phone: _phone.text, bio: _bio.text, location: _location.text,
+            targetPosition: _target.text, experienceLevel: _level, employmentType: _type,
+            expectedSalary: amount == 0 ? null : amount, salaryCurrency: _currency, careerGoal: _goal.text, skills: _skills,
+          );
       ref.invalidate(careerProfileProvider);
-      ref.invalidate(matchesProvider);
-      if (mounted) {
-        toast(context, tr('Đã lưu hồ sơ nghề nghiệp', 'Career profile saved'));
-        context.pop();
-      }
+      ref.invalidate(alignmentProvider);
+      forgetMatches(ref);
+      if (!mounted) return;
+      toast(context, tr('Đã lưu hồ sơ.', 'Profile saved.'));
+      context.pop();
     } catch (e) {
       if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final profileAsync = ref.watch(careerProfileProvider);
-    final skillsAsync = ref.watch(skillsCatalogProvider);
-    if (profileAsync.value != null) _populate(profileAsync.value!);
-
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Hồ sơ nghề nghiệp', 'Career profile'))),
-      body: ScreenList(
+  Widget build(BuildContext context) => DetailPage(
+        title: tr('Hồ sơ nghề nghiệp', 'Career profile'),
+        bottom: BigButton(label: tr('Lưu hồ sơ', 'Save profile'), busy: _busy, onPressed: _save),
         children: [
-          TextField(controller: _headline, decoration: InputDecoration(labelText: tr('Vị trí hiện tại', 'Current job title'))),
-          TextField(controller: _company, decoration: InputDecoration(labelText: tr('Công ty hiện tại', 'Current company'))),
-          TextField(controller: _target, decoration: InputDecoration(labelText: tr('Vị trí mục tiêu', 'Target job title'))),
-          TextField(controller: _goal, maxLines: 2, decoration: InputDecoration(labelText: tr('Mục tiêu nghề nghiệp', 'Career goal'))),
-          Row(children: [
+          BodyText(tr('CCV dùng hồ sơ này để gợi ý việc làm và ước tính lương.', 'CCV uses this to suggest jobs and estimate salary.')),
+          LabeledField(label: tr('Vị trí mong muốn', 'Target position'), controller: _target, hint: 'Backend Developer'),
+          PickField(
+            label: tr('Kinh nghiệm', 'Experience'),
+            value: _level.isEmpty ? null : _level,
+            onTap: () => _pick(tr('Kinh nghiệm', 'Experience'), _levels, _level, (v) => _level = v),
+            onClear: () => setState(() => _level = ''),
+          ),
+          SkillsField(label: tr('Kỹ năng', 'Skills'), skills: _skills, onChanged: (v) => setState(() => _skills = v)),
+          LabeledField(label: tr('Nơi muốn làm việc', 'Preferred location'), controller: _location, hint: 'Hồ Chí Minh'),
+          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              flex: 3,
+              child: LabeledField(
+                label: tr('Lương mong muốn mỗi tháng', 'Expected monthly salary'),
+                controller: _salary,
+                hint: '20.000.000',
+                keyboardType: TextInputType.number,
+                onChanged: (v) {
+                  final digits = v.replaceAll(RegExp(r'\D'), '');
+                  final text = digits.isEmpty ? '' : groupDigits(num.parse(digits));
+                  if (text != v) _salary.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+                },
+              ),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               flex: 2,
-              child: TextField(
-                controller: _salary,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: tr('Lương kỳ vọng / tháng', 'Expected monthly salary')),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue: _currency,
-                decoration: InputDecoration(labelText: tr('Tiền tệ', 'Currency')),
-                items: const [
-                  DropdownMenuItem(value: 'VND', child: Text('VND')),
-                  DropdownMenuItem(value: 'USD', child: Text('USD')),
-                  DropdownMenuItem(value: 'EUR', child: Text('EUR')),
-                ],
-                onChanged: (v) => setState(() => _currency = v ?? 'VND'),
+              child: PickField(
+                label: tr('Tiền tệ', 'Currency'),
+                value: _currency,
+                onTap: () => _pick(tr('Tiền tệ', 'Currency'), const ['VND', 'USD', 'EUR'], _currency, (v) => _currency = v),
               ),
             ),
           ]),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _years,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: tr('Số năm KN', 'Years exp')),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                controller: _location,
-                decoration: InputDecoration(labelText: tr('Địa điểm ưu tiên', 'Preferred location')),
-              ),
-            ),
-          ]),
-          DropdownButtonFormField<String>(
-            initialValue: _workplace,
-            decoration: InputDecoration(labelText: tr('Hình thức làm việc', 'Workplace mode')),
-            items: const [
-              DropdownMenuItem(value: 'ONSITE', child: Text('Onsite')),
-              DropdownMenuItem(value: 'HYBRID', child: Text('Hybrid')),
-              DropdownMenuItem(value: 'REMOTE', child: Text('Remote')),
-            ],
-            onChanged: (v) => setState(() => _workplace = v ?? 'HYBRID'),
+          PickField(
+            label: tr('Hình thức làm việc', 'Employment type'),
+            value: _type.isEmpty ? null : employmentLabel(_type, vi: AppLanguage.vi.value),
+            onTap: () => _pick(tr('Hình thức làm việc', 'Employment type'), _employment, _type, (v) => _type = v),
+            onClear: () => setState(() => _type = ''),
           ),
-          DropdownButtonFormField<String>(
-            initialValue: _empType,
-            decoration: InputDecoration(labelText: tr('Loại hợp đồng', 'Employment type')),
-            items: const [
-              DropdownMenuItem(value: 'FULL_TIME', child: Text('Full-time')),
-              DropdownMenuItem(value: 'PART_TIME', child: Text('Part-time')),
-              DropdownMenuItem(value: 'CONTRACT', child: Text('Contract')),
-              DropdownMenuItem(value: 'INTERNSHIP', child: Text('Internship')),
-            ],
-            onChanged: (v) => setState(() => _empType = v ?? 'FULL_TIME'),
+          LabeledField(label: tr('Mục tiêu nghề nghiệp', 'Career goal'), controller: _goal, minLines: 2, maxLines: 5),
+          SectionTitle(tr('Thông tin cá nhân', 'About you')),
+          LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name),
+          LabeledField(
+            label: tr('Công việc hiện tại', 'Current job'),
+            controller: _headline,
+            hint: 'Java Developer · FPT Software',
+            helper: tr('Viết chức danh, dấu · rồi tên công ty.', 'Title, then ·, then the company.'),
           ),
-          TextField(controller: _summary, maxLines: 3, decoration: InputDecoration(labelText: tr('Tóm tắt bản thân', 'Profile summary'))),
-          SectionTitle(tr('Kỹ năng chuẩn', 'Canonical skills')),
-          skillsAsync.when(
-            loading: () => const Skeleton(rows: 1),
-            error: (e, _) => ErrorBox(error: e),
-            data: (skills) => Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final s in skills.take(40))
-                  FilterChip(
-                    label: Text(s.name),
-                    selected: _selectedSkillIds.contains(s.id),
-                    onSelected: (on) => setState(() {
-                      if (on) {
-                        _selectedSkillIds.add(s.id);
-                      } else {
-                        _selectedSkillIds.remove(s.id);
-                      }
-                    }),
-                  ),
-              ],
-            ),
+          LabeledField(
+            label: tr('Số điện thoại', 'Phone'),
+            controller: _phone,
+            keyboardType: TextInputType.phone,
           ),
-          BigButton(label: tr('Lưu hồ sơ', 'Save profile'), busy: _saving, onPressed: _save),
+          LabeledField(label: tr('Giới thiệu ngắn', 'Short bio'), controller: _bio, minLines: 3, maxLines: 8),
         ],
-      ),
-    );
-  }
+      );
 }

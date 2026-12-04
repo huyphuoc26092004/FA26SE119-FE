@@ -43,6 +43,11 @@ dependencies:
   google_fonts: ^6.3.3
   intl: ^0.20.3
   file_picker: ^13.3.0
+  html: ^0.15.7
+  webview_flutter: ^4.14.1
+  path_provider: ^2.1.6
+  open_filex: ^5.0.0
+  flutter_markdown_plus: ^1.0.12
 
 dev_dependencies:
   flutter_test:

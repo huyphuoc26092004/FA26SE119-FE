@@ -2,173 +2,126 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
-import '../../data/repository.dart';
+import '../../data/providers.dart';
 import '../../widgets/kit.dart';
 import '../auth/auth_controller.dart';
-import '../jobs/jobs_screen.dart';
+import '../jobs/job_widgets.dart';
 
-class HomeScreen extends ConsumerStatefulWidget {
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
-  @override
-  ConsumerState<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends ConsumerState<HomeScreen> {
-  bool _matching = false;
-
-  Future<void> _runMatching() async {
-    setState(() => _matching = true);
-    try {
-      ref.invalidate(matchesProvider);
-      await ref.read(matchesProvider.future);
-    } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
-    } finally {
-      if (mounted) setState(() => _matching = false);
-    }
-  }
 
   @override
-  Widget build(BuildContext context) {
-    final user = ref.watch(authProvider).user;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = ref.watch(authProvider.select((a) => a.user?.name)) ?? '';
     final profile = ref.watch(careerProfileProvider).value;
-    final resumes = ref.watch(resumesProvider).value ?? const <Resume>[];
-    final matches = ref.watch(matchesProvider);
-
-    final name = (user?.name ?? '').split(' ').where((p) => p.isNotEmpty).lastOrNull ?? '';
-    final completion = profile?.completionOrGuess ?? 0;
-    final primary = resumes.where((r) => r.isPrimary).firstOrNull ?? resumes.firstOrNull;
-    final readyCount = resumes.where((r) => r.status == 'READY').length;
-    final list = matches.value ?? const <JobMatch>[];
-    final scores = list.where((match) => match.scoreAvailable).map((match) => match.score).toList();
-    final avg = scores.isEmpty ? null : (scores.reduce((a, b) => a + b) / scores.length).round();
-
-    final actions = <(IconData, String, String)>[
-      (Icons.description_outlined, tr('CV của tôi', 'My CVs'), '/resumes'),
-      (Icons.work_outline, tr('Việc làm', 'Jobs'), '/jobs'),
-      (Icons.forum_outlined, tr('Gặp cố vấn', 'Advisor'), '/consultations'),
-      (Icons.auto_awesome_outlined, tr('Trợ lý AI', 'AI assistant'), '/assistant'),
-    ];
+    final resumes = ref.watch(resumesProvider).value;
+    final now = DateTime.now();
+    final upcoming = (ref.watch(bookingsProvider).value ?? const <Booking>[])
+        .where((b) => const ['PENDING', 'ACCEPTED'].contains(b.status) && b.endsAt.isAfter(now))
+        .toList()
+      ..sort((a, b) => a.startsAt.compareTo(b.startsAt));
+    final hasReady = resumes?.any((r) => r.isReady) ?? true;
 
     return ScreenList(
       onRefresh: () async {
         ref.invalidate(careerProfileProvider);
         ref.invalidate(resumesProvider);
-        ref.invalidate(matchesProvider);
+        ref.invalidate(bookingsProvider);
+        ref.invalidate(homeMatchesProvider);
+        await ref.read(homeMatchesProvider.future).then((_) {}, onError: (_) {});
       },
       children: [
-        AppCard(
-          dark: true,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('Chào $name', 'Hi $name'),
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: Colors.white)),
-            if (profile?.targetPosition != null || profile?.headline != null) ...[
-              const SizedBox(height: 4),
-              Text(profile!.targetPosition ?? profile.headline!,
-                  style: TextStyle(fontSize: 14, color: Colors.white.withValues(alpha: .7))),
-            ],
-            const SizedBox(height: 16),
-            ThinBar(value: completion, dark: true),
-            const SizedBox(height: 8),
-            Text(tr('Hồ sơ đã hoàn thiện $completion%', 'Profile $completion% complete'),
-                style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: .8))),
-          ]),
+        Padding(
+          padding: const EdgeInsets.only(left: 4),
+          child: Text(tr('Chào $name', 'Hi $name'), style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
         ),
-        Row(children: [
-          Expanded(child: _Stat(value: '${resumes.length}', label: tr('CV · $readyCount sẵn sàng', 'CVs · $readyCount ready'), onTap: () => context.go('/resumes'))),
-          const SizedBox(width: 12),
-          Expanded(child: _Stat(value: '${list.length}', label: tr('Việc phù hợp', 'Matching jobs'), onTap: () => context.go('/jobs'))),
-          const SizedBox(width: 12),
-          Expanded(child: _Stat(value: avg == null ? '–' : '$avg%', label: tr('Khớp trung bình', 'Avg. match'), accent: true)),
-        ]),
-        SectionTitle(tr('Làm nhanh', 'Quick actions')),
-        Row(children: [
-          for (final a in actions)
-            Expanded(
-              child: InkWell(
-                borderRadius: BorderRadius.circular(16),
-                // Tabs switch with go(); other screens open on top with push().
-                onTap: () => a.$3 == '/assistant' ? context.push(a.$3) : context.go(a.$3),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Icon(a.$1, color: AppColors.brand, size: 21),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(a.$2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, height: 1.2)),
-                  ]),
-                ),
+        if (!hasReady || (profile != null && profile.completion < 100))
+          ListGroup(children: [
+            if (!hasReady)
+              ListRowTile(
+                icon: Icons.upload_file_outlined,
+                title: resumes!.isEmpty ? tr('Thêm CV đầu tiên', 'Add your first CV') : tr('Xác nhận CV của bạn', 'Confirm your CV'),
+                detail: tr('Cần có để gợi ý việc làm từ CV', 'Needed for job suggestions'),
+                onTap: () => context.go('/resumes'),
               ),
-            ),
-        ]),
-        SectionTitle(tr('Việc làm cho bạn', 'Jobs for you'),
-            action: list.isEmpty ? null : tr('Xem tất cả', 'See all'), onAction: () => context.go('/jobs')),
-        ...matches.when(
-          loading: () => [const Skeleton(rows: 2)],
-          error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(matchesProvider))],
-          data: (m) => m.isEmpty
-              ? [
-                  EmptyBox(
-                    title: tr('Chưa tìm thấy việc phù hợp.', 'No matching jobs found.'),
-                    action: BigButton(label: tr('Tìm lại việc phù hợp', 'Refresh recommendations'), busy: _matching, onPressed: _runMatching),
-                  ),
-                ]
-              : [
-                  for (final x in m.take(5)) JobCard(job: x.job, match: x.scoreAvailable ? x.score : null),
-                  BigButton(
-                    label: tr('So khớp lại', 'Run matching again'),
-                    tone: ButtonTone.secondary,
-                    busy: _matching,
-                    onPressed: _runMatching,
-                  ),
-                ],
-        ),
-        if (primary != null)
+            if (profile != null && profile.completion < 100)
+              ListRowTile(
+                icon: Icons.badge_outlined,
+                title: tr('Hoàn thiện hồ sơ nghề nghiệp', 'Complete your career profile'),
+                detail: tr('Đã xong ${profile.completion}%', '${profile.completion}% done'),
+                onTap: () => context.push('/account/career-profile'),
+              ),
+          ]),
+        if (upcoming.isNotEmpty) ...[
+          SectionTitle(tr('Buổi tư vấn sắp tới', 'Next consultation')),
           AppCard(
-            onTap: () => context.push('/resumes/${primary.id}'),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(primary.isPrimary ? tr('CV chính', 'Primary CV') : 'CV',
-                  style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-              const SizedBox(height: 2),
-              Text(primary.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-              const SizedBox(height: 4),
-              Text(tr('Cập nhật ${relativeDate(primary.updatedAt)}', 'Updated ${relativeDate(primary.updatedAt)}'),
-                  style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+            onTap: () => context.push('/consultations/${upcoming.first.id}'),
+            child: Row(children: [
+              const Icon(Icons.event_outlined, color: AppColors.action),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('${formatTime(upcoming.first.startsAt)}, ${formatDate(upcoming.first.startsAt)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  BodyText(tr('với ${upcoming.first.consultantName}', 'with ${upcoming.first.consultantName}'), color: AppColors.muted),
+                ]),
+              ),
+              const Icon(Icons.chevron_right, color: AppColors.subtle),
             ]),
           ),
+        ],
+        Row(children: [
+          for (final (i, (icon, label, path)) in [
+            (Icons.chat_bubble_outline, tr('Trợ lý AI', 'AI assistant'), '/assistant'),
+            (Icons.quiz_outlined, tr('Kiểm tra', 'Skill test'), '/assessments'),
+            (Icons.route_outlined, tr('Lộ trình', 'Roadmap'), '/roadmaps'),
+            (Icons.mail_outline, tr('Thư', 'Letters'), '/applications'),
+          ].indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: AppCard(
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+                onTap: () => context.push(path),
+                child: Column(children: [
+                  Icon(icon, color: AppColors.action),
+                  const SizedBox(height: 6),
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+                ]),
+              ),
+            ),
+          ],
+        ]),
+        SectionTitle(tr('Việc làm phù hợp', 'Jobs for you'), action: tr('Tất cả việc làm', 'All jobs'), onAction: () => context.go('/jobs')),
+        const _Matches(),
       ],
     );
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.onTap, this.accent = false});
-  final String value;
-  final String label;
-  final VoidCallback? onTap;
-  final bool accent;
+class _Matches extends ConsumerWidget {
+  const _Matches();
 
   @override
-  Widget build(BuildContext context) => AppCard(
-        onTap: onTap,
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-        child: Column(children: [
-          Text(value, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w500, color: accent ? AppColors.brand : AppColors.ink)),
-          const SizedBox(height: 4),
-          Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-        ]),
+  Widget build(BuildContext context, WidgetRef ref) => AsyncView(
+        value: ref.watch(homeMatchesProvider),
+        onRetry: () => ref.invalidate(homeMatchesProvider),
+        loading: AiWaiting(tr('Đang tìm việc phù hợp với bạn…', 'Finding jobs that suit you…')),
+        data: (result) {
+          final matches = result.jobs.take(5).toList();
+          if (matches.isEmpty) return NoRecommendations(result: result);
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final m in matches)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: JobCard(
+                  job: m.job,
+                  match: m,
+                  onTap: () => context.push('/jobs/${m.job.id}'),
+                ),
+              ),
+          ]);
+        },
       );
 }

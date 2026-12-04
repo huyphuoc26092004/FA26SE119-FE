@@ -3,6 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 /// CCV tokens, same values as the web (src/index.css @theme).
 class AppColors {
+  /// Buttons and selected controls.
+  static const action = Color(0xFF256B42);
   static const brand = Color(0xFF1F5F4C);
   static const brand50 = Color(0xFFE8F0EC);
   static const brand700 = Color(0xFF1A4F40);
@@ -90,6 +92,14 @@ ThemeData buildTheme() {
       behavior: SnackBarBehavior.floating,
       backgroundColor: AppColors.ink,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: AppColors.action)),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: AppColors.action)),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: AppColors.ink,
+      unselectedLabelColor: AppColors.muted,
+      indicatorColor: AppColors.action,
+      dividerColor: AppColors.border,
     ),
     dividerTheme: const DividerThemeData(color: AppColors.border, thickness: 1, space: 1),
   );

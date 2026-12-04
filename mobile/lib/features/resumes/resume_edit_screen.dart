@@ -1,0 +1,396 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/i18n.dart';
+import '../../core/theme.dart';
+import '../../data/models.dart';
+import '../../data/providers.dart';
+import '../../data/repository.dart';
+import '../../widgets/kit.dart';
+import '../../widgets/skills_field.dart';
+import '../auth/auth_controller.dart';
+
+/// Creates a CV ([resumeId] null), edits one, or reviews what AI read from an upload.
+class ResumeEditScreen extends ConsumerWidget {
+  const ResumeEditScreen({super.key, this.resumeId});
+  final String? resumeId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = resumeId;
+    if (id == null) {
+      final user = ref.read(authProvider).user;
+      final profile = ref.watch(careerProfileProvider);
+      // Start from the career profile so nothing has to be typed twice.
+      if (profile.isLoading && !profile.hasValue) return DetailPage(title: tr('CV mới', 'New CV'), children: const [Skeleton()]);
+      final p = profile.value;
+      return _Editor(
+        cv: Resume(
+          name: 'CV mới', language: apiLanguage, fullName: p?.name ?? user?.name ?? '', email: user?.email ?? '', phone: p?.phone ?? '',
+          location: p?.location ?? '', position: p?.targetPosition ?? '', summary: p?.bio ?? '', skills: p?.skills ?? const [], github: user?.githubUrl ?? '',
+        ),
+      );
+    }
+    final value = ref.watch(resumeProvider(id));
+    if (value.hasValue) return _Editor(cv: value.requireValue);
+    return DetailPage(title: tr('Sửa CV', 'Edit CV'), children: [AsyncView(value: value, onRetry: () => ref.invalidate(resumeProvider(id)), data: (_) => const SizedBox.shrink())]);
+  }
+}
+
+class _Editor extends ConsumerStatefulWidget {
+  const _Editor({required this.cv});
+  final Resume cv;
+  @override
+  ConsumerState<_Editor> createState() => _EditorState();
+}
+
+class _EditorState extends ConsumerState<_Editor> {
+  late final Resume cv = widget.cv;
+  late final _c = {
+    for (final (key, value) in [
+      ('name', cv.name), ('fullName', cv.fullName), ('position', cv.position), ('email', cv.email), ('phone', cv.phone), ('location', cv.location),
+      ('summary', cv.summary), ('linkedin', cv.linkedin), ('github', cv.github), ('website', cv.website),
+    ])
+      key: TextEditingController(text: value)..addListener(_changed),
+  };
+  late String _language = cv.language;
+  late String? _templateId = cv.templateId;
+  late List<String> _skills = cv.skills;
+  late List<CvExperience> _experience = cv.experience;
+  late List<CvProject> _projects = cv.projects;
+  late List<CvEducation> _education = cv.education;
+  late List<CvCertification> _certifications = cv.certifications;
+  bool _dirty = false;
+  bool _busy = false;
+  Object? _error;
+
+  void _changed() {
+    if (!_dirty) setState(() => _dirty = true);
+  }
+
+  void _edit(VoidCallback change) => setState(() {
+        change();
+        _dirty = true;
+      });
+
+  @override
+  void dispose() {
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  String _t(String key) => _c[key]!.text;
+
+  Resume get _value => Resume(
+        id: cv.id, name: _t('name'), status: cv.status, isPrimary: cv.isPrimary, language: _language, templateId: _templateId, structured: cv.structured,
+        position: _t('position'), fullName: _t('fullName'), email: _t('email'), phone: _t('phone'), location: _t('location'), summary: _t('summary'),
+        website: _t('website'), linkedin: _t('linkedin'), github: _t('github'), skills: _skills, experience: _experience, education: _education,
+        projects: _projects, certifications: _certifications, softSkills: cv.softSkills, languages: cv.languages,
+      );
+
+  Future<void> _save({required bool draft}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final saved = await ref.read(repositoryProvider).saveResume(_value, draft: draft);
+      resumesChanged(ref, saved.id);
+      if (!mounted) return;
+      setState(() => _dirty = false);
+      toast(context, draft ? tr('Đã lưu nháp.', 'Draft saved.') : tr('Đã lưu và xác nhận CV.', 'CV saved and confirmed.'));
+      // A new or uploaded CV opens its own page; an edit returns to it.
+      context.pop();
+      if (cv.id.isEmpty) await context.push('/resumes/${saved.id}');
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<String?> _suggest(String field, {String? title, String? subtitle, String? current}) => askCvSuggestion(
+        context,
+        load: () => ref.read(repositoryProvider).suggestCvText(
+              field: field, language: _language, resumeId: cv.id.isEmpty ? null : cv.id, position: _t('position'), skills: _skills, title: title, subtitle: subtitle, current: current,
+              background: field == 'summary' ? [for (final e in _experience) [e.role, e.company].where((s) => s.isNotEmpty).join(' - ')].join('\n') : null,
+            ),
+      );
+
+  Future<void> _pickTemplate() async {
+    try {
+      final all = await ref.read(resumeTemplatesProvider.future);
+      if (!mounted) return;
+      final picked = await pickOne(context,
+          title: tr('Mẫu CV', 'CV template'), items: all, selected: all.where((t) => t.id == _templateId).firstOrNull, label: (t) => t.name, detail: (t) => t.description);
+      if (picked != null) _edit(() => _templateId = picked.id);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
+  }
+
+  /// Opens the form of one entry; returns the new list, or null when cancelled.
+  Future<List<T>?> _editEntry<T>(List<T> list, int? index, String title, List<_F> fields, T Function(Map<String, String>) build, {String? aiField, bool hasCurrent = false, bool current = false}) async {
+    final result = await Navigator.of(context).push<_EntryResult>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => _EntryScreen(
+        title: title,
+        fields: fields,
+        canDelete: index != null,
+        hasCurrent: hasCurrent,
+        current: current,
+        suggest: aiField == null
+            ? null
+            : (v) => _suggest(aiField,
+                title: aiField == 'experience' ? v['role'] : v['name'], subtitle: aiField == 'experience' ? v['company'] : v['technologies'], current: v['description']),
+      ),
+    ));
+    if (result == null) return null;
+    if (result.deleted) return [...list]..removeAt(index!);
+    final item = build(result.values);
+    return index == null ? [...list, item] : ([...list]..[index] = item);
+  }
+
+  Future<void> _experienceForm([int? i]) async {
+    final e = i == null ? CvExperience() : _experience[i];
+    final next = await _editEntry(_experience, i, tr('Kinh nghiệm', 'Experience'), [
+      _F('role', tr('Vị trí', 'Job title'), e.role),
+      _F('company', tr('Công ty', 'Company'), e.company),
+      _F('location', tr('Địa điểm', 'Location'), e.location),
+      _F('start', tr('Bắt đầu', 'Start'), e.start, hint: 'MM/YYYY'),
+      _F('end', tr('Kết thúc', 'End'), e.current ? '' : e.end, hint: 'MM/YYYY'),
+      _F('description', tr('Mô tả công việc', 'What you did'), e.description, long: true, hint: tr('Việc bạn làm và kết quả đạt được', 'Your work and results')),
+      if (e.highlights.isNotEmpty) _F('highlights', tr('Điểm nổi bật, mỗi dòng một ý', 'Highlights, one per line'), e.highlights.join('\n'), long: true),
+    ], (v) {
+      final current = v['current'] == '1';
+      return CvExperience(
+        raw: e.raw, role: v['role']!, company: v['company']!, location: v['location']!, start: v['start']!, end: current ? (e.current ? e.end : 'Hiện tại') : v['end']!,
+        current: current, description: v['description']!, highlights: _split(v['highlights'] ?? '', '\n'),
+      );
+    }, aiField: 'experience', hasCurrent: true, current: e.current);
+    if (next != null) _edit(() => _experience = next);
+  }
+
+  Future<void> _projectForm([int? i]) async {
+    final p = i == null ? CvProject() : _projects[i];
+    final next = await _editEntry(_projects, i, tr('Dự án', 'Project'), [
+      _F('name', tr('Tên dự án', 'Project name'), p.name),
+      _F('role', tr('Vai trò', 'Role'), p.role),
+      _F('technologies', tr('Công nghệ, cách nhau bằng dấu phẩy', 'Technologies, separated by commas'), p.technologies.join(', ')),
+      _F('link', tr('Liên kết', 'Link'), p.link, url: true),
+      _F('description', tr('Mô tả', 'Description'), p.description, long: true),
+    ], (v) => CvProject(raw: p.raw, name: v['name']!, role: v['role']!, technologies: _split(v['technologies']!, ','), link: v['link']!, description: v['description']!), aiField: 'project');
+    if (next != null) _edit(() => _projects = next);
+  }
+
+  Future<void> _educationForm([int? i]) async {
+    final e = i == null ? CvEducation() : _education[i];
+    final next = await _editEntry(_education, i, tr('Học vấn', 'Education'), [
+      _F('school', tr('Trường', 'School'), e.school),
+      _F('degree', tr('Bằng cấp', 'Degree'), e.degree),
+      _F('major', tr('Chuyên ngành', 'Major'), e.major),
+      _F('gpa', 'GPA', e.gpa),
+      _F('start', tr('Bắt đầu', 'Start'), e.start, hint: 'MM/YYYY'),
+      _F('end', tr('Kết thúc', 'End'), e.end, hint: 'MM/YYYY'),
+    ], (v) => CvEducation(raw: e.raw, school: v['school']!, degree: v['degree']!, major: v['major']!, gpa: v['gpa']!, start: v['start']!, end: v['end']!));
+    if (next != null) _edit(() => _education = next);
+  }
+
+  Future<void> _certificationForm([int? i]) async {
+    final c = i == null ? CvCertification() : _certifications[i];
+    final next = await _editEntry(_certifications, i, tr('Chứng chỉ', 'Certification'), [
+      _F('name', tr('Tên chứng chỉ', 'Name'), c.name),
+      _F('issuer', tr('Nơi cấp', 'Issuer'), c.issuer),
+      _F('date', tr('Ngày cấp', 'Issued'), c.date, hint: 'MM/YYYY'),
+      _F('link', tr('Liên kết', 'Link'), c.link, url: true),
+    ], (v) => CvCertification(raw: c.raw, name: v['name']!, issuer: v['issuer']!, date: v['date']!, link: v['link']!));
+    if (next != null) _edit(() => _certifications = next);
+  }
+
+  Widget _list(String title, String add, List<(String, String)> rows, Future<void> Function([int?]) open) => Section(
+        title: title,
+        trailing: TextButton(onPressed: () => open(), child: Text(tr('Thêm', 'Add'))),
+        children: [
+          if (rows.isEmpty) BodyText(add, color: AppColors.muted),
+          for (final (i, r) in rows.indexed)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(r.$1.isEmpty ? tr('Chưa đặt tên', 'Untitled') : r.$1, style: const TextStyle(fontSize: 15)),
+              subtitle: r.$2.isEmpty ? null : Text(r.$2, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+              trailing: const Icon(Icons.edit_outlined, size: 18, color: AppColors.muted),
+              onTap: () => open(i),
+            ),
+        ],
+      );
+
+  Widget _field(String key, String label, {String? hint, TextInputType? type}) => LabeledField(label: label, controller: _c[key], hint: hint, keyboardType: type);
+
+  @override
+  Widget build(BuildContext context) {
+    final templates = ref.watch(resumeTemplatesProvider).value;
+    final reviewing = cv.needsReview;
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final leave = await confirm(context, title: tr('Bỏ các thay đổi?', 'Discard changes?'), body: tr('Phần bạn vừa sửa chưa được lưu.', 'Your edits are not saved.'), action: tr('Bỏ thay đổi', 'Discard'));
+        if (!leave || !context.mounted) return;
+        setState(() => _dirty = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) context.pop();
+        });
+      },
+      child: DetailPage(
+        title: cv.id.isEmpty ? tr('CV mới', 'New CV') : reviewing ? tr('Xem lại CV', 'Review CV') : tr('Sửa CV', 'Edit CV'),
+        actions: [if (!cv.isReady) TextButton(onPressed: _busy ? null : () => _save(draft: true), child: Text(tr('Lưu nháp', 'Save draft')))],
+        bottom: BigButton(label: reviewing ? tr('Xác nhận CV', 'Confirm CV') : tr('Lưu CV', 'Save CV'), busy: _busy, onPressed: () => _save(draft: false)),
+        children: [
+          if (_error != null) ErrorBox(error: _error!),
+          if (reviewing) BodyText(tr('Kiểm tra lại nội dung, sửa chỗ chưa đúng rồi bấm Xác nhận.', 'Check the content, fix anything wrong, then confirm.')),
+          _field('name', tr('Tên CV', 'CV name')),
+          PickField(label: tr('Mẫu CV', 'Template'), value: templates?.where((t) => t.id == _templateId).firstOrNull?.name, placeholder: tr('Mẫu mặc định', 'Default template'), onTap: _pickTemplate),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            FieldLabel(tr('Ngôn ngữ CV', 'CV language')),
+            Row(children: [
+              Pill(label: 'Tiếng Việt', active: _language == 'vi', onTap: () => _edit(() => _language = 'vi')),
+              const SizedBox(width: 8),
+              Pill(label: 'English', active: _language == 'en', onTap: () => _edit(() => _language = 'en')),
+            ]),
+          ]),
+          SectionTitle(tr('Thông tin liên hệ', 'Contact')),
+          _field('fullName', tr('Họ và tên', 'Full name')),
+          _field('position', tr('Vị trí ứng tuyển', 'Target position'), hint: 'Backend Developer'),
+          _field('email', 'Email', type: TextInputType.emailAddress),
+          _field('phone', tr('Số điện thoại', 'Phone'), type: TextInputType.phone),
+          _field('location', tr('Địa chỉ', 'Location')),
+          _field('linkedin', 'LinkedIn', type: TextInputType.url),
+          _field('github', 'GitHub', type: TextInputType.url),
+          _field('website', 'Website', type: TextInputType.url),
+          SectionTitle(tr('Giới thiệu', 'Summary'), action: tr('AI viết giúp', 'Write with AI'), onAction: () async {
+            final text = await _suggest('summary', current: _t('summary'));
+            if (text != null) _c['summary']!.text = text;
+          }),
+          LabeledField(label: '', controller: _c['summary'], minLines: 4, maxLines: 10, hint: tr('2 đến 4 câu về kinh nghiệm và thế mạnh', '2 to 4 sentences about your experience and strengths')),
+          SkillsField(label: tr('Kỹ năng', 'Skills'), skills: _skills, onChanged: (v) => _edit(() => _skills = v)),
+          _list(tr('Kinh nghiệm', 'Experience'), tr('Chưa có kinh nghiệm nào.', 'No experience yet.'), [for (final e in _experience) (e.role, [e.company, e.period].where((s) => s.isNotEmpty).join(' · '))], _experienceForm),
+          _list(tr('Dự án', 'Projects'), tr('Chưa có dự án nào.', 'No projects yet.'), [for (final p in _projects) (p.name, p.technologies.join(', '))], _projectForm),
+          _list(tr('Học vấn', 'Education'), tr('Chưa có học vấn nào.', 'No education yet.'), [for (final e in _education) (e.school, [e.degree, e.major, e.period].where((s) => s.isNotEmpty).join(' · '))], _educationForm),
+          _list(tr('Chứng chỉ', 'Certifications'), tr('Chưa có chứng chỉ nào.', 'No certifications yet.'), [for (final c in _certifications) (c.name, [c.issuer, c.date].where((s) => s.isNotEmpty).join(' · '))], _certificationForm),
+        ],
+      ),
+    );
+  }
+}
+
+List<String> _split(String v, String by) => v.split(by).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+
+class _F {
+  const _F(this.key, this.label, this.value, {this.hint, this.long = false, this.url = false});
+  final String key, label, value;
+  final String? hint;
+  final bool long, url;
+}
+
+class _EntryResult {
+  _EntryResult(this.values, {this.deleted = false});
+  final Map<String, String> values;
+  final bool deleted;
+}
+
+/// Form for one experience, project, school or certificate.
+class _EntryScreen extends StatefulWidget {
+  const _EntryScreen({required this.title, required this.fields, required this.canDelete, required this.hasCurrent, required this.current, this.suggest});
+  final String title;
+  final List<_F> fields;
+  final bool canDelete, hasCurrent, current;
+  final Future<String?> Function(Map<String, String> values)? suggest;
+  @override
+  State<_EntryScreen> createState() => _EntryScreenState();
+}
+
+class _EntryScreenState extends State<_EntryScreen> {
+  late final _c = {for (final f in widget.fields) f.key: TextEditingController(text: f.value)};
+  late bool _current = widget.current;
+
+  Map<String, String> get _values => {for (final e in _c.entries) e.key: e.value.text.trim(), 'current': _current ? '1' : ''};
+
+  @override
+  void dispose() {
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => DetailPage(
+        title: widget.title,
+        actions: [
+          if (widget.canDelete)
+            IconButton(tooltip: tr('Xóa mục này', 'Delete'), icon: const Icon(Icons.delete_outline, color: AppColors.danger), onPressed: () => Navigator.of(context).pop(_EntryResult(const {}, deleted: true))),
+        ],
+        bottom: BigButton(label: tr('Xong', 'Done'), onPressed: () => Navigator.of(context).pop(_EntryResult(_values))),
+        children: [
+          for (final f in widget.fields) ...[
+            if (!(f.key == 'end' && _current))
+              LabeledField(
+                label: f.label, controller: _c[f.key], hint: f.hint, minLines: f.long ? 5 : null, maxLines: f.long ? null : 1,
+                keyboardType: f.long ? TextInputType.multiline : f.url ? TextInputType.url : null,
+              ),
+            if (f.key == 'end' && widget.hasCurrent)
+              SwitchListTile.adaptive(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                activeTrackColor: AppColors.action,
+                title: Text(tr('Tôi đang làm ở đây', 'I work here now'), style: const TextStyle(fontSize: 15)),
+                value: _current,
+                onChanged: (v) => setState(() => _current = v),
+              ),
+          ],
+          if (widget.suggest != null)
+            BigButton(
+              label: tr('AI viết mô tả', 'Write with AI'),
+              tone: ButtonTone.secondary,
+              onPressed: () async {
+                final text = await widget.suggest!(_values);
+                if (text != null) _c['description']!.text = text;
+              },
+            ),
+        ],
+      );
+}
+
+/// Runs one AI suggestion in a sheet; returns the text when the person uses it.
+Future<String?> askCvSuggestion(BuildContext context, {required Future<String> Function() load}) =>
+    showAppSheet<String>(context, title: tr('Gợi ý của AI', 'AI suggestion'), builder: (_) => _SuggestionSheet(load: load));
+
+class _SuggestionSheet extends StatefulWidget {
+  const _SuggestionSheet({required this.load});
+  final Future<String> Function() load;
+  @override
+  State<_SuggestionSheet> createState() => _SuggestionSheetState();
+}
+
+class _SuggestionSheetState extends State<_SuggestionSheet> {
+  late Future<String> _run = widget.load();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: _run,
+        builder: (context, s) {
+          if (s.connectionState != ConnectionState.done) return AiWaiting(tr('AI đang viết, có thể mất vài chục giây.', 'AI is writing. This can take a few dozen seconds.'));
+          if (s.hasError) return ErrorBox(error: s.error!, onRetry: () => setState(() => _run = widget.load()));
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            AppCard(child: SizedBox(width: double.infinity, child: SelectableText(s.requireData, style: const TextStyle(fontSize: 14, height: 1.5)))),
+            const SizedBox(height: 10),
+            BodyText(tr('Đọc lại và sửa cho đúng với bạn, nhất là các chỗ [số liệu].', 'Review it and correct it, especially any [number] placeholders.'), size: 13, color: AppColors.muted),
+            const SizedBox(height: 16),
+            BigButton(label: tr('Dùng gợi ý này', 'Use this'), onPressed: () => Navigator.of(context).pop(s.requireData)),
+            const SizedBox(height: 10),
+            BigButton(label: tr('Viết lại', 'Try again'), tone: ButtonTone.secondary, onPressed: () => setState(() => _run = widget.load())),
+          ]);
+        },
+      );
+}
