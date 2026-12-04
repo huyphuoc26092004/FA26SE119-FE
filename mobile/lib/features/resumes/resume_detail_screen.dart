@@ -1,364 +1,371 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
-import '../../data/repository.dart';
+import '../../data/providers.dart';
 import '../../widgets/kit.dart';
 import 'resumes_screen.dart';
 
 class ResumeDetailScreen extends ConsumerStatefulWidget {
-  const ResumeDetailScreen({super.key, required this.resumeId, this.edit = false});
+  const ResumeDetailScreen({super.key, required this.resumeId});
   final String resumeId;
-  final bool edit;
   @override
   ConsumerState<ResumeDetailScreen> createState() => _ResumeDetailScreenState();
 }
 
 class _ResumeDetailScreenState extends ConsumerState<ResumeDetailScreen> {
-  String? _busy; // which action is running
-  bool _savedEdits = false;
+  String get id => widget.resumeId;
+  bool _busy = false;
 
-  CandidateRepository get _repo => ref.read(repositoryProvider);
-
-  Future<void> _run(String key, Future<void> Function() action, {String? done}) async {
-    setState(() => _busy = key);
+  Future<void> _run(Future<void> Function() work, {String? done}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     try {
-      await action();
-      if (mounted) {
-        ref.invalidate(resumeProvider(widget.resumeId));
-        ref.invalidate(resumesProvider);
-        if (done != null) toast(context, done);
-      }
+      await work();
+      if (mounted && done != null) toast(context, done);
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  void _confirmArchive() => showActionSheet(
-        context,
-        title: tr('Xoá CV này?', 'Delete this CV?'),
-        body: tr('CV sẽ bị ẩn khỏi danh sách và không dùng để gợi ý việc làm nữa.',
-            'The CV is removed from your list and no longer used for job suggestions.'),
-        actions: [
-          BigButton(
-            label: tr('Xoá CV', 'Delete CV'),
-            tone: ButtonTone.danger,
-            onPressed: () async {
-              Navigator.of(context).pop();
-              await _run('archive', () => _repo.archiveResume(widget.resumeId));
-              if (mounted) Navigator.of(context).pop();
-            },
-          ),
-          BigButton(label: tr('Huỷ', 'Cancel'), tone: ButtonTone.secondary, onPressed: () => Navigator.of(context).pop()),
-        ],
-      );
+  Future<void> _openPdf(Resume cv) => _run(() async {
+        final bytes = await ref.read(repositoryProvider).downloadResumePdf(id);
+        final name = cv.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').trim();
+        final file = File('${(await getTemporaryDirectory()).path}/${name.isEmpty ? 'CV' : name}.pdf');
+        await file.writeAsBytes(bytes);
+        final opened = await OpenFilex.open(file.path, type: 'application/pdf');
+        if (opened.type != ResultType.done) {
+          throw ApiException(tr('Điện thoại không có ứng dụng mở PDF.', 'No app on this phone can open PDF files.'));
+        }
+      });
+
+  Future<void> _delete(Resume cv) async {
+    final yes = await confirm(context, title: tr('Xóa CV này?', 'Delete this CV?'), body: tr('"${cv.name}" sẽ bị xóa trên cả web và ứng dụng.', '"${cv.name}" is removed from the web and the app.'), action: tr('Xóa CV', 'Delete CV'));
+    if (!yes) return;
+    await _run(() async {
+      await ref.read(repositoryProvider).deleteResume(id);
+      if (!mounted) return;
+      context.pop();
+      resumesChanged(ref);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(resumeProvider(widget.resumeId));
-    final analyses = ref.watch(analysesProvider(widget.resumeId));
-    final latest = analyses.value?.firstOrNull;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('CV')),
-      body: async.when(
-        loading: () => const Padding(padding: EdgeInsets.all(16), child: Skeleton()),
-        error: (e, _) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: ErrorBox(error: e, onRetry: () => ref.invalidate(resumeProvider(widget.resumeId))),
-        ),
-        data: (cv) {
-          final contacts = <(IconData, String?)>[
-            (Icons.mail_outline, cv.email),
-            (Icons.phone_outlined, cv.phone),
-            (Icons.place_outlined, cv.location),
-          ].where((c) => c.$2 != null && c.$2!.isNotEmpty).toList();
-
-          return ScreenList(
-            onRefresh: () async {
-              ref.invalidate(resumeProvider(widget.resumeId));
-              ref.invalidate(analysesProvider(widget.resumeId));
-            },
-            children: [
-              if (widget.edit && !_savedEdits)
-                _ResumeDraftFields(
-                  name: cv.name,
-                  summary: cv.summary ?? '',
-                  saving: _busy == 'edit',
-                  onReview: () => setState(() => _savedEdits = true),
-                  onSave: (name, summary) => _run('edit', () async {
-                    await _repo.updateResumeSummary(cv.id, name, summary);
-                    if (mounted) setState(() => _savedEdits = true);
-                  }, done: tr('Đã lưu CV', 'CV saved')),
-                ),
-              AppCard(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(children: [
-                    ScoreRing(value: latest?.score, size: 68),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(cv.fullName ?? cv.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500, height: 1.3)),
-                        if (cv.fullName != null)
-                          Text(cv.name, style: const TextStyle(fontSize: 14, color: AppColors.muted)),
-                        const SizedBox(height: 8),
-                        Wrap(spacing: 6, runSpacing: 6, children: [
-                          if (cv.isPrimary) Tag(tr('CV chính', 'Primary CV'), tone: TagTone.brand),
-                          Tag(resumeStatusLabel(cv.status), tone: resumeStatusTone(cv.status)),
-                        ]),
-                      ]),
-                    ),
-                  ]),
-                  if (contacts.isNotEmpty) ...[
-                    const Divider(height: 28),
-                    for (final c in contacts)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(children: [
-                          Icon(c.$1, size: 15, color: AppColors.subtle),
-                          const SizedBox(width: 8),
-                          Expanded(child: Text(c.$2!, style: const TextStyle(fontSize: 13))),
-                        ]),
-                      ),
-                  ],
-                ]),
+    final value = ref.watch(resumeProvider(id));
+    final cv = value.value;
+    return DetailPage(
+      title: 'CV',
+      onRefresh: () => ref.refresh(resumeProvider(id).future),
+      actions: cv == null
+          ? null
+          : [
+              IconButton(tooltip: tr('Sửa', 'Edit'), icon: const Icon(Icons.edit_outlined), onPressed: () => context.push('/resumes/$id/edit')),
+              PopupMenuButton<String>(
+                onSelected: (v) => switch (v) {
+                  'primary' => _run(() async {
+                      await ref.read(repositoryProvider).setPrimary(id);
+                      resumesChanged(ref, id);
+                    }, done: tr('Đã đặt làm CV chính.', 'Set as primary CV.')),
+                  _ => _delete(cv),
+                },
+                itemBuilder: (_) => [
+                  if (!cv.isPrimary && cv.isReady) PopupMenuItem(value: 'primary', child: Text(tr('Đặt làm CV chính', 'Set as primary'))),
+                  PopupMenuItem(value: 'delete', child: Text(tr('Xóa CV', 'Delete CV'), style: const TextStyle(color: AppColors.danger))),
+                ],
               ),
-              if ((cv.status == 'REVIEW_REQUIRED' || cv.status == 'DRAFT') && (!widget.edit || _savedEdits))
-                AppCard(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(
-                      tr('Kiểm tra nội dung bên dưới. Khi đã đúng, xác nhận để dùng CV này so khớp việc làm.',
-                          'Check the content below. Once it is right, confirm it to use this CV for matching.'),
-                      style: const TextStyle(fontSize: 14, height: 1.5),
-                    ),
-                    const SizedBox(height: 12),
-                    BigButton(
-                      label: tr('Xác nhận CV', 'Confirm CV'),
-                      busy: _busy == 'confirm',
-                      onPressed: () => _run('confirm', () => _repo.confirmResume(cv.id),
-                          done: tr('CV đã sẵn sàng', 'CV is ready')),
-                    ),
-                  ]),
-                ),
-              BigButton(
-                label: latest == null ? tr('Phân tích CV', 'Analyse CV') : tr('Phân tích lại', 'Analyse again'),
-                busy: _busy == 'analyse',
-                onPressed: () => _run('analyse', () async {
-                  await _repo.analyse(cv.id);
-                  ref.invalidate(analysesProvider(cv.id));
-                }),
-              ),
-              if (!cv.isPrimary && cv.status == 'READY')
-                BigButton(
-                  label: tr('Đặt làm CV chính', 'Make primary'),
-                  tone: ButtonTone.secondary,
-                  busy: _busy == 'primary',
-                  onPressed: () => _run('primary', () => _repo.setPrimary(cv.id), done: tr('Đã đặt làm CV chính', 'Set as primary CV')),
-                ),
-              if (latest != null) _AnalysisCard(latest),
-              _ProfileAlignmentCard(
-                resumeId: cv.id,
-                busy: _busy == 'align',
-                onRun: () => _run('align', () async {
-                  await _repo.runProfileAlignment(cv.id);
-                  ref.invalidate(profileAlignmentProvider(cv.id));
-                }, done: tr('Đã đối chiếu hồ sơ', 'Profile alignment updated')),
-              ),
-              if (cv.summary != null) _Section(tr('Giới thiệu', 'Summary'), [Text(cv.summary!, style: _body)]),
-              if (cv.experience.isNotEmpty)
-                _Section(tr('Kinh nghiệm', 'Experience'), [for (final e in cv.experience) _Entry(e)]),
-              if (cv.education.isNotEmpty)
-                _Section(tr('Học vấn', 'Education'), [for (final e in cv.education) _Entry(e)]),
-              if (cv.skills.isNotEmpty)
-                _Section(tr('Kỹ năng', 'Skills'), [
-                  Wrap(spacing: 6, runSpacing: 6, children: [for (final s in cv.skills) Tag(s)]),
-                ]),
-              BigButton(label: tr('Xoá CV', 'Delete CV'), tone: ButtonTone.danger, busy: _busy == 'archive', onPressed: _confirmArchive),
             ],
-          );
-        },
-      ),
+      bottom: cv == null
+          ? null
+          : cv.isReady
+              ? BigButton(label: tr('Mở PDF', 'Open PDF'), icon: Icons.picture_as_pdf_outlined, busy: _busy, onPressed: () => _openPdf(cv))
+              : BigButton(label: tr('Xem lại và xác nhận', 'Review and confirm'), onPressed: () => context.push('/resumes/$id/edit')),
+      children: cv == null
+          ? [AsyncView(value: value, onRetry: () => ref.invalidate(resumeProvider(id)), data: (_) => const SizedBox.shrink())]
+          : [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(cv.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500, height: 1.25)),
+                const SizedBox(height: 10),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  Tag(resumeStatus(cv).$1, tone: resumeStatus(cv).$2),
+                  if (cv.isPrimary) Tag(tr('CV chính', 'Primary')),
+                  Tag(cv.language == 'en' ? 'English' : 'Tiếng Việt'),
+                ]),
+              ]),
+              if (cv.isReady) ...[_Analysis(resumeId: id), _Alignment(resumeId: id)],
+              ResumeContent(cv),
+            ],
     );
   }
 }
 
-class _ResumeDraftFields extends StatefulWidget {
-  const _ResumeDraftFields({required this.name, required this.summary, required this.saving, required this.onSave, required this.onReview});
-
-  final String name;
-  final String summary;
-  final bool saving;
-  final void Function(String name, String summary) onSave;
-  final VoidCallback onReview;
-
+class _Analysis extends ConsumerStatefulWidget {
+  const _Analysis({required this.resumeId});
+  final String resumeId;
   @override
-  State<_ResumeDraftFields> createState() => _ResumeDraftFieldsState();
+  ConsumerState<_Analysis> createState() => _AnalysisState();
 }
 
-class _ResumeDraftFieldsState extends State<_ResumeDraftFields> {
-  late final _name = TextEditingController(text: widget.name);
-  late final _summary = TextEditingController(text: widget.summary);
+class _AnalysisState extends ConsumerState<_Analysis> {
+  bool _busy = false;
 
-  @override
-  void dispose() {
-    _name.dispose();
-    _summary.dispose();
-    super.dispose();
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(repositoryProvider).analyse(widget.resumeId);
+      ref.invalidate(analysisProvider(widget.resumeId));
+      ref.invalidate(resumesProvider);
+      await ref.read(analysisProvider(widget.resumeId).future);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AppCard(
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      TextField(controller: _name, enabled: !widget.saving, decoration: InputDecoration(labelText: tr('Tên CV', 'CV name'))),
-      TextField(
-        controller: _summary,
-        enabled: !widget.saving,
-        minLines: 3,
-        maxLines: 8,
-        decoration: InputDecoration(labelText: tr('Tóm tắt', 'Summary')),
-      ),
-      const SizedBox(height: 12),
-      BigButton(
-        label: tr('Lưu CV', 'Save CV'),
-        busy: widget.saving,
-        onPressed: () {
-          final name = _name.text.trim();
-          if (name.isEmpty) {
-            toast(context, tr('Nhập tên CV.', 'Enter a CV name.'));
-            return;
-          }
-          widget.onSave(name, _summary.text.trim());
-        },
-      ),
-      TextButton(
-        onPressed: widget.saving ? null : widget.onReview,
-        child: Text(tr('Tiếp tục xem lại CV', 'Continue reviewing CV')),
-      ),
-    ]),
-  );
-}
-
-const _body = TextStyle(fontSize: 14, height: 1.6, color: Color(0xFF3F4843));
-
-class _Section extends StatelessWidget {
-  const _Section(this.title, this.children);
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-          const SizedBox(height: 10),
-          ...children,
-        ]),
-      );
-}
-
-class _Entry extends StatelessWidget {
-  const _Entry(this.e);
-  final ResumeEntry e;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 14),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(e.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-          Text([e.subtitle, e.period].where((x) => x != null && x.isNotEmpty).join(' · '),
-              style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-          if (e.description != null) ...[const SizedBox(height: 4), Text(e.description!, style: _body.copyWith(fontSize: 13))],
-        ]),
-      );
-}
-
-class _AnalysisCard extends StatelessWidget {
-  const _AnalysisCard(this.a);
-  final ResumeAnalysis a;
-
-  Widget _list(String title, List<String> items, Color dot) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const SizedBox(height: 12),
-        Text(title, style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-        const SizedBox(height: 6),
-        for (final i in items)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Container(width: 6, height: 6, margin: const EdgeInsets.only(top: 8, right: 10), decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-              Expanded(child: Text(i, style: _body)),
-            ]),
-          ),
-      ]);
-
-  @override
-  Widget build(BuildContext context) => AppCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(tr('Kết quả phân tích', 'Analysis'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500))),
-            Text(relativeDate(a.createdAt), style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-          ]),
-          const SizedBox(height: 10),
-          ThinBar(value: a.score),
-          if (a.summary != null) ...[const SizedBox(height: 10), Text(a.summary!, style: _body)],
-          if (a.strengths.isNotEmpty) _list(tr('Điểm mạnh', 'Strengths'), a.strengths, AppColors.brand),
-          if (a.weaknesses.isNotEmpty) _list(tr('Cần cải thiện', 'To improve'), a.weaknesses, AppColors.warning),
-          if (a.suggestions.isNotEmpty) _list(tr('Gợi ý cải thiện', 'Suggestions'), a.suggestions, AppColors.ink),
-        ]),
-      );
-}
-
-class _ProfileAlignmentCard extends ConsumerWidget {
-  const _ProfileAlignmentCard({required this.resumeId, required this.busy, required this.onRun});
-  final String resumeId;
-  final bool busy;
-  final VoidCallback onRun;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(profileAlignmentProvider(resumeId));
-    return AppCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(
-            child: Text(tr('Đối chiếu hồ sơ nghề nghiệp', 'Profile alignment'),
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-          ),
-          TextButton(onPressed: busy ? null : onRun, child: Text(busy ? '…' : tr('Đối chiếu', 'Run'))),
-        ]),
-        async.when(
-          loading: () => const Skeleton(rows: 1),
-          error: (e, _) => ErrorBox(error: e, onRetry: () => ref.invalidate(profileAlignmentProvider(resumeId))),
-          data: (pa) {
-            if (pa == null) {
-              return Text(
-                tr('Kiểm tra xem CV có khớp với mục tiêu nghề nghiệp và kỹ năng trong hồ sơ của bạn không.',
-                    'Check whether this CV aligns with your career profile.'),
-                style: const TextStyle(fontSize: 13, color: AppColors.muted),
-              );
-            }
-            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Wrap(spacing: 6, runSpacing: 6, children: [
-                if (pa.overallStatus != null) Tag(pa.overallStatus!, tone: TagTone.brand),
-                if (pa.isStale) Tag(tr('Cần chạy lại', 'Stale'), tone: TagTone.warn),
+  Widget build(BuildContext context) {
+    if (_busy) return AiWaiting(tr('AI đang phân tích CV, có thể mất một phút.', 'AI is analysing the CV. This can take a minute.'));
+    return AsyncView(
+      value: ref.watch(analysisProvider(widget.resumeId)),
+      onRetry: () => ref.invalidate(analysisProvider(widget.resumeId)),
+      skeletonRows: 1,
+      data: (a) => a == null
+          ? Section(title: tr('Chất lượng CV', 'CV quality'), children: [
+              BodyText(tr('AI chấm điểm và chỉ ra chỗ nên sửa.', 'AI scores the CV and shows what to fix.'), color: AppColors.muted),
+              const SizedBox(height: 14),
+              BigButton(label: tr('Phân tích CV', 'Analyse CV'), tone: ButtonTone.secondary, onPressed: _run),
+            ])
+          : AppCard(
+              onTap: () => context.push('/resumes/${widget.resumeId}/analysis'),
+              child: Row(children: [
+                ScoreRing(value: a.score, size: 64),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(tr('Chất lượng CV: hạng ${a.grade}', 'CV quality: grade ${a.grade}'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                    BodyText(tr('ATS ${a.ats} · Nội dung ${a.content}', 'ATS ${a.ats} · Content ${a.content}'), color: AppColors.muted, size: 13),
+                    BodyText(tr('Xem ${a.suggestions.length} gợi ý sửa', 'See ${a.suggestions.length} suggestions'), color: AppColors.action, size: 13),
+                  ]),
+                ),
+                const Icon(Icons.chevron_right, color: AppColors.subtle),
               ]),
-              if (pa.summary != null) ...[const SizedBox(height: 8), Text(pa.summary!, style: _body)],
-              for (final item in pa.items) ...[
-                const SizedBox(height: 8),
-                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Text(item.criterion, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
-                  const SizedBox(width: 8),
-                  Tag(item.status, tone: item.status.contains('MATCH') || item.status == 'ALIGNED' ? TagTone.brand : TagTone.warn),
+            ),
+    );
+  }
+}
+
+/// The full analysis report.
+class ResumeAnalysisScreen extends ConsumerStatefulWidget {
+  const ResumeAnalysisScreen({super.key, required this.resumeId});
+  final String resumeId;
+  @override
+  ConsumerState<ResumeAnalysisScreen> createState() => _ResumeAnalysisScreenState();
+}
+
+class _ResumeAnalysisScreenState extends ConsumerState<ResumeAnalysisScreen> {
+  bool _busy = false;
+
+  Future<void> _again() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(repositoryProvider).analyse(widget.resumeId);
+      ref.invalidate(analysisProvider(widget.resumeId));
+      ref.invalidate(resumesProvider);
+      await ref.read(analysisProvider(widget.resumeId).future);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = analysisProvider(widget.resumeId);
+    return DetailPage(
+      title: tr('Phân tích CV', 'CV analysis'),
+      bottom: Row(children: [
+        Expanded(child: BigButton(label: ref.watch(provider).value == null ? tr('Phân tích CV', 'Analyse CV') : tr('Phân tích lại', 'Analyse again'), tone: ButtonTone.secondary, busy: _busy, onPressed: _again)),
+        const SizedBox(width: 10),
+        Expanded(child: BigButton(label: tr('Sửa CV', 'Edit CV'), onPressed: () => context.push('/resumes/${widget.resumeId}/edit'))),
+      ]),
+      children: [
+        AsyncView(
+          value: ref.watch(provider),
+          onRetry: () => ref.invalidate(provider),
+          data: (a) {
+            if (a == null) return EmptyBox(title: tr('CV này chưa được phân tích.', 'This CV has not been analysed.'));
+            final suggestions = [...a.suggestions]..sort((x, y) => x.priority.compareTo(y.priority));
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Section(title: tr('Hạng ${a.grade}', 'Grade ${a.grade}'), children: [
+                Row(children: [
+                  ScoreRing(value: a.score, size: 72),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      for (final (label, score) in [('ATS', a.ats), (tr('Nội dung', 'Content'), a.content)]) ...[
+                        Row(children: [Expanded(child: BodyText(label, size: 13)), BodyText('$score', size: 13)]),
+                        ThinBar(value: score),
+                        const SizedBox(height: 8),
+                      ],
+                    ]),
+                  ),
                 ]),
-                if (item.detail != null) Text(item.detail!, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                if (a.summary.isNotEmpty) ...[const SizedBox(height: 10), BodyText(a.summary)],
+                const SizedBox(height: 6),
+                BodyText(formatDateTime(a.createdAt), size: 12, color: AppColors.muted),
+              ]),
+              if (a.strengths.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Section(title: tr('Điểm mạnh', 'Strengths'), children: [BulletList(a.strengths, icon: Icons.check, color: AppColors.action)]),
+              ],
+              if (a.issues.isNotEmpty) ...[const SizedBox(height: 16), Section(title: tr('Vấn đề', 'Issues'), children: [BulletList(a.issues)])],
+              if (suggestions.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                SectionTitle(tr('Gợi ý sửa', 'Suggestions')),
+                for (final s in suggestions)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: AppCard(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Wrap(spacing: 6, children: [
+                          Tag([tr('Quan trọng', 'Important'), tr('Nên sửa', 'Should fix'), tr('Nhỏ', 'Minor')][s.priority], tone: [TagTone.danger, TagTone.warn, TagTone.neutral][s.priority]),
+                          if (s.section.isNotEmpty) Tag(s.section),
+                        ]),
+                        const SizedBox(height: 8),
+                        BodyText(s.explanation),
+                        if (s.original != null) ...[const SizedBox(height: 10), FieldLabel(tr('Đang viết', 'Now')), BodyText(s.original!, color: AppColors.muted)],
+                        if (s.suggested != null) ...[const SizedBox(height: 10), FieldLabel(tr('Nên viết', 'Better')), SelectableText(s.suggested!, style: const TextStyle(fontSize: 14, height: 1.5))],
+                      ]),
+                    ),
+                  ),
               ],
             ]);
           },
         ),
-      ]),
+      ],
     );
+  }
+}
+
+class _Alignment extends ConsumerStatefulWidget {
+  const _Alignment({required this.resumeId});
+  final String resumeId;
+  @override
+  ConsumerState<_Alignment> createState() => _AlignmentState();
+}
+
+class _AlignmentState extends ConsumerState<_Alignment> {
+  bool _busy = false;
+  Object? _error;
+
+  Future<void> _run() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await ref.read(repositoryProvider).runAlignment(widget.resumeId);
+      ref.invalidate(alignmentProvider(widget.resumeId));
+      await ref.read(alignmentProvider(widget.resumeId).future);
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_busy) return AiWaiting(tr('AI đang so CV với hồ sơ nghề nghiệp…', 'AI is comparing the CV with your career profile…'));
+    final provider = alignmentProvider(widget.resumeId);
+    return AsyncView(
+      value: ref.watch(provider),
+      onRetry: () => ref.invalidate(provider),
+      skeletonRows: 1,
+      data: (a) => Section(
+        title: tr('Khớp với hồ sơ nghề nghiệp', 'Match with your career profile'),
+        trailing: a?.isStale == true ? Tag(tr('CV hoặc hồ sơ đã đổi', 'CV or profile changed'), tone: TagTone.warn) : null,
+        children: [
+          if (a == null)
+            BodyText(tr('AI đối chiếu CV với vị trí, mục tiêu, kỹ năng và kinh nghiệm trong hồ sơ.', 'AI checks the CV against the role, goal, skills and experience in your profile.'), color: AppColors.muted)
+          else ...[
+            Align(alignment: Alignment.centerLeft, child: ScoreRing(value: a.score, size: 64)),
+            for (final c in a.criteria) ...[
+              const Divider(height: 24),
+              Row(children: [
+                Expanded(child: Text(alignmentLabels[c.code] ?? c.code, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500))),
+                BodyText(c.score?.toString() ?? alignmentStatus[c.status] ?? '—', color: AppColors.muted),
+              ]),
+              if (c.feedback.isNotEmpty) BodyText(c.feedback, size: 13, color: AppColors.muted),
+              if (c.suggestions.isNotEmpty) BulletList(c.suggestions, icon: Icons.arrow_forward, color: AppColors.action),
+            ],
+          ],
+          const SizedBox(height: 14),
+          if (_error != null) ...[ErrorBox(error: _error!), const SizedBox(height: 14)],
+          BigButton(label: a == null ? tr('So với hồ sơ', 'Compare') : tr('So lại', 'Compare again'), tone: ButtonTone.secondary, onPressed: _run),
+        ],
+      ),
+    );
+  }
+}
+
+/// The CV itself, section by section.
+class ResumeContent extends StatelessWidget {
+  const ResumeContent(this.cv, {super.key});
+  final Resume cv;
+
+  Widget _entry(String title, String sub, List<String> lines) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (title.isNotEmpty) Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+          if (sub.isNotEmpty) BodyText(sub, size: 13, color: AppColors.muted),
+          for (final l in lines.where((l) => l.trim().isNotEmpty)) Padding(padding: const EdgeInsets.only(top: 4), child: BodyText(l)),
+        ]),
+      );
+
+  static String _join(List<String> parts) => parts.where((s) => s.isNotEmpty).join(' · ');
+
+  @override
+  Widget build(BuildContext context) {
+    final contact = [cv.email, cv.phone, cv.location, cv.linkedin, cv.github, cv.website].where((s) => s.isNotEmpty).toList();
+    final sections = <Widget>[
+      Section(title: cv.fullName.isEmpty ? tr('Thông tin', 'Contact') : cv.fullName, children: [
+        if (cv.position.isNotEmpty) BodyText(cv.position, size: 15),
+        for (final c in contact) BodyText(c, color: AppColors.muted),
+      ]),
+      if (cv.summary.isNotEmpty) Section(title: tr('Giới thiệu', 'Summary'), children: [BodyText(cv.summary)]),
+      if (cv.skills.isNotEmpty) Section(title: tr('Kỹ năng', 'Skills'), children: [Wrap(spacing: 6, runSpacing: 6, children: [for (final s in cv.skills) Tag(s)])]),
+      if (cv.experience.isNotEmpty)
+        Section(title: tr('Kinh nghiệm', 'Experience'), children: [
+          for (final e in cv.experience) _entry(e.role, _join([e.company, e.location, e.period]), [e.description, for (final h in e.highlights) '• $h']),
+        ]),
+      if (cv.projects.isNotEmpty)
+        Section(title: tr('Dự án', 'Projects'), children: [
+          for (final p in cv.projects) _entry(p.name, _join([p.role, p.technologies.join(', ')]), [p.description, p.link]),
+        ]),
+      if (cv.education.isNotEmpty)
+        Section(title: tr('Học vấn', 'Education'), children: [
+          for (final e in cv.education) _entry(e.school, _join([e.degree, e.major, if (e.gpa.isNotEmpty) 'GPA ${e.gpa}', e.period]), const []),
+        ]),
+      if (cv.certifications.isNotEmpty)
+        Section(title: tr('Chứng chỉ', 'Certifications'), children: [for (final c in cv.certifications) _entry(c.name, _join([c.issuer, c.date]), [c.link])]),
+      if (cv.softSkills.isNotEmpty) Section(title: tr('Kỹ năng mềm', 'Soft skills'), children: [BodyText(cv.softSkills.join(', '))]),
+      if (cv.languages.isNotEmpty) Section(title: tr('Ngôn ngữ', 'Languages'), children: [BodyText(cv.languages.join('\n'))]),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final (i, s) in sections.indexed) ...[if (i > 0) const SizedBox(height: 16), s],
+    ]);
   }
 }

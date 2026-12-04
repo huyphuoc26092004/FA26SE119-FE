@@ -1,20 +1,13 @@
 import '../core/json.dart';
 
-/// Domain objects read from the backend. Each `fromJson` accepts a few
-/// alternative key names so a renamed DTO field degrades to an empty value
-/// instead of a crash; the first key in each list is the expected one.
+/// Domain objects read from the backend. Field choice, fallbacks and rounding
+/// follow the web app (`src/services/candidateMappers.ts` and the sibling
+/// services) so a candidate sees the same data on both.
+
+// ---- Account ----
 
 class AppUser {
-  AppUser({
-    required this.id,
-    required this.email,
-    required this.name,
-    required this.role,
-    this.avatarUrl,
-    this.githubUrl,
-    this.preferredLanguage,
-    this.authProvider,
-  });
+  AppUser({required this.id, required this.email, required this.name, required this.role, this.avatarUrl, this.githubUrl, this.preferredLanguage, this.authProvider});
   final String id;
   final String email;
   final String name;
@@ -24,19 +17,15 @@ class AppUser {
   final String? preferredLanguage; // vi | en
   final String? authProvider; // EMAIL | GOOGLE
 
-  bool get isCandidate => role == 'CANDIDATE' || role == 'USER' || role.isEmpty;
+  bool get isCandidate => role == 'CANDIDATE';
 
   factory AppUser.fromJson(Json j) {
-    var role = str(j, ['role', 'roleName', 'userRole']) ?? '';
-    final roles = strings(j, ['roles', 'authorities']);
-    if (role.isEmpty && roles.isNotEmpty) role = roles.first;
-    role = role.toUpperCase().replaceFirst('ROLE_', '');
     final email = str(j, ['email']) ?? '';
     return AppUser(
-      id: str(j, ['id', 'userId']) ?? '',
+      id: str(j, ['id']) ?? '',
       email: email,
-      name: str(j, ['full_name', 'fullName', 'name']) ?? email.split('@').first,
-      role: role,
+      name: str(j, ['full_name', 'fullName']) ?? email.split('@').first,
+      role: (str(j, ['role']) ?? '').toUpperCase().replaceFirst('ROLE_', ''),
       avatarUrl: str(j, ['avatar_url', 'avatarUrl']),
       githubUrl: str(j, ['github_url', 'githubUrl']),
       preferredLanguage: str(j, ['preferred_language', 'preferredLanguage']),
@@ -45,1096 +34,1519 @@ class AppUser {
   }
 }
 
+/// A signed-in device (refresh token still valid), GET /me/sessions.
+class LoginSession {
+  LoginSession.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        createdAt = date(j, ['created_at']),
+        expiresAt = date(j, ['expires_at']);
+  final String id;
+  final DateTime? createdAt;
+  final DateTime? expiresAt;
+}
+
 class SkillOption {
-  SkillOption({required this.id, required this.name, this.category});
+  SkillOption.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        name = str(j, ['name']) ?? '',
+        category = str(j, ['category']);
   final String id;
   final String name;
   final String? category;
-
-  factory SkillOption.fromJson(Json j) => SkillOption(
-        id: str(j, ['id']) ?? '',
-        name: str(j, ['name']) ?? '',
-        category: str(j, ['category']),
-      );
 }
 
-class ProfileSkillItem {
-  ProfileSkillItem({required this.skillId, required this.name, this.proficiencyLevel = 'INTERMEDIATE'});
-  final String skillId;
-  final String name;
-  final String proficiencyLevel;
-}
+// ---- Career profile ----
 
+/// GET /me/career-profile. Fields the backend has no column for live in
+/// `preferences_json.frontend`, shared with the web app.
 class CareerProfile {
-  CareerProfile({
-    this.headline,
-    this.currentCompany,
-    this.targetPosition,
-    this.careerGoal,
-    this.yearsExperience,
-    this.expectedSalary,
-    this.salaryCurrency = 'VND',
-    this.preferredLocation,
-    this.workplacePreference,
-    this.employmentType,
-    this.profileSummary,
-    this.skills = const [],
-    this.skillItems = const [],
-    this.completion,
+  CareerProfile._({
+    required this.raw,
+    required this.name,
+    required this.headline,
+    required this.location,
+    required this.phone,
+    required this.bio,
+    required this.targetPosition,
+    required this.experienceLevel,
+    required this.employmentType,
+    required this.expectedSalary,
+    required this.salaryCurrency,
+    required this.careerGoal,
+    required this.skills,
   });
 
-  final String? headline;
-  final String? currentCompany;
-  final String? targetPosition;
-  final String? careerGoal;
-  final num? yearsExperience;
+  /// The response row; saving merges into it because PUT replaces every field.
+  final Json raw;
+  final String name;
+  final String headline;
+  final String location;
+  final String phone;
+  final String bio;
+  final String targetPosition;
+  final String experienceLevel;
+  final String employmentType;
   final num? expectedSalary;
   final String salaryCurrency;
-  final String? preferredLocation;
-  final String? workplacePreference;
-  final String? employmentType;
-  final String? profileSummary;
+  final String careerGoal;
   final List<String> skills;
-  final List<ProfileSkillItem> skillItems;
-  final int? completion;
 
-  factory CareerProfile.fromJson(Json j) {
-    final skillMaps = maps(j, ['skills']);
-    final parsedItems = skillMaps
-        .where((s) => str(s, ['skill_id', 'id']) != null)
-        .map((s) => ProfileSkillItem(
-              skillId: str(s, ['skill_id', 'id'])!,
-              name: str(s, ['name', 'skill_name']) ?? '',
-              proficiencyLevel: str(s, ['proficiency_level']) ?? 'INTERMEDIATE',
-            ))
-        .toList();
-    return CareerProfile(
-      headline: str(j, ['current_job_title', 'headline']),
-      currentCompany: str(j, ['current_company']),
-      targetPosition: str(j, ['target_job_title', 'targetPosition']),
-      careerGoal: str(j, ['career_goal']),
-      yearsExperience: number(j, ['years_experience']),
-      expectedSalary: number(j, ['expected_salary']),
-      salaryCurrency: str(j, ['salary_currency']) ?? 'VND',
-      preferredLocation: str(j, ['preferred_location']),
-      workplacePreference: str(j, ['workplace_preference']),
-      employmentType: str(j, ['employment_type']),
-      profileSummary: str(j, ['profile_summary', 'preferences_json.frontend.summary']),
-      skills: strings(j, ['skills']),
-      skillItems: parsedItems,
-      completion: number(j, ['completion'])?.round(),
+  factory CareerProfile.fromJson(Json row, {String userName = ''}) {
+    final fe = asMap(asMap(row['preferences_json'])['frontend']);
+    final years = number(row, ['years_experience']);
+    return CareerProfile._(
+      raw: row,
+      name: str(fe, ['name']) ?? userName,
+      headline: str(fe, ['headline']) ??
+          [str(row, ['current_job_title']), str(row, ['current_company'])].whereType<String>().join(' · '),
+      location: str(row, ['preferred_location']) ?? '',
+      phone: str(fe, ['phone']) ?? '',
+      bio: str(fe, ['bio']) ?? str(row, ['profile_summary']) ?? '',
+      targetPosition: str(row, ['target_job_title']) ?? '',
+      experienceLevel: str(fe, ['experienceLevel']) ?? (years == null ? '' : '${trimNumber(years)} năm kinh nghiệm'),
+      employmentType: str(row, ['employment_type']) ?? '',
+      expectedSalary: number(row, ['expected_salary']),
+      salaryCurrency: str(row, ['salary_currency']) ?? 'VND',
+      careerGoal: str(row, ['career_goal']) ?? '',
+      skills: {...strings(fe, ['skills']), ...maps(row, ['skills']).map((s) => str(s, ['name'])).whereType<String>()}.toList(),
     );
   }
 
-  /// Matches Web's 10-field completion calculation.
-  int get completionOrGuess {
-    if (completion != null) return completion!.clamp(0, 100);
-    var filled = 0;
-    if (headline != null && headline!.isNotEmpty) filled++;
-    if (targetPosition != null && targetPosition!.isNotEmpty) filled++;
-    if (careerGoal != null && careerGoal!.isNotEmpty) filled++;
-    if (yearsExperience != null) filled++;
-    if (expectedSalary != null && expectedSalary! > 0) filled++;
-    if (preferredLocation != null && preferredLocation!.isNotEmpty) filled++;
-    if (workplacePreference != null && workplacePreference!.isNotEmpty) filled++;
-    if (employmentType != null && employmentType!.isNotEmpty) filled++;
-    if (profileSummary != null && profileSummary!.isNotEmpty) filled++;
-    if (skills.isNotEmpty) filled++;
-    return (filled / 10 * 100).round();
+  /// Same 10 fields as the web.
+  int get completion {
+    final filled = [
+      name, headline, location, targetPosition, experienceLevel,
+      expectedSalary == null || expectedSalary == 0 ? '' : 'x',
+      careerGoal, bio, skills.isEmpty ? '' : 'x', phone,
+    ].where((v) => v.isNotEmpty).length;
+    return filled * 10;
   }
 }
 
+/// `2` for 2.0, `2.5` for 2.5.
+String trimNumber(num v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toString();
+
+// ---- Jobs ----
+
+const _seniority = [
+  ('fresher', 'Fresher'), ('intern', 'Fresher'), ('junior', 'Junior'), ('middle', 'Middle'),
+  ('mid', 'Middle'), ('senior', 'Senior'), ('lead', 'Lead'),
+];
+
+const _sourceSites = {
+  'ITVIEC': ('ITviec', 'https://itviec.com'),
+  'TOPCV': ('TopCV', 'https://www.topcv.vn'),
+};
+
+/// Safe link to the original post: adds https:// when missing, accepts only
+/// http(s), and falls back to the source's home page.
+String sourceLink(String? url, String? site) {
+  var value = url?.trim() ?? '';
+  if (value.startsWith('//')) {
+    value = 'https:$value';
+  } else if (value.isNotEmpty && !RegExp(r'^[a-z][a-z0-9+.-]*:', caseSensitive: false).hasMatch(value)) {
+    value = 'https://${value.replaceFirst(RegExp(r'^/+'), '')}';
+  }
+  final parsed = Uri.tryParse(value);
+  if (parsed != null && (parsed.scheme == 'http' || parsed.scheme == 'https') && parsed.host.isNotEmpty) return parsed.toString();
+  return _sourceSites[site?.trim().toUpperCase()]?.$2 ?? '';
+}
+
+List<String> _lines(dynamic value) => (value?.toString() ?? '')
+    .split(RegExp(r'\r?\n'))
+    .map((line) => line.replaceFirst(RegExp(r'^[\s•\-*]+'), '').trim())
+    .where((line) => line.isNotEmpty)
+    .toList();
+
 class Job {
-  Job({
-    required this.id,
-    required this.title,
-    required this.company,
-    this.location,
-    this.salary,
-    this.skills = const [],
-    this.description,
-    this.responsibilities = const [],
-    this.requirements = const [],
-    this.benefits = const [],
-    this.postedAt,
-    this.deadline,
-    this.jobType,
-    this.level,
-    this.sourceName,
-    this.sourceUrl,
-  });
+  Job.fromJson(Json j, {String? id})
+      : id = id ?? str(j, ['id', 'market_job_id']) ?? '',
+        status = str(j, ['status', 'job_status']),
+        title = str(j, ['job_title']) ?? '',
+        company = str(j, ['company_name']) ?? '',
+        location = str(j, ['location']) ?? '',
+        salary = str(j, ['salary_text']) ?? 'Thỏa thuận',
+        salaryMin = number(j, ['monthly_salary_min_vnd']),
+        salaryMax = number(j, ['monthly_salary_max_vnd']),
+        type = str(j, ['employment_type', 'role_category']) ?? '',
+        level = _level(str(j, ['parsed_seniority'])),
+        skills = maps(j, ['skills']).map((s) => str(s, ['skill_name', 'name'])).whereType<String>().toList(),
+        postedAt = date(j, ['posted_at', 'collected_at']),
+        deadline = date(j, ['valid_through']),
+        description = str(j, ['parsed_description', 'raw_content']) ?? '',
+        contentHtml = str(j, ['original_content_format'])?.toLowerCase() == 'html' ? str(j, ['original_content']) : null,
+        department = str(j, ['role_category']),
+        responsibilities = _lines(j['parsed_responsibilities']),
+        requirements = _lines(j['parsed_requirements']),
+        benefits = _lines(j['parsed_benefits']),
+        sourceName = _sourceSites[str(j, ['source_site', 'original_source_site'])?.toUpperCase()]?.$1 ??
+            str(j, ['source_site', 'original_source_site']) ?? 'Nguồn tuyển dụng',
+        sourceUrl = sourceLink(str(j, ['source_url', 'original_source_url']), str(j, ['source_site', 'original_source_site']));
 
   final String id;
+  final String? status;
   final String title;
   final String company;
-  final String? location;
-  final String? salary;
+  final String location;
+  final String salary;
+  final num? salaryMin;
+  final num? salaryMax;
+  final String type;
+  final String? level;
   final List<String> skills;
-  final String? description;
+  final DateTime? postedAt;
+  final DateTime? deadline;
+  final String description;
+  final String? contentHtml;
+  final String? department;
   final List<String> responsibilities;
   final List<String> requirements;
   final List<String> benefits;
-  final DateTime? postedAt;
-  final DateTime? deadline;
-  final String? jobType;
-  final String? level;
-  final String? sourceName;
-  final String? sourceUrl;
+  final String sourceName;
+  final String sourceUrl;
 
-  factory Job.fromJson(Json j) {
-    var salary = str(j, ['salary_text', 'salaryText', 'salary']);
-    if (salary == null) {
-      final min = number(j, ['monthly_salary_min_vnd', 'salaryMin', 'minSalary']);
-      final max = number(j, ['monthly_salary_max_vnd', 'salaryMax', 'maxSalary']);
-      final cur = str(j, ['salaryCurrency', 'currency']) ?? (pick(j, ['monthly_salary_min_vnd', 'monthly_salary_max_vnd']) != null ? 'VND' : '');
-      if (min != null || max != null) {
-        salary = [min, max].whereType<num>().map(_money).join(' – ') + (cur.isEmpty ? '' : ' $cur');
-      }
-    }
-    return Job(
-      id: str(j, ['id', 'market_job_id']) ?? '',
-      title: str(j, ['job_title', 'title']) ?? '—',
-      company: str(j, ['company_name', 'companyName']) ?? '—',
-      location: str(j, ['location']),
-      salary: salary,
-      skills: strings(j, ['skills']),
-      description: str(j, ['parsed_description', 'description', 'original_content']),
-      responsibilities: strings(j, ['parsed_responsibilities', 'responsibilities']),
-      requirements: strings(j, ['parsed_requirements', 'requirements']),
-      benefits: strings(j, ['parsed_benefits', 'benefits']),
-      postedAt: date(j, ['posted_at', 'collected_at']),
-      deadline: date(j, ['valid_through']),
-      jobType: str(j, ['employment_type']),
-      level: str(j, ['parsed_seniority', 'role_category']),
-      sourceName: str(j, ['source_site', 'original_source_site']),
-      sourceUrl: str(j, ['source_url', 'original_source_url']),
-    );
+  static String? _level(String? raw) {
+    final value = raw?.toLowerCase() ?? '';
+    return _seniority.where((e) => value.contains(e.$1)).firstOrNull?.$2;
   }
-
-  String get initial => company.isEmpty || company == '—' ? '?' : company.characters0;
 }
 
-String _money(num v) {
-  if (v >= 1000000) return '${(v / 1000000).toStringAsFixed(v % 1000000 == 0 ? 0 : 1)}tr';
-  return v.toStringAsFixed(0);
-}
-
-extension on String {
-  String get characters0 => substring(0, 1).toUpperCase();
-}
+// ---- Matching ----
 
 class EvidenceRequirement {
-  EvidenceRequirement({required this.requirement, required this.status, this.evidence, this.requiredFlag = true});
-  final String requirement;
-  final String status; // MET, PARTIAL, NOT_MET, MISSING_EVIDENCE, UNVERIFIED
-  final String? evidence;
-  final bool requiredFlag;
+  EvidenceRequirement.fromJson(Json j)
+      : text = str(j, ['text']) ?? '',
+        importance = str(j, ['importance']) ?? '',
+        status = const ['MET', 'PARTIAL', 'NOT_MET', 'MISSING_EVIDENCE', 'UNVERIFIED'].contains(j['status']) ? j['status'] as String : 'UNVERIFIED',
+        reason = str(j, ['reason']) ?? '',
+        quotes = maps(j, ['evidence']).map((e) => str(e, ['quote'])).whereType<String>().toList();
+  final String text;
+  final String importance;
+  final String status;
+  final String reason;
+  final List<String> quotes;
 }
 
-/// One job inside a matching run.
+/// One row of `results[]` from POST /matching.
 class JobMatch {
-  JobMatch({
-    required this.id,
-    required this.job,
-    required this.score,
-    this.scoreAvailable = true,
-    this.matchedSkills = const [],
-    this.missingSkills = const [],
-    this.explanation,
-    this.evidenceItems = const [],
-    this.experienceStatus,
-    this.skillCoverage,
-    this.requirementCoverage,
-    this.verificationStatus,
+  JobMatch._({
+    required this.id, required this.job, required this.score, required this.scoreAvailable, required this.rank,
+    required this.matchedSkills, required this.missingSkills, required this.reason, required this.requirements,
+    required this.experienceStatus, required this.candidateYears, required this.requiredYears,
   });
   final String id;
   final Job job;
-  final int score;
-  final bool scoreAvailable;
+
+  /// 0–100 with one decimal, cut (not rounded) so 99.97 never reads as 100.
+  final double score;
+  final bool? scoreAvailable;
+  final int? rank;
   final List<String> matchedSkills;
   final List<String> missingSkills;
-  final String? explanation;
-  final List<EvidenceRequirement> evidenceItems;
-  final String? experienceStatus;
-  final num? skillCoverage;
-  final num? requirementCoverage;
-  final String? verificationStatus;
+  final String reason;
+  final List<EvidenceRequirement> requirements;
+  final String? experienceStatus; // MATCHED, INSUFFICIENT, UNVERIFIED, NOT_SPECIFIED
+  final num? candidateYears;
+  final num? requiredYears;
+
+  String get scoreText => trimNumber(score);
 
   factory JobMatch.fromJson(Json j) {
-    final jobJson = pick(j, ['job']) is Map ? Json.from(pick(j, ['job']) as Map) : j;
-    final method = str(j, ['match_reason_json.method']);
-    final extractionStatus = str(j, ['match_reason_json.assessment.extraction_status']);
-    final score = number(j, ['final_score', 'llm_rerank_score', 'vector_similarity_score', 'score']);
-    final evRaw = maps(j, ['match_reason_json.assessment.requirements']);
-    final evItems = evRaw
-        .map((r) => EvidenceRequirement(
-              requirement: str(r, ['requirement', 'clause', 'text']) ?? '—',
-              status: (str(r, ['status']) ?? 'UNVERIFIED').toUpperCase(),
-              evidence: str(r, ['evidence', 'cv_evidence', 'quote']),
-              requiredFlag: pick(r, ['required']) != false,
-            ))
-        .toList();
-    return JobMatch(
+    final explanation = asMap(j['match_reason_json']);
+    final a = asMap(explanation['assessment']);
+    final hasReport = a['version'] == 'requirement-evidence-v1' && a['requirements'] is List;
+    final extraction = str(a, ['extraction_status']);
+    final needsReview = hasReport ? a['coverage_complete'] != true : extraction != null && extraction != 'PARSED';
+    final raw = (number(j, ['final_score']) ?? 0) * 100;
+    return JobMatch._(
       id: str(j, ['id']) ?? '',
-      job: Job.fromJson({...jobJson, 'id': str(j, ['market_job_id', 'job_id']) ?? jobJson['id']}),
-      score: score != null && score < 1 ? percent(score).clamp(0, 99) : percent(score),
-      scoreAvailable: score != null &&
-          pick(j, ['match_reason_json.assessment.requirement_coverage_available']) != false &&
-          pick(j, ['match_reason_json.assessment.suitability_score_available']) != false &&
-          !(method?.startsWith('SKILL_OVERLAP') == true &&
-              (extractionStatus == 'MISSING_SOURCE' || extractionStatus == 'TRUNCATED')),
-      matchedSkills: strings(j, ['strengths_json', 'strengths']),
-      missingSkills: strings(j, ['skill_gaps_json', 'skill_gaps']),
-      explanation: str(j, ['match_reason_json.reason', 'explanation.reason']),
-      evidenceItems: evItems,
-      experienceStatus: str(j, ['match_reason_json.assessment.experience_status']),
-      skillCoverage: number(j, ['match_reason_json.assessment.skill_coverage']),
-      requirementCoverage: number(j, ['match_reason_json.assessment.requirement_coverage']),
-      verificationStatus: str(j, ['match_reason_json.assessment.verification_status']),
+      job: Job.fromJson(j, id: str(j, ['market_job_id'])),
+      score: (double.parse(raw.toStringAsFixed(8)) * 10).truncate() / 10,
+      scoreAvailable: a['suitability_score_available'] is bool ? a['suitability_score_available'] as bool : null,
+      rank: number(j, ['rank_position'])?.round(),
+      matchedSkills: strings(j, ['strengths_json']),
+      missingSkills: strings(j, ['skill_gaps_json']),
+      reason: (str(explanation, ['reason']) ?? '') +
+          (needsReview ? ' Còn yêu cầu chưa xác minh hoặc thiếu nguồn; điểm này không xác nhận đáp ứng toàn bộ JD.' : ''),
+      requirements: hasReport ? maps(a, ['requirements']).map(EvidenceRequirement.fromJson).toList() : const [],
+      experienceStatus: str(a, ['experience_status']),
+      candidateYears: number(a, ['candidate_years']),
+      requiredYears: number(a, ['required_years']),
     );
   }
 }
 
-class SalaryEstimate {
-  SalaryEstimate.fromJson(Json json)
-      : min = number(json, ['estimated_min']) ?? 0,
-        max = number(json, ['estimated_max']) ?? 0,
-        currency = str(json, ['currency']) ?? 'VND',
-        reasoning = strings(json, ['reasoning']);
+/// POST /matching in recommendation mode.
+class Recommendations {
+  Recommendations({required this.jobs, required this.basis, this.semanticStatus, this.activeJobs});
 
+  factory Recommendations.fromJson(Json run, String basis) {
+    final snapshot = asMap(run['profile_snapshot']);
+    final info = asMap(run['recommendation'] ?? snapshot['recommendation']);
+    return Recommendations(
+      basis: basis,
+      jobs: maps(run, ['results'])
+          .where((row) => (str(row, ['job_status']) ?? 'ACTIVE') == 'ACTIVE')
+          .map(JobMatch.fromJson)
+          .toList(),
+      semanticStatus: str(info, ['semantic_status']),
+      activeJobs: number(info, ['active_jobs'])?.round(),
+    );
+  }
+
+  final List<JobMatch> jobs;
+  final String basis; // SELECTED_CV, ALL_CVS, CAREER_PROFILE
+  final String? semanticStatus;
+  final int? activeJobs;
+
+  /// The job list has no vectors yet, so nothing can be recommended.
+  bool get notIndexed => semanticStatus == 'NO_COMPATIBLE_VECTORS';
+
+  /// What the Jobs page shows: scored jobs in rank order, at most 10.
+  List<JobMatch> get scored {
+    final list = jobs.where((m) => m.scoreAvailable == true).toList()
+      ..sort((a, b) => (a.rank ?? 1 << 30).compareTo(b.rank ?? 1 << 30));
+    return list.take(10).toList();
+  }
+}
+
+// ---- ATS and salary ----
+
+class AtsSkill {
+  AtsSkill({required this.name, required this.required, required this.status});
+  final String name;
+  final bool required;
+  final String status; // matched, partial, missing
+}
+
+class AtsGap {
+  AtsGap({required this.title, required this.description, required this.impact});
+  final String title;
+  final String description;
+  final int impact; // 0 critical, 1 moderate, 2 minor
+}
+
+const _atsTopics = {
+  'FORMAT': 'Định dạng CV',
+  'IMPACT': 'Thành tích có số liệu',
+  'JOB_TITLE': 'Chức danh mục tiêu',
+  'KEYWORDS': 'Từ khoá trong JD',
+  'LENGTH': 'Độ dài CV',
+  'SECTIONS': 'Các mục của CV',
+  'SKILLS': 'Mục kỹ năng',
+  'SOFT_SKILLS': 'Kỹ năng mềm',
+};
+
+/// POST /jobs/{id}/ats: one CV scored against one job description.
+class AtsResult {
+  AtsResult._({required this.score, required this.targetScore, required this.verdict, required this.dimensions, required this.strengths, required this.skills, required this.gaps, required this.tips});
+  final int score;
+  final int? targetScore;
+  final String verdict;
+  final List<(String, int)> dimensions;
+  final List<String> strengths;
+  final List<AtsSkill> skills;
+  final List<AtsGap> gaps;
+  final List<String> tips;
+
+  String get grade => gradeOf(score);
+
+  factory AtsResult.fromJson(Json j) {
+    final report = asMap(j['ats_report']);
+    final strengths = strings(j, ['strengths_json']);
+    final tips = strings(j, ['improvement_suggestions_json']);
+    final score = integer(j, ['ats_score']);
+    if (report.isEmpty) {
+      final missing = strings(j, ['missing_skills_json']);
+      return AtsResult._(
+        score: score, targetScore: null, verdict: tips.firstOrNull ?? '', dimensions: const [], strengths: strengths, tips: tips,
+        skills: [
+          for (final s in strengths) AtsSkill(name: s, required: true, status: 'matched'),
+          for (final s in missing) AtsSkill(name: s, required: true, status: 'missing'),
+        ],
+        gaps: [for (final s in missing) AtsGap(title: s, description: 'CV chưa thể hiện $s mà JD yêu cầu.', impact: 1)],
+      );
+    }
+    final missing = maps(report, ['missing_skills']);
+    final rules = maps(report, ['suggestions']);
+    final ruleTexts = rules.map((r) => str(r, ['explanation'])).toSet();
+    final gaps = [
+      for (final s in missing)
+        AtsGap(
+          title: str(s, ['name']) ?? '',
+          description: s['required'] == true
+              ? 'JD yêu cầu bắt buộc ${s['name']} nhưng CV chưa nhắc đến.'
+              : 'JD ưu tiên ứng viên biết ${s['name']}, CV chưa nhắc đến.',
+          impact: s['required'] == true ? 0 : 1,
+        ),
+      // Skill suggestions are already covered by the missing-skill rows above.
+      for (final r in rules)
+        if (!const ['KEYWORDS', 'SKILLS'].contains(r['category']))
+          AtsGap(
+            title: _atsTopics[r['category']] ?? 'Nội dung CV',
+            description: str(r, ['explanation']) ?? '',
+            impact: switch (r['severity']) { 'HIGH' => 0, 'MEDIUM' => 1, _ => 2 },
+          ),
+    ];
+    return AtsResult._(
+      score: score,
+      targetScore: switch (integer(report, ['target_score'])) { 0 => null, final t => t },
+      verdict: strings(report, ['issues']).take(2).join(' '),
+      dimensions: [
+        for (final c in maps(report, ['categories']))
+          if (c['status'] == 'ASSESSED') (str(c, ['label']) ?? '', integer(c, ['score'])),
+      ],
+      strengths: strengths.isEmpty ? strings(report, ['strengths']) : strengths,
+      skills: [
+        for (final s in maps(report, ['matched_skills']))
+          AtsSkill(name: str(s, ['name']) ?? '', required: s['required'] == true, status: s['evidence'] == 'SKILLS_ONLY' ? 'partial' : 'matched'),
+        for (final s in missing) AtsSkill(name: str(s, ['name']) ?? '', required: s['required'] == true, status: 'missing'),
+      ],
+      gaps: _stableSort(gaps, (g) => g.impact),
+      tips: tips.where((t) => !ruleTexts.contains(t)).toList(),
+    );
+  }
+}
+
+List<T> _stableSort<T>(List<T> items, int Function(T) key) {
+  final indexed = items.indexed.toList()
+    ..sort((a, b) => key(a.$2) != key(b.$2) ? key(a.$2).compareTo(key(b.$2)) : a.$1.compareTo(b.$1));
+  return [for (final e in indexed) e.$2];
+}
+
+String gradeOf(int score) => score >= 90 ? 'A+' : score >= 80 ? 'A' : score >= 65 ? 'B' : 'C';
+
+class SalaryEstimate {
+  SalaryEstimate.fromJson(Json j)
+      : targetJobTitle = str(j, ['target_job_title']) ?? '',
+        min = number(j, ['estimated_min']) ?? 0,
+        max = number(j, ['estimated_max']) ?? 0,
+        currency = str(j, ['currency']) ?? 'VND',
+        reasoning = j['reasoning'] is String ? [j['reasoning'] as String] : strings(j, ['reasoning']);
+  final String targetJobTitle;
   final num min;
   final num max;
   final String currency;
   final List<String> reasoning;
 }
 
+// ---- Application letters ----
+
+/// GET /application-drafts. An email is stored as "subject\n\nbody"; a cover
+/// letter is only a body. Ids starting with `local-` are letters the person
+/// wrote alone: the backend has no create API, so they stay on the device.
 class ApplicationDraft {
-  ApplicationDraft.fromJson(Json json)
-      : id = str(json, ['id']) ?? '',
-        isEmail = str(json, ['draft_type']) == 'APPLICATION_EMAIL',
-        content = str(json, ['content']) ?? '';
+  ApplicationDraft({required this.id, required this.isEmail, required this.subject, required this.body, required this.jobId, this.resumeId, this.updatedAt});
+
+  factory ApplicationDraft.fromJson(Json j) {
+    final isEmail = str(j, ['draft_type']) == 'APPLICATION_EMAIL';
+    final content = j['content']?.toString() ?? '';
+    final parts = content.split('\n\n');
+    final hasSubject = isEmail && parts.length > 1 && parts.first.trim().isNotEmpty;
+    return ApplicationDraft(
+      id: str(j, ['id']) ?? '',
+      isEmail: isEmail,
+      subject: hasSubject ? parts.first.trim() : '',
+      body: hasSubject ? parts.skip(1).join('\n\n') : content,
+      jobId: str(j, ['market_job_id']) ?? '',
+      resumeId: str(j, ['resume_id']),
+      updatedAt: date(j, ['updated_at', 'created_at']),
+    );
+  }
 
   final String id;
   final bool isEmail;
-  final String content;
+  final String subject;
+  final String body;
+  final String jobId;
+  final String? resumeId;
+  final DateTime? updatedAt;
+
+  bool get isLocal => id.startsWith('local-');
+  String get content => isEmail && subject.trim().isNotEmpty ? '${subject.trim()}\n\n$body' : body;
+
+  Json toLocalJson() => {
+        'id': id, 'draft_type': isEmail ? 'APPLICATION_EMAIL' : 'COVER_LETTER', 'content': content,
+        'market_job_id': jobId, 'resume_id': resumeId, 'updated_at': (updatedAt ?? DateTime.now()).toUtc().toIso8601String(),
+      };
 }
 
-class ResumeEntry {
-  ResumeEntry({required this.title, this.subtitle, this.period, this.description});
-  final String title;
-  final String? subtitle;
-  final String? period;
-  final String? description;
+// ---- CV ----
+
+final _present = RegExp(r'hiện tại|present|now|current', caseSensitive: false);
+
+/// '01/2023', '2023-01', '2023' or a full ISO date to 'YYYY-MM-DD'; else null.
+String? toIsoDate(String? value) {
+  final text = (value ?? '').trim();
+  var m = RegExp(r'^(\d{1,2})/(\d{4})$').firstMatch(text);
+  if (m != null) return '${m[2]}-${m[1]!.padLeft(2, '0')}-01';
+  m = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(text);
+  if (m != null) return '${m[1]}-${m[2]}-01';
+  if (RegExp(r'^\d{4}$').hasMatch(text)) return '$text-01-01';
+  return RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text) ? text : null;
 }
 
+/// What the person typed if it was kept, else 'YYYY-MM-DD' as 'MM/YYYY'.
+String _displayDate(dynamic display, dynamic iso) {
+  final shown = display?.toString() ?? '';
+  if (shown.isNotEmpty) return shown;
+  final m = RegExp(r'^(\d{4})-(\d{2})').firstMatch(iso?.toString() ?? '');
+  return m == null ? '' : '${m[2]}/${m[1]}';
+}
+
+Json _range(String start, String end, {bool current = false}) {
+  final startIso = toIsoDate(start);
+  final isCurrent = current || _present.hasMatch(end);
+  final endIso = isCurrent ? null : toIsoDate(end);
+  return {
+    'start_date': startIso,
+    'end_date': endIso != null && (startIso == null || endIso.compareTo(startIso) >= 0) ? endIso : null,
+    'display_start_date': start.isEmpty ? null : start,
+    'display_end_date': end.isEmpty ? null : end,
+  };
+}
+
+/// Editable CV sections. [raw] keeps fields this app has no input for, so an
+/// edit here never drops what the web or the parser stored.
+class CvExperience {
+  CvExperience({this.raw = const {}, this.role = '', this.company = '', this.location = '', this.start = '', this.end = '', this.current = false, this.description = '', this.highlights = const []});
+  factory CvExperience.fromJson(Json e) => CvExperience(
+        raw: e,
+        role: str(e, ['job_title']) ?? '',
+        company: str(e, ['company_name']) ?? '',
+        location: str(e, ['location']) ?? '',
+        start: _displayDate(e['display_start_date'], e['start_date']),
+        end: e['is_current'] == true
+            ? switch (_displayDate(e['display_end_date'], '')) { '' => 'Hiện tại', final shown => shown }
+            : _displayDate(e['display_end_date'], e['end_date']),
+        current: e['is_current'] == true,
+        description: str(e, ['description']) ?? '',
+        highlights: strings(e, ['highlights']),
+      );
+  final Json raw;
+  final String role, company, location, start, end, description;
+  final bool current;
+  final List<String> highlights;
+
+  String get period => [start, end].where((s) => s.isNotEmpty).join(' – ');
+  Json toJson() => {
+        ...raw,
+        'job_title': _blank(role), 'company_name': _blank(company), 'location': _blank(location),
+        ..._range(start, end, current: current),
+        'is_current': current || _present.hasMatch(end),
+        'description': _blank(description),
+        'highlights': highlights,
+      };
+}
+
+class CvEducation {
+  CvEducation({this.raw = const {}, this.school = '', this.degree = '', this.major = '', this.gpa = '', this.start = '', this.end = ''});
+  factory CvEducation.fromJson(Json e) => CvEducation(
+        raw: e,
+        school: str(e, ['school_name']) ?? '',
+        degree: str(e, ['degree']) ?? '',
+        major: str(e, ['major']) ?? '',
+        gpa: str(e, ['gpa']) ?? '',
+        start: _displayDate(e['display_start_date'], e['start_date']),
+        end: _displayDate(e['display_end_date'], e['end_date']),
+      );
+  final Json raw;
+  final String school, degree, major, gpa, start, end;
+
+  String get period => [start, end].where((s) => s.isNotEmpty).join(' – ');
+  Json toJson() => {
+        ...raw, 'school_name': _blank(school), 'degree': _blank(degree), 'major': _blank(major), 'gpa': _blank(gpa),
+        ..._range(start, end),
+      };
+}
+
+class CvProject {
+  CvProject({this.raw = const {}, this.name = '', this.role = '', this.technologies = const [], this.link = '', this.description = ''});
+  factory CvProject.fromJson(Json p) => CvProject(
+        raw: p,
+        name: str(p, ['project_name']) ?? '',
+        role: str(p, ['role']) ?? '',
+        technologies: strings(p, ['technologies']),
+        link: str(p, ['project_url']) ?? '',
+        description: str(p, ['description']) ?? '',
+      );
+  final Json raw;
+  final String name, role, link, description;
+  final List<String> technologies;
+
+  Json toJson() => {
+        ...raw, 'project_name': _blank(name), 'role': _blank(role), 'technologies': technologies,
+        'project_url': _blank(link), 'description': _blank(description),
+      };
+}
+
+class CvCertification {
+  CvCertification({this.raw = const {}, this.name = '', this.issuer = '', this.date = '', this.link = ''});
+  factory CvCertification.fromJson(Json c) => CvCertification(
+        raw: c,
+        name: str(c, ['name']) ?? '',
+        issuer: str(c, ['issuer']) ?? '',
+        date: _displayDate(c['display_date'], c['issue_date']),
+        link: str(c, ['credential_url']) ?? '',
+      );
+  final Json raw;
+  final String name, issuer, date, link;
+
+  Json toJson() => {
+        ...raw, 'name': _blank(name), 'issuer': _blank(issuer), 'issue_date': toIsoDate(date),
+        'display_date': _blank(date), 'credential_url': _blank(link),
+      };
+}
+
+String? _blank(String v) => v.trim().isEmpty ? null : v.trim();
+
+/// A CV from GET /resumes/{id}, or a row of GET /resumes (no content).
 class Resume {
   Resume({
-    required this.id,
-    required this.name,
-    required this.status,
-    this.isPrimary = false,
-    this.position,
-    this.updatedAt,
-    this.score,
-    this.fullName,
-    this.email,
-    this.phone,
-    this.location,
-    this.summary,
-    this.skills = const [],
-    this.experience = const [],
-    this.education = const [],
-    this.language,
+    this.id = '', this.name = '', this.status = 'DRAFT', this.isPrimary = false, this.language = 'vi', this.templateId,
+    this.updatedAt, this.atsScore, this.position = '', this.fullName = '', this.email = '', this.phone = '', this.location = '',
+    this.summary = '', this.website = '', this.linkedin = '', this.github = '', this.skills = const [],
+    this.experience = const [], this.education = const [], this.projects = const [], this.certifications = const [],
+    this.softSkills = const [], this.languages = const [], this.structured = const {}, this.source,
   });
+
+  factory Resume.fromJson(Json row) {
+    final data = asMap(row['structured_data']);
+    final fe = asMap(data['frontend_fields']);
+    final experience = maps(data, ['experience']);
+    final dataSkills = maps(data, ['skills']);
+    return Resume(
+      id: str(row, ['id']) ?? '',
+      name: str(row, ['title']) ?? '',
+      status: str(row, ['status']) ?? 'DRAFT',
+      isPrimary: flag(row, ['is_primary']),
+      language: str(row, ['language'])?.startsWith('en') == true ? 'en' : 'vi',
+      templateId: str(row, ['template_id']),
+      updatedAt: date(row, ['updated_at', 'created_at']),
+      atsScore: number(row, ['ats_score'])?.round(),
+      source: str(row, ['source']),
+      position: str(data, ['position']) ?? (experience.isEmpty ? null : str(experience.first, ['job_title'])) ?? '',
+      fullName: str(data, ['full_name']) ?? '',
+      email: str(data, ['email']) ?? '',
+      phone: str(data, ['phone']) ?? '',
+      location: str(data, ['location']) ?? '',
+      summary: str(data, ['summary']) ?? '',
+      website: str(fe, ['website']) ?? '',
+      linkedin: str(fe, ['linkedin']) ?? '',
+      github: str(fe, ['github']) ?? '',
+      skills: (dataSkills.isEmpty ? maps(row, ['skills']) : dataSkills).map((s) => str(s, ['name'])).whereType<String>().toList(),
+      experience: experience.map(CvExperience.fromJson).toList(),
+      education: maps(data, ['education']).map(CvEducation.fromJson).toList(),
+      projects: maps(data, ['projects']).map(CvProject.fromJson).toList(),
+      certifications: maps(data, ['certifications']).map(CvCertification.fromJson).toList(),
+      softSkills: strings(fe, ['softSkills']),
+      languages: maps(fe, ['languages'])
+          .map((l) => [str(l, ['name']), str(l, ['level'])].whereType<String>().join(' · '))
+          .where((l) => l.isNotEmpty)
+          .toList(),
+      structured: data,
+    );
+  }
 
   final String id;
   final String name;
-  final String status; // DRAFT, PROCESSING, NEEDS_REVIEW, READY, ARCHIVED…
+  final String status; // DRAFT, PARSING, REVIEW_REQUIRED, INVALID, READY
   final bool isPrimary;
-  final String? position;
+  final String language;
+  final String? templateId;
   final DateTime? updatedAt;
-  final int? score;
-  final String? fullName;
-  final String? email;
-  final String? phone;
-  final String? location;
-  final String? summary;
+  final int? atsScore;
+  final String position, fullName, email, phone, location, summary, website, linkedin, github;
   final List<String> skills;
-  final List<ResumeEntry> experience;
-  final List<ResumeEntry> education;
-  final String? language;
+  final List<CvExperience> experience;
+  final List<CvEducation> education;
+  final List<CvProject> projects;
+  final List<CvCertification> certifications;
+  final List<String> softSkills;
+  final List<String> languages;
 
-  factory Resume.fromJson(Json j) {
-    // CV content may be flat or nested under content / parsedData / data.
-    Json c = j;
-    for (final k in const ['structured_data']) {
-      if (j[k] is Map) {
-        c = {...Json.from(j[k] as Map), ...j};
-        break;
-      }
+  /// The stored `structured_data`, merged into when saving.
+  final Json structured;
+  final String? source;
+
+  bool get isReady => status == 'READY';
+  bool get needsReview => status == 'REVIEW_REQUIRED' || status == 'INVALID';
+
+  /// Body of POST/PATCH /resumes.
+  Json toWriteJson() {
+    final oldSkills = {for (final s in maps(structured, ['skills'])) str(s, ['name']): s};
+    final fe = {...asMap(structured['frontend_fields'])};
+    for (final (key, value) in [('website', website), ('linkedin', linkedin), ('github', github)]) {
+      value.trim().isEmpty ? fe.remove(key) : fe[key] = value.trim();
     }
-    final s = number(c, ['ats_score', 'overall_score', 'latest_score']);
-    return Resume(
-      id: str(j, ['id', 'resumeId']) ?? '',
-      name: str(j, ['title', 'file_name']) ?? 'CV',
-      status: (str(j, ['status']) ?? 'DRAFT').toUpperCase(),
-      isPrimary: flag(j, ['is_primary']),
-      position: str(c, ['target_job_title', 'headline', 'job_title']),
-      updatedAt: date(j, ['updated_at', 'created_at']),
-      score: s == null ? null : percent(s),
-      fullName: str(c, ['full_name']),
-      email: str(c, ['email']),
-      phone: str(c, ['phone']),
-      location: str(c, ['location']),
-      summary: str(c, ['summary']),
-      skills: strings(c, ['skills']),
-      experience: maps(c, ['experiences', 'experience'])
-          .map((e) => ResumeEntry(
-                title: str(e, ['job_title', 'role']) ?? '',
-                subtitle: str(e, ['company_name']),
-                period: _period(e),
-                description: str(e, ['description']),
-              ))
-          .toList(),
-      education: maps(c, ['educations', 'education'])
-          .map((e) => ResumeEntry(
-                title: str(e, ['school_name']) ?? '',
-                subtitle: [str(e, ['degree']), str(e, ['major'])]
-                    .whereType<String>()
-                    .join(' · '),
-                period: _period(e),
-              ))
-          .toList(),
-      language: str(c, ['language']),
-    );
+    return {
+      'title': name.trim().isNotEmpty ? name.trim() : position.trim().isNotEmpty ? position.trim() : 'CV mới',
+      'language': language,
+      'template_id': ?templateId,
+      'structured_data': withoutNulls({
+        ...structured,
+        'full_name': _blank(fullName), 'email': _blank(email), 'phone': _blank(phone), 'location': _blank(location),
+        'summary': _blank(summary), 'position': _blank(position),
+        'frontend_fields': fe,
+        'experience': [for (final e in experience) e.toJson()],
+        'education': [for (final e in education) e.toJson()],
+        'projects': [for (final p in projects) p.toJson()],
+        'certifications': [for (final c in certifications) c.toJson()],
+        'skills': [for (final s in skills) {...?oldSkills[s], 'name': s}],
+      }),
+    };
   }
 }
 
-String? _period(Json e) {
-  final a = str(e, ['start_date']);
-  final b = str(e, ['end_date']);
-  final current = flag(e, ['is_current']);
-  if (a == null && b == null) return null;
-  return '${a ?? ''} – ${current ? 'nay' : (b ?? '')}';
+/// Drops null values, as JSON.stringify does with undefined on the web.
+Json withoutNulls(Json source) => {
+      for (final e in source.entries)
+        if (e.value != null)
+          e.key: switch (e.value) {
+            final Map m => withoutNulls(Json.from(m)),
+            final List l => [for (final x in l) x is Map ? withoutNulls(Json.from(x)) : x],
+            final v => v,
+          },
+    };
+
+class ResumeTemplate {
+  ResumeTemplate.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        name = str(j, ['name']) ?? '',
+        description = str(j, ['description']) ?? '',
+        language = str(j, ['language'])?.startsWith('en') == true ? 'en' : 'vi',
+        html = str(j, ['html_content']) ?? '';
+  final String id;
+  final String name;
+  final String description;
+  final String language;
+  final String html;
 }
 
+class CvSuggestion {
+  CvSuggestion.fromJson(Json j)
+      : section = str(j, ['category']) ?? '',
+        priority = RegExp('high|critical').hasMatch((str(j, ['severity']) ?? '').toLowerCase())
+            ? 0
+            : (str(j, ['severity']) ?? '').toLowerCase().contains('low') ? 2 : 1,
+        explanation = str(j, ['explanation']) ?? '',
+        original = str(j, ['original_content']),
+        suggested = str(j, ['suggested_content']);
+  final String section;
+  final int priority; // 0 high, 1 medium, 2 low
+  final String explanation;
+  final String? original;
+  final String? suggested;
+}
+
+/// GET /resumes/{id}/analyses/{analysisId}.
 class ResumeAnalysis {
-  ResumeAnalysis({
-    required this.id,
-    required this.score,
-    this.summary,
-    this.strengths = const [],
-    this.weaknesses = const [],
-    this.suggestions = const [],
-    this.createdAt,
-  });
+  ResumeAnalysis.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        score = integer(j, ['overall_score']),
+        ats = integer(j, ['ats_score', 'overall_score']),
+        content = integer(j, ['content_score', 'overall_score']),
+        summary = str(j, ['summary']) ?? '',
+        strengths = strings(j, ['strengths_json']),
+        issues = strings(j, ['issues_json']),
+        suggestions = maps(j, ['suggestions']).map(CvSuggestion.fromJson).toList(),
+        createdAt = date(j, ['created_at']);
   final String id;
   final int score;
-  final String? summary;
+  final int ats;
+  final int content;
+  final String summary;
   final List<String> strengths;
-  final List<String> weaknesses;
-  final List<String> suggestions;
+  final List<String> issues;
+  final List<CvSuggestion> suggestions;
   final DateTime? createdAt;
 
-  factory ResumeAnalysis.fromJson(Json j) {
-    Json r = j;
-    if (j['result'] is Map) r = {...Json.from(j['result'] as Map), ...j};
-    final sugRaw = pick(r, ['suggestions']);
-    final sugList = <String>[];
-    if (sugRaw is List) {
-      for (final item in sugRaw) {
-        if (item is Map) {
-          final m = Json.from(item);
-          final cat = str(m, ['category', 'section']) ?? '';
-          final orig = str(m, ['original_content', 'original']);
-          final next = str(m, ['suggested_content', 'suggestion', 'message', 'description']);
-          if (next != null) {
-            sugList.add(cat.isNotEmpty ? '[$cat] $next${orig != null ? ' (← $orig)' : ''}' : next);
-          }
-        } else if (item != null && item.toString().isNotEmpty) {
-          sugList.add(item.toString());
-        }
-      }
-    }
-    return ResumeAnalysis(
-      id: str(j, ['id']) ?? '',
-      score: percent(number(r, ['overall_score', 'ats_score'])),
-      summary: str(r, ['summary']),
-      strengths: strings(r, ['strengths_json', 'strengths']),
-      weaknesses: strings(r, ['issues_json', 'issues']),
-      suggestions: sugList.isNotEmpty ? sugList : strings(r, ['suggestions']),
-      createdAt: date(j, ['created_at']),
-    );
-  }
+  String get grade => gradeOf(score);
 }
 
-class Consultation {
-  Consultation({
-    required this.id,
-    required this.topic,
-    required this.status,
-    this.goal,
-    this.consultantName,
-    this.consultantId,
-    this.createdAt,
-  });
+const alignmentLabels = {
+  'TARGET_ROLE': 'Vị trí mục tiêu',
+  'CAREER_GOAL': 'Mục tiêu nghề nghiệp',
+  'SKILLS': 'Kỹ năng',
+  'EXPERIENCE': 'Kinh nghiệm',
+  'LOCATION': 'Địa điểm',
+  'WORKPLACE': 'Hình thức làm việc',
+  'EMPLOYMENT_TYPE': 'Loại hợp đồng',
+};
+
+const alignmentStatus = {
+  'MISSING_CV_EVIDENCE': 'CV chưa thể hiện',
+  'INSUFFICIENT_EVIDENCE': 'Chưa đủ dữ kiện',
+  'NOT_APPLICABLE': 'Không áp dụng',
+};
+
+class AlignmentCriterion {
+  AlignmentCriterion.fromJson(Json j)
+      : code = str(j, ['code']) ?? '',
+        status = str(j, ['status']) ?? '',
+        score = number(j, ['score'])?.round(),
+        feedback = str(j, ['feedback']) ?? '',
+        suggestions = strings(j, ['suggestions']);
+  final String code;
+  final String status;
+  final int? score;
+  final String feedback;
+  final List<String> suggestions;
+}
+
+/// CV compared with the career profile (/resumes/{id}/profile-alignments).
+class ProfileAlignment {
+  ProfileAlignment.fromJson(Json j)
+      : score = number(j, ['result_json.score'])?.round(),
+        criteria = maps(j, ['result_json.criteria']).map(AlignmentCriterion.fromJson).where((c) => c.code != 'SALARY_EXPECTATION').toList(),
+        isStale = flag(j, ['is_stale']),
+        createdAt = date(j, ['created_at']);
+  final int? score;
+  final List<AlignmentCriterion> criteria;
+  final bool isStale;
+  final DateTime? createdAt;
+}
+
+// ---- Skill tests ----
+
+/// The backend treats a skill below this score as needing practice.
+const skillPassScore = 70;
+
+class AssessmentQuestion {
+  AssessmentQuestion.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        order = integer(j, ['sequence_order']),
+        text = str(j, ['question_text']) ?? '',
+        options = asMap(j['options']).entries.map((e) => (e.key, e.value.toString())).toList()..sort((a, b) => a.$1.compareTo(b.$1)),
+        correctOption = str(j, ['correct_option']),
+        explanation = str(j, ['explanation']) ?? '',
+        skill = str(j, ['related_skill_name']) ?? '';
   final String id;
-  final String topic;
-  final String status; // PENDING, ASSIGNED, IN_PROGRESS, CLOSED…
-  final String? goal;
-  final String? consultantName;
-  final String? consultantId;
+  final int order;
+  final String text;
+  final List<(String, String)> options;
+
+  /// Only present after the test is submitted.
+  final String? correctOption;
+  final String explanation;
+  final String skill;
+}
+
+class SkillScore {
+  SkillScore.fromJson(Json j)
+      : skill = str(j, ['skill']) ?? '',
+        score = integer(j, ['score']),
+        correct = integer(j, ['correct']),
+        total = integer(j, ['total']);
+  final String skill;
+  final int score;
+  final int correct;
+  final int total;
+}
+
+class Assessment {
+  Assessment._({required this.id, required this.completed, required this.title, required this.jobId, required this.resumeId, required this.questions, required this.answers, required this.skillScores, required this.createdAt, required this.expiresAt, required this.timeLimitSeconds});
+
+  factory Assessment.fromJson(Json j) {
+    final questions = maps(j, ['questions']).map(AssessmentQuestion.fromJson).toList()..sort((a, b) => a.order.compareTo(b.order));
+    return Assessment._(
+      id: str(j, ['id']) ?? '',
+      completed: j['status'] == 'completed',
+      title: str(j, ['target_job_title']) ?? '—',
+      jobId: str(j, ['market_job_id']),
+      resumeId: str(j, ['resume_id']),
+      questions: questions,
+      answers: {for (final a in maps(j, ['answers'])) if (str(a, ['selected_option']) != null) a['question_id'].toString(): a['selected_option'].toString()},
+      skillScores: maps(j, ['skill_scores']).map(SkillScore.fromJson).toList(),
+      createdAt: date(j, ['created_at']),
+      expiresAt: date(j, ['expires_at']),
+      timeLimitSeconds: integer(j, ['time_limit_seconds'], questions.length * 90),
+    );
+  }
+
+  final String id;
+  final bool completed;
+  final String title;
+
+  /// Null when the test was made from a pasted job description.
+  final String? jobId;
+  final String? resumeId;
+  final List<AssessmentQuestion> questions;
+  final Map<String, String> answers;
+  final List<SkillScore> skillScores;
+  final DateTime? createdAt;
+  final DateTime? expiresAt;
+  final int timeLimitSeconds;
+
+  int get correct => skillScores.fold(0, (sum, s) => sum + s.correct);
+  int get total {
+    final n = skillScores.fold(0, (sum, s) => sum + s.total);
+    return n == 0 ? questions.length : n;
+  }
+
+  int? get score => completed && total > 0 ? (correct / total * 100).round() : null;
+}
+
+/// Background AI work, GET /ai-tasks.
+class AiTask {
+  AiTask.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        kind = str(j, ['kind']) ?? 'AI',
+        status = str(j, ['status']) ?? 'QUEUED',
+        resultId = str(j, ['result_id']),
+        message = str(j, ['message']),
+        completedAt = date(j, ['completed_at']);
+  final String id;
+  final String kind; // ROADMAP, ASSESSMENT, AI
+  final String status; // QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED
+  final String? resultId;
+  final String? message;
+  final DateTime? completedAt;
+
+  bool get active => status == 'QUEUED' || status == 'RUNNING';
+}
+
+// ---- Learning roadmap ----
+
+class LearningResource {
+  LearningResource.fromJson(Json row) : this._(row['resource_snapshot'] is Map ? asMap(row['resource_snapshot']) : row);
+  LearningResource._(Json r)
+      : title = str(r, ['title']) ?? str(r, ['url']) ?? '',
+        url = str(r, ['url']) ?? '',
+        provider = str(r, ['provider']) ?? '',
+        duration = str(r, ['metadata_json.duration']) ?? '',
+        isFree = r['is_free'] != false;
+  final String title;
+  final String url;
+  final String provider;
+  final String duration;
+  final bool isFree;
+}
+
+class RoadmapNode {
+  RoadmapNode.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        skill = str(j, ['skill_name']) ?? '',
+        description = str(j, ['description']) ?? '',
+        hours = number(j, ['estimated_hours']) ?? 0,
+        order = number(j, ['sequence_order']) ?? 0,
+        status = const ['in_progress', 'completed'].contains(j['status']) ? j['status'] as String : 'not_started',
+        prerequisiteIds = maps(j, ['prerequisites']).map((p) => str(p, ['prerequisite_node_id'])).whereType<String>().toList(),
+        resources = maps(j, ['resources']).map(LearningResource.fromJson).toList();
+  final String id;
+  final String skill;
+  final String description;
+  final num hours;
+  final num order;
+  final String status;
+  final List<String> prerequisiteIds;
+  final List<LearningResource> resources;
+}
+
+class SkillGap {
+  SkillGap.fromJson(Json j)
+      : skill = str(j, ['skill_name']) ?? '',
+        status = const ['OPTIONAL_REVIEW', 'NEEDS_PRACTICE'].contains(j['gap_status']) ? j['gap_status'] as String : 'MISSING_EVIDENCE',
+        reasoning = str(j, ['reasoning']) ?? '',
+        score = number(j, ['assessment_score'])?.round();
+  final String skill;
+  final String status;
+  final String reasoning;
+  final int? score;
+}
+
+class Roadmap {
+  Roadmap._({required this.id, required this.title, required this.targetRole, required this.progress, required this.totalHours, required this.jobId, required this.createdAt, required this.outdated, required this.fromCatalog, required this.nodes, required this.missing, required this.unverified});
+
+  factory Roadmap.fromJson(Json j) {
+    final nodes = maps(j, ['nodes']).map(RoadmapNode.fromJson).toList();
+    return Roadmap._(
+      id: str(j, ['id']) ?? '',
+      title: str(j, ['title']) ?? 'Lộ trình học',
+      targetRole: str(j, ['target_job_title']) ?? '',
+      progress: integer(j, ['progress_percent']).clamp(0, 100),
+      totalHours: switch (number(j, ['estimated_total_hours'])) { null || 0 => nodes.fold<num>(0, (s, n) => s + n.hours), final h => h },
+      jobId: str(j, ['market_job_id']),
+      createdAt: date(j, ['created_at']),
+      outdated: flag(j, ['is_outdated']),
+      fromCatalog: j['generation_source'] == 'CATALOG_FALLBACK',
+      nodes: orderLearningNodes(nodes),
+      missing: asList(j['missing_skills'] ?? j['skill_gaps']).map(SkillGap.fromJson).toList(),
+      unverified: maps(j, ['unverified_requirements']).map((r) => str(r, ['text'])).whereType<String>().toList(),
+    );
+  }
+
+  final String id;
+  final String title;
+  final String targetRole;
+  final int progress;
+  final num totalHours;
+  final String? jobId;
   final DateTime? createdAt;
 
-  bool get isClosed => const ['CLOSED', 'COMPLETED', 'CANCELLED'].contains(status);
+  /// The CV, profile or test changed after this roadmap was made.
+  final bool outdated;
+  final bool fromCatalog;
+  final List<RoadmapNode> nodes;
+  final List<SkillGap> missing;
+  final List<String> unverified;
+}
 
-  factory Consultation.fromJson(Json j) => Consultation(
-        id: str(j, ['id']) ?? '',
-        topic: str(j, ['subject', 'request_type']) ?? '—',
-        status: (str(j, ['status']) ?? 'PENDING').toUpperCase(),
-        goal: str(j, ['request_description']),
-        consultantName: str(j, ['consultant_name']),
-        consultantId: str(j, ['consultant_user_id']),
-        createdAt: date(j, ['created_at']),
-      );
+/// Base skills first, then what builds on them; never a skill before its
+/// prerequisite, even when `sequence_order` is off. Port of learningOrder.ts.
+List<RoadmapNode> orderLearningNodes(List<RoadmapNode> nodes) {
+  final sorted = nodes.indexed.toList()
+    ..sort((a, b) => a.$2.order != b.$2.order ? a.$2.order.compareTo(b.$2.order) : a.$1.compareTo(b.$1));
+  final list = [for (final e in sorted) e.$2];
+  final known = {for (final n in list) n.id};
+  final placed = <RoadmapNode>{};
+  final placedIds = <String>{};
+  bool ready(RoadmapNode n) => n.prerequisiteIds.every((id) => !known.contains(id) || placedIds.contains(id));
+  void place(RoadmapNode n) {
+    placed.add(n);
+    placedIds.add(n.id);
+    for (final next in list) {
+      if (!placed.contains(next) && next.prerequisiteIds.contains(n.id) && ready(next)) place(next);
+    }
+  }
+
+  var progressed = true;
+  while (placed.length < list.length && progressed) {
+    progressed = false;
+    for (final n in list) {
+      if (!placed.contains(n) && ready(n)) {
+        place(n);
+        progressed = true;
+      }
+    }
+  }
+  // A dependency cycle is bad data; keep those nodes instead of hiding them.
+  return [...placed, ...list.where((n) => !placed.contains(n))];
+}
+
+// ---- Consultation ----
+
+class ConsultationService {
+  ConsultationService.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        name = str(j, ['display_name']) ?? '',
+        description = str(j, ['description']) ?? '',
+        price = number(j, ['price']) ?? 0,
+        sessions = integer(j, ['sessions_count'], 1),
+        isSessionPack = flag(j, ['is_session_pack']);
+  final String id;
+  final String name;
+  final String description;
+  final num price;
+  final int sessions;
+  final bool isSessionPack;
+}
+
+class ConsultationOrder {
+  ConsultationOrder.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        serviceName = str(j, ['service_name']) ?? '',
+        status = str(j, ['status']) ?? '',
+        amount = number(j, ['amount']) ?? 0,
+        paymentOrderId = str(j, ['payment_order_id']),
+        sessionsTotal = integer(j, ['sessions_total']),
+        sessionsRemaining = integer(j, ['sessions_remaining']),
+        isSessionPack = flag(j, ['is_session_pack']),
+        createdAt = date(j, ['created_at']);
+  final String id;
+  final String serviceName;
+  final String status; // PENDING_PAYMENT, PAID, COMPLETED, CANCELLED
+  final num amount;
+  final String? paymentOrderId;
+  final int sessionsTotal;
+  final int sessionsRemaining;
+  final bool isSessionPack;
+  final DateTime? createdAt;
+
+  bool get hasCredit => isSessionPack && status == 'PAID' && sessionsRemaining > 0;
+}
+
+class Consultant {
+  Consultant.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        name = str(j, ['full_name']) ?? '',
+        bio = str(j, ['bio']) ?? '',
+        roles = strings(j, ['target_roles']),
+        rating = number(j, ['average_rating']) ?? 0,
+        ratingCount = integer(j, ['rating_count']),
+        completedCount = integer(j, ['completed_count']);
+  final String id;
+  final String name;
+  final String bio;
+  final List<String> roles;
+  final num rating;
+  final int ratingCount;
+  final int completedCount;
+}
+
+/// A free hour, with everyone who can take it.
+class OpenSlot {
+  OpenSlot(this.startsAt, this.endsAt, this.consultantIds);
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final Set<String> consultantIds;
+}
+
+/// Only Google links made by the server may be opened (bookingMeeting.ts).
+String? googleLink(String? value, {required bool meet}) {
+  final url = value == null ? null : Uri.tryParse(value);
+  if (url == null || url.scheme != 'https' || url.userInfo.isNotEmpty || url.hasPort) return null;
+  if (meet) return url.host == 'meet.google.com' && RegExp(r'^/[a-z]{3}-[a-z]{4}-[a-z]{3}/?$').hasMatch(url.path) ? value : null;
+  return (url.host == 'calendar.google.com' || url.host == 'www.google.com') && url.path.startsWith('/calendar/') ? value : null;
+}
+
+class Booking {
+  Booking.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        threadId = str(j, ['thread_id']) ?? '',
+        consultantName = str(j, ['consultant_name']) ?? '',
+        targetRole = str(j, ['target_role']) ?? '',
+        subject = str(j, ['subject']) ?? '',
+        description = str(j, ['description']) ?? '',
+        resumeTitle = str(j, ['resume_title']),
+        jobTitle = str(j, ['job_title']),
+        companyName = str(j, ['company_name']),
+        startsAt = date(j, ['starts_at']) ?? DateTime(1970),
+        endsAt = date(j, ['ends_at']) ?? DateTime(1970),
+        durationMinutes = integer(j, ['duration_minutes']),
+        status = str(j, ['status']) ?? 'PENDING',
+        meetingStatus = str(j, ['meeting_status']) ?? 'NOT_REQUESTED',
+        meetingUrl = str(j, ['meeting_url']),
+        calendarUrl = str(j, ['calendar_event_url']),
+        meetingOpenedAt = date(j, ['meeting_opened_at']),
+        meetingEndedAt = date(j, ['meeting_ended_at']),
+        creditRefunded = flag(j, ['credit_refunded']),
+        rating = number(j, ['rating'])?.round(),
+        ratingComment = str(j, ['rating_comment']);
+  final String id, threadId, consultantName, targetRole, subject, description;
+  final String? resumeTitle, jobTitle, companyName;
+  final DateTime startsAt, endsAt;
+  final int durationMinutes;
+  final String status; // PENDING, ACCEPTED, DECLINED, CANCELLED, COMPLETED
+  final String meetingStatus; // NOT_REQUESTED, PENDING, READY, FAILED, CANCELLED, ENDED
+  final String? meetingUrl, calendarUrl;
+  final DateTime? meetingOpenedAt, meetingEndedAt;
+  final bool creditRefunded;
+  final int? rating;
+  final String? ratingComment;
+
+  bool get validWindow => const [30, 60].contains(durationMinutes) && endsAt.difference(startsAt).inMinutes == durationMinutes;
+
+  /// Visible from READY until the hour ends; Google admits people when the room opens.
+  String? joinLink(DateTime now) =>
+      status == 'ACCEPTED' && meetingStatus == 'READY' && meetingEndedAt == null && validWindow && now.isBefore(endsAt)
+          ? googleLink(meetingUrl, meet: true)
+          : null;
+
+  String? get calendarLink =>
+      const ['ACCEPTED', 'COMPLETED'].contains(status) && const ['READY', 'ENDED'].contains(meetingStatus) && validWindow
+          ? googleLink(calendarUrl, meet: false)
+          : null;
+
+  bool canRetryMeeting(DateTime now) =>
+      status == 'ACCEPTED' && meetingStatus == 'FAILED' && meetingEndedAt == null && validWindow && now.isBefore(endsAt);
+
+  bool canCancel(DateTime now) => const ['PENDING', 'ACCEPTED'].contains(status) && now.isBefore(startsAt);
+  bool canRate(DateTime now) => status == 'COMPLETED' && !now.isBefore(endsAt) && rating == null;
+
+  /// The meeting is about to change state, so poll faster.
+  bool get meetingChanging =>
+      status == 'ACCEPTED' && (meetingStatus == 'PENDING' || (meetingStatus == 'READY' && meetingOpenedAt == null));
+}
+
+/// Older chat-based consultation; read only.
+class LegacyConsultation {
+  LegacyConsultation.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        topic = str(j, ['subject', 'request_type']) ?? '—',
+        status = str(j, ['status']) ?? '',
+        requestType = str(j, ['request_type']),
+        description = str(j, ['request_description']) ?? '',
+        consultantName = str(j, ['consultant_name']),
+        createdAt = date(j, ['created_at']);
+  final String id, topic, status, description;
+  final String? requestType, consultantName;
+  final DateTime? createdAt;
 }
 
 class ConsultationMessage {
-  ConsultationMessage({required this.id, required this.content, required this.senderId, this.senderRole, this.senderName, this.createdAt});
-  final String id;
-  final String content;
-  final String senderId;
-  final String? senderRole;
+  ConsultationMessage.fromJson(Json j)
+      : content = str(j, ['content']) ?? '',
+        senderId = str(j, ['sender_user_id']) ?? '',
+        senderName = str(j, ['full_name']),
+        sentAt = date(j, ['sent_at', 'created_at']);
+  final String content, senderId;
   final String? senderName;
-  final DateTime? createdAt;
-
-  factory ConsultationMessage.fromJson(Json j) => ConsultationMessage(
-        id: str(j, ['id']) ?? '',
-        content: str(j, ['content']) ?? '',
-        senderId: str(j, ['sender_user_id']) ?? '',
-        senderRole: str(j, ['role'])?.toUpperCase(),
-        senderName: str(j, ['full_name']),
-        createdAt: date(j, ['sent_at']),
-      );
+  final DateTime? sentAt;
 }
 
-class SubscriptionInfo {
-  SubscriptionInfo({required this.planName, this.tokenLimit, this.tokensUsed, this.expiresAt});
-  final String planName;
-  final int? tokenLimit;
-  final int? tokensUsed;
-  final DateTime? expiresAt;
+/// The consultant's written report (GET /consultations/{threadId}/advice),
+/// flattened into titled sections; empty parts are left out.
+class ConsultationAdvice {
+  ConsultationAdvice.fromJson(Json j)
+      : published = j['status'] == 'PUBLISHED',
+        publishedAt = date(j, ['publishedAt', 'updatedAt']),
+        sections = _sections(asMap(j['advice']));
+  final bool published;
+  final DateTime? publishedAt;
+  final List<AdviceSection> sections;
 
-  /// GET /subscriptions/me → { tier: {...}, quotas: [{feature_code, quota_value}], tokensUsedThisMonth, expires_at }.
-  factory SubscriptionInfo.fromJson(Json j) {
-    final quotas = maps(j, ['quotas']);
-    final tokens = quotas.where((q) => q['feature_code'] == 'AI_TOTAL_TOKENS').firstOrNull;
-    return SubscriptionInfo(
-      planName: str(j, ['tier.display_name', 'tier.tier_code']) ?? 'FREE',
-      tokenLimit: tokens == null ? null : number(tokens, ['quota_value'])?.round(),
-      tokensUsed: number(j, ['tokensUsedThisMonth'])?.round(),
-      expiresAt: date(j, ['expires_at', 'subscription.expires_at', 'tier.expires_at']),
-    );
+  static List<AdviceSection> _sections(Json a) {
+    final cv = asMap(a['cvAdvice']), career = asMap(a['careerAdvice']), salary = asMap(a['salaryAdvice']);
+    final interview = asMap(a['interviewAdvice']), application = asMap(a['applicationAdvice']);
+    final money = [
+      for (final (label, key) in [('Tối thiểu', 'minSalary'), ('Mục tiêu', 'targetSalary'), ('Tối đa', 'maxSalary')])
+        if ((number(salary, [key]) ?? 0) > 0) '$label: ${groupDigits(number(salary, [key])!)} ${str(salary, ['currency']) ?? 'VND'}',
+    ];
+    final all = [
+      AdviceSection('Nhận xét CV', str(cv, ['summary']), [
+        ('Trình bày', strings(cv, ['formattingTips'])),
+        ('Viết lại theo STAR', [
+          for (final s in maps(cv, ['starImprovements']))
+            ['Trước: ${s['before'] ?? ''}', 'Sau: ${s['afterStar'] ?? ''}', ?str(s, ['note'])].join('\n'),
+        ]),
+        ('Từ khoá nên thêm', strings(cv, ['missingKeywordsToInject'])),
+        ('Việc cần làm', strings(cv, ['actionItems'])),
+      ]),
+      AdviceSection('Định hướng nghề nghiệp', str(career, ['recommendedPositioning']), [
+        ('Cấp độ', [for (final s in [(str(career, ['currentLevel']), 'Hiện tại'), (str(career, ['targetLevel']), 'Mục tiêu')]) if (s.$1 != null) '${s.$2}: ${s.$1}']),
+        ('Kế hoạch ngắn hạn', strings(career, ['shortTermRoadmap'])),
+        ('Kế hoạch dài hạn', strings(career, ['longTermRoadmap'])),
+        ('Khuyến nghị', strings(career, ['strategicRecommendations'])),
+      ]),
+      AdviceSection('Lương', str(salary, ['marketPercentile']), [
+        ('Khoảng lương', money),
+        ('Cách đàm phán', strings(salary, ['negotiationTactics'])),
+        ('Phúc lợi', strings(salary, ['compensationPackageTips'])),
+        ('Câu nói mẫu', [?str(salary, ['sampleScript'])]),
+      ]),
+      AdviceSection('Phỏng vấn', null, [
+        ('Mức sẵn sàng', [if ((number(interview, ['overallReadiness']) ?? 0) > 0) '${trimNumber(number(interview, ['overallReadiness'])!)}%']),
+        ('Câu hỏi hành vi', strings(interview, ['behavioralTips'])),
+        ('Câu hỏi chuyên môn', strings(interview, ['technicalTips'])),
+        ('Nhận xét phỏng vấn thử', strings(interview, ['mockInterviewFeedback'])),
+        ('Câu nên hỏi lại nhà tuyển dụng', strings(interview, ['reverseQuestions'])),
+        ('Lỗi nên tránh', strings(interview, ['pitfallsToAvoid'])),
+      ]),
+      AdviceSection('Ứng tuyển', str(application, ['summary']), [
+        ('Thư xin việc', strings(application, ['coverLetterTips'])),
+        ('Email', strings(application, ['emailTips'])),
+        ('Danh sách kiểm tra', strings(application, ['applicationChecklist'])),
+      ]),
+    ];
+    return all.where((s) => s.summary != null || s.groups.isNotEmpty).toList();
   }
 }
 
-/// GET /subscriptions/tiers: active plans with their monthly AI token quota.
+class AdviceSection {
+  AdviceSection(this.title, this.summary, List<(String, List<String>)> groups) : groups = groups.where((g) => g.$2.isNotEmpty).toList();
+  final String title;
+  final String? summary;
+  final List<(String, List<String>)> groups;
+}
+
+// ---- Plans and payments ----
+
+/// 1234567 → 1.234.567, as vi-VN formats it.
+String groupDigits(num v) => v.round().toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.');
+
+/// '99.000 ₫', or '1.500 USD' for other currencies.
+String money(num v, [String currency = 'VND']) => currency.trim() == 'VND' ? '${groupDigits(v)} ₫' : '${groupDigits(v)} ${currency.trim()}';
+
+const featureLabels = {
+  'CV_AI_SUPPORT': 'Hỗ trợ sửa CV',
+  'AI_TOTAL_TOKENS': 'Tổng token AI',
+  'CV_PARSE': 'Bóc tách CV tải lên',
+  'CV_BUILD': 'Tạo CV bằng AI',
+  'CV_ANALYZE': 'Phân tích chất lượng CV',
+  'CV_PROFILE_ALIGNMENT': 'So CV với hồ sơ nghề nghiệp',
+  'JOB_MATCH_RERANK': 'Gợi ý việc làm phù hợp',
+  'JOB_ATS': 'Chấm điểm CV theo JD (ATS)',
+  'ASSESSMENT_GENERATE': 'Tạo bài kiểm tra kỹ năng',
+  'ROADMAP_GENERATE': 'Tạo lộ trình học',
+  'APPLICATION_EMAIL': 'Soạn thư ứng tuyển',
+  'CAREER_CHAT': 'Trợ lý nghề nghiệp',
+  'SALARY_ESTIMATE': 'Ước tính lương',
+  'EMBEDDING': 'Tạo vector tìm kiếm',
+};
+
+String featureLabel(String code) => featureLabels[code] ?? code;
+
+/// /subscriptions/tiers sends camelCase, /subscriptions/me sends snake_case.
+int _totalTokens(Json j) {
+  for (final q in maps(j, ['quotas'])) {
+    if (str(q, ['featureCode', 'feature_code']) == 'AI_TOTAL_TOKENS') return integer(q, ['quotaValue', 'quota_value']);
+  }
+  return 0;
+}
+
 class PlanTier {
-  PlanTier({required this.id, required this.code, required this.name, required this.monthlyPrice, this.currency = 'VND', this.tokenQuota});
+  PlanTier.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        code = str(j, ['tier_code']) ?? '',
+        name = str(j, ['display_name', 'tier_code']) ?? '',
+        price = number(j, ['price_monthly']) ?? 0,
+        tokens = _totalTokens(j),
+        features = [
+          for (final q in maps(j, ['quotas']))
+            if (str(q, ['featureCode', 'feature_code']) case final code? when code != 'AI_TOTAL_TOKENS')
+              (featureLabel(code), integer(q, ['quotaValue', 'quota_value'])),
+        ];
   final String id;
   final String code;
   final String name;
-  final num monthlyPrice;
-  final String currency;
-  final int? tokenQuota;
 
-  factory PlanTier.fromJson(Json j) {
-    final tokens = maps(j, ['quotas']).where((q) => q['feature_code'] == 'AI_TOTAL_TOKENS').firstOrNull;
-    final code = str(j, ['tier_code']) ?? '';
-    return PlanTier(
-      id: str(j, ['id']) ?? '',
-      code: code,
-      name: str(j, ['display_name']) ?? code,
-      monthlyPrice: number(j, ['price_monthly']) ?? 0,
-      currency: str(j, ['currency']) ?? 'VND',
-      tokenQuota: tokens == null ? null : number(tokens, ['quota_value'])?.round(),
-    );
-  }
+  /// VND for 30 days.
+  final num price;
+  final int tokens;
+  final List<(String, int)> features;
 }
 
-/// A personal notification (GET /notifications).
+/// GET /subscriptions/me joined with the matching ACTIVE history row.
+class Subscription {
+  Subscription.fromJson(Json me, List<Json> history)
+      : tierCode = str(me, ['tier.tier_code']) ?? 'FREE',
+        planName = str(me, ['tier.display_name']) ?? 'Free',
+        tokensUsed = integer(me, ['tokensUsedThisMonth']),
+        tokenLimit = _totalTokens(me),
+        wallet = integer(me, ['tokenWalletBalance']),
+        _active = history.where((h) => h['status'] == 'ACTIVE' && h['tier_id'] == str(me, ['tier.id'])).firstOrNull ?? const {};
+  final String tierCode;
+  final String planName;
+  final int tokensUsed;
+  final int tokenLimit;
+  final int wallet;
+  final Json _active;
+
+  String? get subscriptionId => str(_active, ['id']);
+  DateTime? get expiresAt => date(_active, ['expires_at']);
+
+  /// What is left of the plan plus tokens bought separately.
+  int get available => (tokenLimit - tokensUsed).clamp(0, tokenLimit) + wallet;
+  double get usedPercent => tokenLimit == 0 ? 0 : (tokensUsed / tokenLimit * 100).clamp(0, 100).toDouble();
+}
+
+class TokenPack {
+  TokenPack.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        name = str(j, ['display_name']) ?? '',
+        tokens = integer(j, ['token_amount']),
+        price = number(j, ['price']) ?? 0;
+  final String id;
+  final String name;
+  final int tokens;
+  final num price;
+}
+
+class PaymentOrder {
+  PaymentOrder.fromJson(Json j, {List<PlanTier> plans = const []})
+      : id = str(j, ['id']) ?? '',
+        code = str(j, ['provider_order_id']) ?? '',
+        type = str(j, ['order_type']) ?? 'SUBSCRIPTION',
+        status = str(j, ['status']) ?? 'PENDING',
+        amount = number(j, ['amount']) ?? 0,
+        name = _name(j, plans),
+        consultationOrderId = str(j, ['consultation_order_id']),
+        createdAt = date(j, ['created_at']),
+        completedAt = date(j, ['completed_at']);
+  final String id;
+  final String code;
+  final String type; // SUBSCRIPTION, CONSULTATION, TOKEN_TOPUP
+  final String status; // PENDING, COMPLETED, FAILED, CANCELLED
+  final num amount;
+  final String name;
+  final String? consultationOrderId;
+  final DateTime? createdAt;
+  final DateTime? completedAt;
+
+  static String _name(Json j, List<PlanTier> plans) => switch (j['order_type']) {
+        'CONSULTATION' => str(j, ['service_name']) ?? 'Dịch vụ tư vấn',
+        'TOKEN_TOPUP' => '${str(j, ['tier_display_name']) ?? 'Gói token'} · nạp ${groupDigits(number(j, ['token_amount']) ?? 0)} token',
+        _ => '${plans.where((p) => p.id == j['tier_id']).firstOrNull?.name ?? str(j, ['tier_display_name']) ?? 'Gói'} · ${integer(j, ['duration_months'], 1) * 30} ngày',
+      };
+}
+
+/// Signed form to open SePay. The fields must be sent in this order.
+class SePayCheckout {
+  SePayCheckout.fromJson(Json j)
+      : orderId = str(j, ['order.id']) ?? '',
+        url = str(j, ['checkoutUrl']) ?? '',
+        fields = maps(j, ['formFields']).map((f) => (f['name'].toString(), f['value']?.toString() ?? '')).toList();
+  final String orderId;
+  final String url;
+  final List<(String, String)> fields;
+}
+
+class Invoice {
+  Invoice.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        number_ = str(j, ['invoice_number']) ?? '',
+        orderId = str(j, ['payment_order_id']) ?? '',
+        subtotal = number(j, ['subtotal']) ?? 0,
+        tax = number(j, ['tax_amount']) ?? 0,
+        total = number(j, ['total_amount']) ?? 0,
+        currency = str(j, ['currency']) ?? 'VND',
+        paidAt = date(j, ['paid_at', 'issued_at']);
+  final String id, number_, orderId, currency;
+  final num subtotal, tax, total;
+  final DateTime? paidAt;
+}
+
+class PaymentReport {
+  PaymentReport.fromJson(Json j)
+      : orderId = str(j, ['payment_order_id']) ?? '',
+        subject = str(j, ['subject']) ?? '',
+        status = str(j, ['status']) ?? '',
+        resolution = str(j, ['resolution']);
+  final String orderId, subject, status;
+  final String? resolution;
+}
+
+class AiUsage {
+  AiUsage.fromJson(Json j)
+      : feature = featureLabel(str(j, ['feature_code']) ?? ''),
+        tokens = integer(j, ['total_tokens']),
+        success = j['success'] != false,
+        createdAt = date(j, ['created_at']);
+  final String feature;
+  final int tokens;
+  final bool success;
+  final DateTime? createdAt;
+}
+
+// ---- Notifications, support, assistant ----
+
 class AppNotification {
-  AppNotification({required this.id, required this.title, required this.content, required this.isRead, this.type, this.referenceType, this.referenceId, this.createdAt});
-  final String id;
-  final String title;
-  final String content;
+  AppNotification.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        type = str(j, ['type']) ?? '',
+        title = str(j, ['title']) ?? '',
+        content = str(j, ['content']) ?? '',
+        isRead = flag(j, ['is_read']),
+        referenceType = str(j, ['reference_type'])?.toUpperCase(),
+        referenceId = str(j, ['reference_id']),
+        createdAt = date(j, ['created_at']);
+  final String id, type, title, content;
   final bool isRead;
-  final String? type;
-  final String? referenceType;
-  final String? referenceId;
+  final String? referenceType, referenceId;
   final DateTime? createdAt;
-
-  factory AppNotification.fromJson(Json j) => AppNotification(
-        id: str(j, ['id']) ?? '',
-        title: str(j, ['title']) ?? '',
-        content: str(j, ['content']) ?? '',
-        isRead: flag(j, ['is_read']),
-        type: str(j, ['type']),
-        referenceType: str(j, ['reference_type'])?.toUpperCase(),
-        referenceId: str(j, ['reference_id']),
-        createdAt: date(j, ['created_at']),
-      );
 }
 
-/// A signed-in device (refresh token still valid), GET /me/sessions.
-class LoginSession {
-  LoginSession({required this.id, this.createdAt, this.expiresAt});
-  final String id;
-  final DateTime? createdAt;
-  final DateTime? expiresAt;
-
-  factory LoginSession.fromJson(Json j) =>
-      LoginSession(id: str(j, ['id']) ?? '', createdAt: date(j, ['created_at']), expiresAt: date(j, ['expires_at']));
+class Announcement {
+  Announcement.fromJson(Json j)
+      : title = str(j, ['title']) ?? '',
+        content = str(j, ['content']) ?? '',
+        publishedAt = date(j, ['publish_at', 'created_at']);
+  final String title, content;
+  final DateTime? publishedAt;
 }
 
 class TicketMessage {
-  TicketMessage({required this.id, required this.content, required this.senderId, this.senderName, this.createdAt});
-  final String id;
+  TicketMessage({required this.content, required this.mine, this.senderName, this.createdAt});
   final String content;
-  final String senderId;
+  final bool mine;
   final String? senderName;
   final DateTime? createdAt;
 }
 
-/// Support ticket; the detail call also returns its `messages`.
+/// The web writes the related feature as the first line of the description.
+const ticketFeaturePrefix = 'Tính năng liên quan: ';
+
 class SupportTicket {
-  SupportTicket({
-    required this.id,
-    required this.subject,
-    required this.status,
-    required this.ownerId,
-    this.category,
-    this.description,
-    this.createdAt,
-    this.messages = const [],
-  });
-  final String id;
-  final String subject;
+  SupportTicket._({required this.id, required this.subject, required this.status, required this.category, required this.createdAt, required this.feature, required this.messages});
+
+  factory SupportTicket.fromJson(Json j) {
+    final owner = str(j, ['user_id']);
+    var body = str(j, ['description']) ?? '';
+    String? feature;
+    if (body.startsWith(ticketFeaturePrefix)) {
+      final lines = body.split('\n');
+      feature = lines.first.substring(ticketFeaturePrefix.length).trim();
+      body = lines.skip(1).join('\n').trim();
+    }
+    return SupportTicket._(
+      id: str(j, ['id']) ?? '',
+      subject: str(j, ['subject']) ?? '',
+      status: str(j, ['status']) ?? 'OPEN',
+      category: str(j, ['category']) ?? 'other',
+      createdAt: date(j, ['created_at']),
+      feature: feature,
+      messages: [
+        if (body.isNotEmpty) TicketMessage(content: body, mine: true, createdAt: date(j, ['created_at'])),
+        for (final m in maps(j, ['messages']))
+          TicketMessage(content: str(m, ['content']) ?? '', mine: str(m, ['sender_user_id']) == owner, senderName: str(m, ['full_name']) ?? 'CCV', createdAt: date(m, ['created_at'])),
+      ],
+    );
+  }
+
+  final String id, subject, category;
   final String status; // OPEN, IN_PROGRESS, RESOLVED, CLOSED
-  final String ownerId;
-  final String? category;
-  final String? description;
   final DateTime? createdAt;
+  final String? feature;
   final List<TicketMessage> messages;
 
-  bool get isClosed => status == 'CLOSED' || status == 'RESOLVED';
-
-  factory SupportTicket.fromJson(Json j) => SupportTicket(
-        id: str(j, ['id']) ?? '',
-        subject: str(j, ['subject']) ?? '—',
-        status: (str(j, ['status']) ?? 'OPEN').toUpperCase(),
-        ownerId: str(j, ['user_id']) ?? '',
-        category: str(j, ['category']),
-        description: str(j, ['description']),
-        createdAt: date(j, ['created_at']),
-        messages: maps(j, ['messages'])
-            .map((m) => TicketMessage(
-                  id: str(m, ['id']) ?? '',
-                  content: str(m, ['content']) ?? '',
-                  senderId: str(m, ['sender_user_id']) ?? '',
-                  senderName: str(m, ['full_name']),
-                  createdAt: date(m, ['created_at']),
-                ))
-            .toList(),
-      );
-}
-
-class ChatSource {
-  ChatSource({required this.label, this.url});
-  final String label;
-  final String? url;
+  bool get isClosed => status == 'CLOSED';
 }
 
 class ChatMessage {
-  ChatMessage({required this.id, required this.text, required this.fromUser, this.createdAt, this.sources = const []});
+  ChatMessage({required this.id, required this.text, required this.fromUser, this.createdAt, this.feedback, this.sources = const []});
+
+  factory ChatMessage.fromJson(Json j, [List<Json> sources = const []]) => ChatMessage(
+        id: str(j, ['id']) ?? '',
+        text: str(j, ['message_text']) ?? '',
+        fromUser: j['sender_type'] == 'USER',
+        createdAt: date(j, ['created_at']),
+        feedback: str(j, ['feedback']),
+        sources: [
+          for (final s in j['sources'] is List ? maps(j, ['sources']) : sources)
+            if (str(s, ['source_url']) case final url? when url.startsWith('http')) (str(s, ['source_label']) ?? url, url),
+        ],
+      );
   final String id;
   final String text;
   final bool fromUser;
   final DateTime? createdAt;
-  final List<ChatSource> sources;
-
-  factory ChatMessage.fromJson(Json j, [List<Json> sources = const []]) => ChatMessage(
-        id: str(j, ['id']) ?? '',
-        text: str(j, ['message_text', 'content']) ?? '',
-        fromUser: str(j, ['sender_type'])?.toUpperCase() == 'USER',
-        createdAt: date(j, ['created_at']),
-        sources: [...maps(j, ['sources']), ...sources]
-            .where((s) => str(s, ['source_url', 'source_label']) != null)
-            .map((s) => ChatSource(label: str(s, ['source_label', 'source_url'])!, url: str(s, ['source_url'])))
-            .toList(),
-      );
+  final String? feedback; // like | dislike
+  final List<(String, String)> sources;
 }
 
-/// AI career assistant conversation (/assistant/conversations).
 class ChatConversation {
-  ChatConversation({required this.id, required this.title, required this.status, this.jobId, this.resumeId, this.updatedAt, this.messages = const []});
-  final String id;
-  final String title;
-  final String status; // ACTIVE, ARCHIVED, CLOSED
-  final String? jobId;
-  final String? resumeId;
-  final DateTime? updatedAt;
-  final List<ChatMessage> messages;
+  ChatConversation._({required this.id, required this.title, required this.status, required this.jobId, required this.resumeId, required this.updatedAt, required this.messages});
 
   factory ChatConversation.fromJson(Json j) {
     final sources = maps(j, ['sources']);
-    return ChatConversation(
+    return ChatConversation._(
       id: str(j, ['id']) ?? '',
-      title: str(j, ['title']) ?? 'Trợ lý nghề nghiệp',
-      status: (str(j, ['status']) ?? 'ACTIVE').toUpperCase(),
+      title: str(j, ['title']) ?? 'Tư vấn nghề nghiệp',
+      status: str(j, ['status']) ?? 'ACTIVE',
       jobId: str(j, ['related_job_id']),
       resumeId: str(j, ['related_resume_id']),
-      updatedAt: date(j, ['last_message_at', 'updated_at', 'created_at']),
-      messages: maps(j, ['messages'])
-          .map((m) => ChatMessage.fromJson(m, sources.where((s) => s['message_id'] == m['id']).toList()))
-          .toList(),
+      updatedAt: date(j, ['last_message_at', 'updated_at']),
+      messages: [
+        for (final m in maps(j, ['messages']))
+          if (m['sender_type'] != 'SYSTEM') ChatMessage.fromJson(m, sources.where((s) => s['message_id'] == m['id']).toList()),
+      ],
     );
   }
+
+  final String id, title, status;
+  final String? jobId, resumeId;
+  final DateTime? updatedAt;
+  final List<ChatMessage> messages;
 }
 
-/// POST /jobs/{id}/ats: one CV scored against one job description.
-class AtsResult {
-  AtsResult({required this.score, this.strengths = const [], this.missingSkills = const [], this.suggestions = const [], this.createdAt});
-  final int score;
-  final List<String> strengths;
-  final List<String> missingSkills;
-  final List<String> suggestions;
-  final DateTime? createdAt;
-
-  factory AtsResult.fromJson(Json j) => AtsResult(
-        score: percent(number(j, ['ats_score', 'ats_report.overall_score'])),
-        strengths: strings(j, ['strengths_json', 'ats_report.strengths']),
-        missingSkills: strings(j, ['missing_skills_json', 'ats_report.missing_skills']),
-        suggestions: strings(j, ['improvement_suggestions_json', 'ats_report.suggestions']),
-        createdAt: date(j, ['created_at']),
-      );
-}
-
-class LearningResource {
-  LearningResource({required this.title, this.url, this.provider});
-  final String title;
-  final String? url;
-  final String? provider;
-}
-
-class RoadmapNode {
-  RoadmapNode({required this.id, required this.skill, required this.status, this.description, this.hours, this.order = 0, this.resources = const []});
-  final String id;
-  final String skill;
-  final String status; // not_started, in_progress, completed
-  final String? description;
-  final num? hours;
-  final num order;
-  final List<LearningResource> resources;
-}
-
-/// Learning roadmap for the skills a job needs (/roadmaps).
-class Roadmap {
-  Roadmap({required this.id, required this.title, required this.progress, this.jobId, this.totalHours, this.createdAt, this.outdated = false, this.nodes = const []});
-  final String id;
-  final String title;
-  final int progress;
-  final String? jobId;
-  final num? totalHours;
-  final DateTime? createdAt;
-  final bool outdated;
-  final List<RoadmapNode> nodes;
-
-  factory Roadmap.fromJson(Json j) {
-    final nodes = maps(j, ['nodes'])
-        .map((n) {
-          final status = str(n, ['status'])?.toLowerCase();
-          return RoadmapNode(
-            id: str(n, ['id']) ?? '',
-            skill: str(n, ['skill_name']) ?? '—',
-            status: status == 'in_progress' || status == 'completed' ? status! : 'not_started',
-            description: str(n, ['description']),
-            hours: number(n, ['estimated_hours']),
-            order: number(n, ['sequence_order']) ?? 0,
-            resources: maps(n, ['resources'])
-                .map((r) {
-                  final snap = r['resource_snapshot'] is Map ? Json.from(r['resource_snapshot'] as Map) : r;
-                  return LearningResource(
-                    title: str(snap, ['title', 'course_title', 'source_label', 'url']) ??
-                        str(r, ['title', 'course_title', 'source_label', 'url']) ??
-                        '—',
-                    url: str(snap, ['url', 'source_url', 'course_url']) ?? str(r, ['url', 'source_url', 'course_url']),
-                    provider: str(snap, ['provider', 'platform']) ?? str(r, ['provider', 'platform']),
-                  );
-                })
-                .toList(),
-          );
-        })
-        .toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
-    return Roadmap(
-      id: str(j, ['id']) ?? '',
-      title: str(j, ['title']) ?? 'Lộ trình học',
-      progress: (number(j, ['progress_percent']) ?? 0).round().clamp(0, 100),
-      jobId: str(j, ['market_job_id']),
-      totalHours: number(j, ['estimated_total_hours']),
-      createdAt: date(j, ['created_at']),
-      outdated: flag(j, ['is_outdated']),
-      nodes: nodes,
-    );
-  }
-}
-
-// =========================================================================
-// Extended Web-Parity Models (Consultations, Bookings, Wallet, Assessments, AI Tasks, Usage)
-// =========================================================================
-
-class ResumeTemplate {
-  ResumeTemplate({required this.id, required this.name, this.language = 'vi', this.allowedTierCodes = const []});
-  final String id;
-  final String name;
-  final String language;
-  final List<String> allowedTierCodes;
-
-  factory ResumeTemplate.fromJson(Json j) => ResumeTemplate(
-        id: str(j, ['id']) ?? '',
-        name: str(j, ['name', 'title']) ?? 'Template',
-        language: str(j, ['language']) ?? 'vi',
-        allowedTierCodes: strings(j, ['allowed_tier_codes']),
-      );
-}
-
-class ProfileAlignmentItem {
-  ProfileAlignmentItem({required this.criterion, required this.status, this.detail});
-  final String criterion;
-  final String status;
-  final String? detail;
-}
-
-class ProfileAlignment {
-  ProfileAlignment({required this.id, this.overallStatus, this.summary, this.isStale = false, this.items = const [], this.createdAt});
-  final String id;
-  final String? overallStatus;
-  final String? summary;
-  final bool isStale;
-  final List<ProfileAlignmentItem> items;
-  final DateTime? createdAt;
-
-  factory ProfileAlignment.fromJson(Json j) {
-    final norm = pick(j, ['normalized_json', 'result_json', 'alignment']) is Map
-        ? Json.from(pick(j, ['normalized_json', 'result_json', 'alignment']) as Map)
-        : j;
-    final critList = maps(norm, ['criteria', 'items']).map((c) => ProfileAlignmentItem(
-          criterion: str(c, ['criterion', 'label', 'key']) ?? '—',
-          status: (str(c, ['status']) ?? 'UNKNOWN').toUpperCase(),
-          detail: str(c, ['explanation', 'detail', 'message']),
-        ));
-    return ProfileAlignment(
-      id: str(j, ['id']) ?? '',
-      overallStatus: str(norm, ['overall_status', 'status']),
-      summary: str(norm, ['summary', 'overall_summary']),
-      isStale: flag(j, ['is_stale']),
-      items: critList.toList(),
-      createdAt: date(j, ['created_at']),
-    );
-  }
-}
-
-class ConsultationServicePack {
-  ConsultationServicePack({required this.id, required this.code, required this.name, required this.price, required this.sessionsCount, this.durationMinutes = 60, this.deliveryMode = 'LIVE'});
-  final String id;
-  final String code;
-  final String name;
-  final num price;
-  final int sessionsCount;
-  final int durationMinutes;
-  final String deliveryMode;
-
-  factory ConsultationServicePack.fromJson(Json j) => ConsultationServicePack(
-        id: str(j, ['id']) ?? '',
-        code: str(j, ['service_code', 'code']) ?? '',
-        name: str(j, ['display_name', 'name']) ?? 'Gói tư vấn',
-        price: number(j, ['price_vnd', 'price']) ?? 0,
-        sessionsCount: (number(j, ['sessions_count']) ?? 1).round(),
-        durationMinutes: (number(j, ['duration_minutes']) ?? 60).round(),
-        deliveryMode: (str(j, ['delivery_mode']) ?? 'LIVE').toUpperCase(),
-      );
-}
-
-class ConsultationOrder {
-  ConsultationOrder({required this.id, required this.serviceName, required this.status, required this.sessionsTotal, required this.sessionsRemaining, this.paymentOrderId, this.amount = 0, this.createdAt});
-  final String id;
-  final String serviceName;
-  final String status; // PENDING_PAYMENT, PAID, CANCELLED
-  final int sessionsTotal;
-  final int sessionsRemaining;
-  final String? paymentOrderId;
-  final num amount;
-  final DateTime? createdAt;
-
-  factory ConsultationOrder.fromJson(Json j) => ConsultationOrder(
-        id: str(j, ['id']) ?? '',
-        serviceName: str(j, ['service_name', 'service.display_name', 'service_code']) ?? 'Gói tư vấn',
-        status: (str(j, ['status']) ?? 'PENDING_PAYMENT').toUpperCase(),
-        sessionsTotal: (number(j, ['sessions_total']) ?? 1).round(),
-        sessionsRemaining: (number(j, ['sessions_remaining']) ?? 0).round(),
-        paymentOrderId: str(j, ['payment_order_id']),
-        amount: number(j, ['amount_vnd', 'total_amount', 'price']) ?? 0,
-        createdAt: date(j, ['created_at']),
-      );
-}
-
-class ConsultantSummary {
-  ConsultantSummary({required this.id, required this.fullName, this.bio, this.targetRoles = const [], this.avgRating, this.ratingCount = 0});
-  final String id;
-  final String fullName;
-  final String? bio;
-  final List<String> targetRoles;
-  final num? avgRating;
-  final int ratingCount;
-
-  factory ConsultantSummary.fromJson(Json j) => ConsultantSummary(
-        id: str(j, ['user_id', 'id']) ?? '',
-        fullName: str(j, ['full_name', 'name']) ?? 'Career Consultant',
-        bio: str(j, ['bio']),
-        targetRoles: strings(j, ['target_roles']),
-        avgRating: number(j, ['average_rating', 'avg_rating']),
-        ratingCount: (number(j, ['rating_count', 'reviews_count']) ?? 0).round(),
-      );
-}
-
-class ShiftSlot {
-  ShiftSlot({required this.startsAt, required this.endsAt, this.available = true});
-  final DateTime startsAt;
-  final DateTime endsAt;
-  final bool available;
-
-  factory ShiftSlot.fromJson(Json j) => ShiftSlot(
-        startsAt: date(j, ['starts_at', 'start_at', 'start']) ?? DateTime.now(),
-        endsAt: date(j, ['ends_at', 'end_at', 'end']) ?? DateTime.now().add(const Duration(minutes: 60)),
-        available: pick(j, ['available']) != false,
-      );
-}
-
-class ConsultationBooking {
-  ConsultationBooking({
-    required this.id,
-    required this.status,
-    required this.startsAt,
-    required this.endsAt,
-    this.threadId,
-    this.consultantName,
-    this.consultantId,
-    this.subject,
-    this.meetingStatus,
-    this.meetingUrl,
-    this.calendarEventUrl,
-    this.ratingScore,
-    this.ratingComment,
-  });
-  final String id;
-  final String status; // PENDING, ACCEPTED, DECLINED, CANCELLED, COMPLETED
-  final DateTime startsAt;
-  final DateTime endsAt;
-  final String? threadId;
-  final String? consultantName;
-  final String? consultantId;
-  final String? subject;
-  final String? meetingStatus;
-  final String? meetingUrl;
-  final String? calendarEventUrl;
-  final int? ratingScore;
-  final String? ratingComment;
-
-  factory ConsultationBooking.fromJson(Json j) => ConsultationBooking(
-        id: str(j, ['id']) ?? '',
-        status: (str(j, ['status']) ?? 'PENDING').toUpperCase(),
-        startsAt: date(j, ['starts_at']) ?? DateTime.now(),
-        endsAt: date(j, ['ends_at']) ?? DateTime.now(),
-        threadId: str(j, ['thread_id']),
-        consultantName: str(j, ['consultant_name']),
-        consultantId: str(j, ['consultant_user_id']),
-        subject: str(j, ['subject', 'candidate_note']),
-        meetingStatus: str(j, ['meeting_status'])?.toUpperCase(),
-        meetingUrl: str(j, ['meeting_url']),
-        calendarEventUrl: str(j, ['calendar_event_url']),
-        ratingScore: number(j, ['rating.rating', 'rating_score'])?.round(),
-        ratingComment: str(j, ['rating.comment', 'rating_comment']),
-      );
-}
-
-class ConsultationAdvice {
-  ConsultationAdvice({required this.status, this.cvSummary, this.careerDirection, this.salaryStrategy, this.interviewPrep, this.applicationStrategy, this.publishedAt});
-  final String status;
-  final String? cvSummary;
-  final String? careerDirection;
-  final String? salaryStrategy;
-  final String? interviewPrep;
-  final String? applicationStrategy;
-  final DateTime? publishedAt;
-
-  factory ConsultationAdvice.fromJson(Json j) {
-    final a = pick(j, ['advice_json', 'advice']) is Map ? Json.from(pick(j, ['advice_json', 'advice']) as Map) : j;
-    return ConsultationAdvice(
-      status: (str(j, ['status']) ?? 'PUBLISHED').toUpperCase(),
-      cvSummary: str(a, ['cv_advice.summary', 'cvSummary', 'cv_advice']),
-      careerDirection: str(a, ['career_positioning.summary', 'careerDirection', 'career_direction']),
-      salaryStrategy: str(a, ['salary_strategy.summary', 'salaryStrategy', 'salary_strategy']),
-      interviewPrep: str(a, ['interview_preparation.summary', 'interviewPrep', 'interview_preparation']),
-      applicationStrategy: str(a, ['application_strategy.summary', 'applicationStrategy', 'application_strategy']),
-      publishedAt: date(j, ['published_at']),
-    );
-  }
-}
-
-class TokenPack {
-  TokenPack({required this.id, required this.code, required this.name, required this.price, required this.tokenAmount});
-  final String id;
-  final String code;
-  final String name;
-  final num price;
-  final int tokenAmount;
-
-  factory TokenPack.fromJson(Json j) => TokenPack(
-        id: str(j, ['id']) ?? '',
-        code: str(j, ['tier_code', 'code']) ?? '',
-        name: str(j, ['display_name', 'name']) ?? 'Token Pack',
-        price: number(j, ['price_monthly', 'price']) ?? 0,
-        tokenAmount: (number(j, ['token_amount']) ?? 0).round(),
-      );
-}
-
-class TokenWallet {
-  TokenWallet({required this.balance});
-  final int balance;
-
-  factory TokenWallet.fromJson(Json j) => TokenWallet(
-        balance: (number(j, ['balance', 'wallet_balance']) ?? 0).round(),
-      );
-}
-
-class PaymentOrder {
-  PaymentOrder({required this.id, required this.productType, required this.status, required this.amount, this.createdAt});
-  final String id;
-  final String productType;
-  final String status;
-  final num amount;
-  final DateTime? createdAt;
-
-  factory PaymentOrder.fromJson(Json j) => PaymentOrder(
-        id: str(j, ['id']) ?? '',
-        productType: (str(j, ['product_type']) ?? 'SUBSCRIPTION').toUpperCase(),
-        status: (str(j, ['status']) ?? 'PENDING').toUpperCase(),
-        amount: number(j, ['amount', 'total_amount']) ?? 0,
-        createdAt: date(j, ['created_at']),
-      );
-}
-
-class AiUsageLog {
-  AiUsageLog({required this.id, required this.featureCode, required this.model, required this.totalTokens, required this.status, this.latencyMs, this.createdAt});
-  final String id;
-  final String featureCode;
-  final String model;
-  final int totalTokens;
-  final String status;
-  final int? latencyMs;
-  final DateTime? createdAt;
-
-  factory AiUsageLog.fromJson(Json j) => AiUsageLog(
-        id: str(j, ['id']) ?? '',
-        featureCode: str(j, ['feature_code']) ?? '—',
-        model: str(j, ['model']) ?? '—',
-        totalTokens: (number(j, ['total_tokens']) ?? 0).round(),
-        status: (str(j, ['status']) ?? 'SUCCESS').toUpperCase(),
-        latencyMs: number(j, ['latency_ms'])?.round(),
-        createdAt: date(j, ['created_at']),
-      );
-}
-
-class AssessmentQuestion {
-  AssessmentQuestion({required this.id, required this.prompt, required this.options, this.selectedOption, this.correctOption, this.explanation, this.skillName});
-  final String id;
-  final String prompt;
-  final Map<String, String> options;
-  final String? selectedOption;
-  final String? correctOption;
-  final String? explanation;
-  final String? skillName;
-
-  factory AssessmentQuestion.fromJson(Json j) {
-    final opts = <String, String>{};
-    final rawOpts = pick(j, ['options_json', 'options']);
-    if (rawOpts is Map) {
-      rawOpts.forEach((k, v) {
-        if (v != null) opts[k.toString()] = v.toString();
-      });
-    }
-    return AssessmentQuestion(
-      id: str(j, ['id']) ?? '',
-      prompt: str(j, ['question_text', 'prompt']) ?? '',
-      options: opts,
-      selectedOption: str(j, ['selected_option']),
-      correctOption: str(j, ['correct_option']),
-      explanation: str(j, ['explanation']),
-      skillName: str(j, ['skill_name']),
-    );
-  }
-}
-
-class AssessmentSession {
-  AssessmentSession({required this.id, required this.status, this.title, this.score, this.timeLimitSeconds = 900, this.questions = const [], this.createdAt});
-  final String id;
-  final String status; // in_progress, completed
-  final String? title;
-  final int? score;
-  final int timeLimitSeconds;
-  final List<AssessmentQuestion> questions;
-  final DateTime? createdAt;
-
-  factory AssessmentSession.fromJson(Json j) => AssessmentSession(
-        id: str(j, ['id']) ?? '',
-        status: (str(j, ['status']) ?? 'in_progress').toLowerCase(),
-        title: str(j, ['target_job_title', 'title']) ?? 'Skill Assessment',
-        score: number(j, ['overall_score', 'score'])?.round(),
-        timeLimitSeconds: (number(j, ['time_limit_seconds']) ?? 900).round(),
-        questions: maps(j, ['questions']).map(AssessmentQuestion.fromJson).toList(),
-        createdAt: date(j, ['created_at']),
-      );
-}
-
-class AiTaskItem {
-  AiTaskItem({required this.id, required this.kind, required this.status, this.resultId, this.errorMessage});
-  final String id;
-  final String kind;
-  final String status; // QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED
-  final String? resultId;
-  final String? errorMessage;
-
-  factory AiTaskItem.fromJson(Json j) => AiTaskItem(
-        id: str(j, ['id']) ?? '',
-        kind: (str(j, ['kind', 'task_type']) ?? 'AI').toUpperCase(),
-        status: (str(j, ['status']) ?? 'QUEUED').toUpperCase(),
-        resultId: str(j, ['assessment_id', 'roadmap_id', 'result_id']),
-        errorMessage: str(j, ['error_message']),
-      );
-}
-
-class SystemAnnouncement {
-  SystemAnnouncement({required this.id, required this.title, required this.content, this.publishedAt});
-  final String id;
-  final String title;
-  final String content;
-  final DateTime? publishedAt;
-
-  factory SystemAnnouncement.fromJson(Json j) => SystemAnnouncement(
-        id: str(j, ['id']) ?? '',
-        title: str(j, ['title']) ?? 'Thông báo',
-        content: str(j, ['content']) ?? '',
-        publishedAt: date(j, ['publish_at', 'published_at', 'created_at']),
-      );
-}
+/// Readable form of the backend's employment codes; free text stays as it is.
+String employmentLabel(String value, {required bool vi}) => switch (value.trim().toUpperCase().replaceAll('-', '_').replaceAll(' ', '_')) {
+      'FULL_TIME' => vi ? 'Toàn thời gian' : 'Full-time',
+      'PART_TIME' => vi ? 'Bán thời gian' : 'Part-time',
+      'CONTRACT' || 'CONTRACTOR' => vi ? 'Hợp đồng' : 'Contract',
+      'INTERN' || 'INTERNSHIP' => vi ? 'Thực tập' : 'Internship',
+      'HYBRID' => 'Hybrid',
+      'REMOTE' => vi ? 'Làm từ xa' : 'Remote',
+      _ => value,
+    };

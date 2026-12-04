@@ -1,298 +1,229 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
-import '../../core/api_client.dart';
 import '../../core/i18n.dart';
+import '../../core/theme.dart';
 import '../../data/models.dart';
+import '../../data/providers.dart';
 import '../../data/repository.dart';
+import '../../widgets/choice_fields.dart';
 import '../../widgets/kit.dart';
 
-final _draftsProvider = FutureProvider.autoDispose
-    .family<List<ApplicationDraft>, String?>(
-      (ref, jobId) =>
-          ref.watch(repositoryProvider).applicationDrafts(jobId: jobId),
-    );
-
-class ApplicationDraftsScreen extends ConsumerStatefulWidget {
+/// Letters for one job, or every letter when [jobId] is null.
+class ApplicationDraftsScreen extends ConsumerWidget {
   const ApplicationDraftsScreen({super.key, this.jobId});
   final String? jobId;
 
+  Future<void> _new(BuildContext context) =>
+      showAppSheet<void>(context, title: tr('Thư mới', 'New letter'), builder: (_) => _NewLetterSheet(jobId: jobId, page: context));
+
   @override
-  ConsumerState<ApplicationDraftsScreen> createState() =>
-      _ApplicationDraftsScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final drafts = applicationDraftsProvider(jobId);
+    final jobs = {for (final j in ref.watch(jobsProvider).value ?? const <Job>[]) j.id: j};
+    return DetailPage(
+      title: tr('Thư ứng tuyển', 'Application letters'),
+      onRefresh: () => ref.refresh(drafts.future),
+      bottom: BigButton(label: tr('Viết thư mới', 'Write a new letter'), onPressed: () => _new(context)),
+      children: [
+        AsyncView(
+          value: ref.watch(drafts),
+          onRetry: () => ref.invalidate(drafts),
+          data: (list) => list.isEmpty
+              ? EmptyBox(
+                  title: tr('Chưa có thư nào.', 'No letters yet.'),
+                  detail: tr('AI viết email và thư giới thiệu từ CV của bạn, hoặc bạn tự viết rồi nhờ AI nhận xét.',
+                      'AI writes an email and a cover letter from your CV, or write your own and ask AI to review it.'))
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (final d in list)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: AppCard(
+                        onTap: () => context.push('/applications/edit', extra: d),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Tag(d.isEmail ? 'Email' : tr('Thư giới thiệu', 'Cover letter'), tone: TagTone.brand),
+                            const Spacer(),
+                            BodyText(relativeDate(d.updatedAt), size: 12, color: AppColors.muted),
+                          ]),
+                          const SizedBox(height: 8),
+                          Text(jobs[d.jobId]?.title ?? (d.subject.isEmpty ? tr('Thư ứng tuyển', 'Application letter') : d.subject), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                          const SizedBox(height: 4),
+                          Text(d.body.trim().isEmpty ? tr('Chưa có nội dung', 'Empty') : d.body.trim(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.muted)),
+                        ]),
+                      ),
+                    ),
+                ]),
+        ),
+      ],
+    );
+  }
 }
 
-class _ApplicationDraftsScreenState
-    extends ConsumerState<ApplicationDraftsScreen> {
-  bool _generating = false;
+class _NewLetterSheet extends ConsumerStatefulWidget {
+  const _NewLetterSheet({required this.page, this.jobId});
+  final BuildContext page;
+  final String? jobId;
+  @override
+  ConsumerState<_NewLetterSheet> createState() => _NewLetterSheetState();
+}
 
-  Future<void> _generate() async {
-    setState(() => _generating = true);
-    try {
-      final resumes = (await ref.read(
-        resumesProvider.future,
-      )).where((cv) => cv.status == 'READY').toList();
-      if (!mounted) return;
-      if (resumes.isEmpty) {
-        toast(
-          context,
-          tr('Cần ít nhất một CV đã xác nhận.', 'Confirm a CV first.'),
-        );
-        return;
-      }
-      final choice = await showDialog<({String resumeId, String language})>(
-        context: context,
-        builder: (context) {
-          var resume = resumes.firstWhere(
-            (cv) => cv.isPrimary,
-            orElse: () => resumes.first,
-          );
-          var language = AppLanguage.vi.value ? 'vi' : 'en';
-          return StatefulBuilder(
-            builder: (context, setDialogState) => AlertDialog(
-              title: Text(
-                tr('Tạo bản nháp ứng tuyển', 'Generate application drafts'),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: resume.id,
-                    items: [
-                      for (final cv in resumes)
-                        DropdownMenuItem(
-                          value: cv.id,
-                          child: Text(cv.name, overflow: TextOverflow.ellipsis),
-                        ),
-                    ],
-                    onChanged: (id) => setDialogState(
-                      () => resume = resumes.firstWhere((cv) => cv.id == id),
-                    ),
-                  ),
-                  DropdownButton<String>(
-                    isExpanded: true,
-                    value: language,
-                    items: const [
-                      DropdownMenuItem(value: 'vi', child: Text('Tiếng Việt')),
-                      DropdownMenuItem(value: 'en', child: Text('English')),
-                    ],
-                    onChanged: (value) =>
-                        setDialogState(() => language = value!),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: Text(tr('Hủy', 'Cancel')),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(context, (
-                    resumeId: resume.id,
-                    language: language,
-                  )),
-                  child: Text(tr('Tạo bản nháp', 'Generate')),
-                ),
-              ],
-            ),
-          );
-        },
-      );
-      if (choice == null || !mounted) return;
-      final drafts = await ref
-          .read(repositoryProvider)
-          .generateApplicationDrafts(
-            widget.jobId!,
-            choice.resumeId,
-            choice.language,
-          );
-      if (!mounted) return;
-      ref.invalidate(_draftsProvider);
-      final email = drafts.where((draft) => draft.isEmail).firstOrNull;
-      if (email != null) await _edit(email);
-    } catch (error) {
-      if (mounted) toast(context, ApiException.from(error).message);
-    } finally {
-      if (mounted) setState(() => _generating = false);
-    }
+class _NewLetterSheetState extends ConsumerState<_NewLetterSheet> {
+  late String? _jobId = widget.jobId;
+  String? _resumeId;
+  String _language = apiLanguage;
+  bool _busy = false;
+  Object? _error;
+
+  void _open(ApplicationDraft draft) {
+    Navigator.of(context).pop();
+    if (widget.page.mounted) widget.page.push('/applications/edit', extra: draft);
   }
 
-  Future<void> _edit(ApplicationDraft draft) async {
-    final changed = await Navigator.of(
-      context,
-    ).push<bool>(MaterialPageRoute(builder: (_) => _DraftEditor(draft: draft)));
-    if (changed == true && mounted) ref.invalidate(_draftsProvider);
+  Future<void> _generate(String resumeId) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final drafts = await ref.read(repositoryProvider).generateApplicationDrafts(_jobId!, resumeId, _language);
+      ref.invalidate(applicationDraftsProvider);
+      final first = drafts.where((d) => d.isEmail).firstOrNull ?? drafts.firstOrNull;
+      if (!mounted) return;
+      first == null ? Navigator.of(context).pop() : _open(first);
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final drafts = ref.watch(_draftsProvider(widget.jobId));
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Hỗ trợ ứng tuyển', 'Application help'))),
-      body: ScreenList(
-        children: [
-          if (widget.jobId != null)
-            BigButton(
-              label: tr(
-                'AI viết bản nháp ứng tuyển',
-                'Generate application drafts',
-              ),
-              busy: _generating,
-              onPressed: _generate,
-            ),
-          if (widget.jobId == null)
-            Text(
-              tr(
-                'Mở một việc làm để tạo bản nháp mới.',
-                'Open a job to generate new drafts.',
-              ),
-            ),
-          drafts.when(
-            loading: () => const Skeleton(),
-            error: (error, _) => ErrorBox(
-              error: error,
-              onRetry: () => ref.invalidate(_draftsProvider(widget.jobId)),
-            ),
-            data: (items) => items.isEmpty
-                ? Text(tr('Chưa có bản nháp đã lưu.', 'No saved drafts.'))
-                : ListGroup(
-                    children: [
-                      for (final draft in items)
-                        ListRowTile(
-                          icon: draft.isEmail
-                              ? Icons.mail_outline
-                              : Icons.description_outlined,
-                          title: _draftTitle(draft),
-                          detail: draft.content.split('\n').first,
-                          onTap: () => _edit(draft),
-                        ),
-                    ],
-                  ),
-          ),
-        ],
+    final resumeId = _resumeId ?? readyResumes(ref.watch(resumesProvider).value ?? const []).firstOrNull?.id;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      JobField(label: tr('Việc làm', 'Job'), value: _jobId, onChanged: (v) => setState(() => _jobId = v)),
+      const SizedBox(height: 16),
+      ResumeField(label: 'CV', value: resumeId, onChanged: (v) => setState(() => _resumeId = v)),
+      const SizedBox(height: 16),
+      FieldLabel(tr('Ngôn ngữ của thư', 'Letter language')),
+      Row(children: [
+        Pill(label: 'Tiếng Việt', active: _language == 'vi', onTap: () => setState(() => _language = 'vi')),
+        const SizedBox(width: 8),
+        Pill(label: 'English', active: _language == 'en', onTap: () => setState(() => _language = 'en')),
+      ]),
+      const SizedBox(height: 20),
+      if (_error != null) ...[ErrorBox(error: _error!), const SizedBox(height: 16)],
+      if (_busy) ...[AiWaiting(tr('AI đang viết email và thư giới thiệu…', 'AI is writing the email and cover letter…')), const SizedBox(height: 16)],
+      BigButton(label: tr('AI viết giúp', 'Write with AI'), busy: _busy, onPressed: _jobId == null || resumeId == null ? null : () => _generate(resumeId)),
+      const SizedBox(height: 10),
+      BigButton(
+        label: tr('Tự viết', 'Write it myself'),
+        tone: ButtonTone.secondary,
+        onPressed: _jobId == null || _busy
+            ? null
+            : () => _open(ApplicationDraft(
+                id: 'local-${DateTime.now().microsecondsSinceEpoch}', isEmail: true, subject: '', body: '', jobId: _jobId!, resumeId: resumeId, updatedAt: DateTime.now())),
       ),
-    );
+    ]);
   }
 }
 
-String _draftTitle(ApplicationDraft draft) => draft.isEmail
-    ? tr('Email ứng tuyển', 'Application email')
-    : tr('Thư xin việc', 'Cover letter');
-
-class _DraftEditor extends ConsumerStatefulWidget {
-  const _DraftEditor({required this.draft});
+class ApplicationEditScreen extends ConsumerStatefulWidget {
+  const ApplicationEditScreen({super.key, required this.draft});
   final ApplicationDraft draft;
-
   @override
-  ConsumerState<_DraftEditor> createState() => _DraftEditorState();
+  ConsumerState<ApplicationEditScreen> createState() => _ApplicationEditScreenState();
 }
 
-class _DraftEditorState extends ConsumerState<_DraftEditor> {
-  final _subject = TextEditingController();
-  final _content = TextEditingController();
+class _ApplicationEditScreenState extends ConsumerState<ApplicationEditScreen> {
+  late final _subject = TextEditingController(text: widget.draft.subject);
+  late final _body = TextEditingController(text: widget.draft.body);
   bool _saving = false;
   bool _reviewing = false;
-  String? _reviewResult;
+  String? _review;
+  Object? _error;
 
-  @override
-  void initState() {
-    super.initState();
-    final text = widget.draft.content;
-    final separator = widget.draft.isEmail ? text.indexOf('\n\n') : -1;
-    _subject.text = separator < 0 ? '' : text.substring(0, separator);
-    _content.text = separator < 0 ? text : text.substring(separator + 2);
-  }
+  ApplicationDraft get _draft => ApplicationDraft(
+      id: widget.draft.id, isEmail: widget.draft.isEmail, subject: _subject.text, body: _body.text, jobId: widget.draft.jobId, resumeId: widget.draft.resumeId, updatedAt: DateTime.now());
 
   @override
   void dispose() {
     _subject.dispose();
-    _content.dispose();
+    _body.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
-    if (_content.text.trim().isEmpty) {
-      toast(context, tr('Nhập nội dung bản nháp.', 'Enter the draft content.'));
-      return;
-    }
     setState(() => _saving = true);
     try {
-      final subject = _subject.text.trim();
-      await ref
-          .read(repositoryProvider)
-          .saveApplicationDraft(
-            widget.draft.id,
-            subject.isEmpty ? _content.text : '$subject\n\n${_content.text}',
-          );
-      if (mounted) Navigator.pop(context, true);
-    } catch (error) {
-      if (mounted) toast(context, ApiException.from(error).message);
+      await ref.read(repositoryProvider).saveApplicationDraft(ref.read(userIdProvider) ?? '', _draft);
+      ref.invalidate(applicationDraftsProvider);
+      if (!mounted) return;
+      toast(context, tr('Đã lưu thư.', 'Letter saved.'));
+      context.pop();
+    } catch (e) {
+      if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
-  Future<void> _review() async {
-    final text = _content.text.trim();
-    if (text.isEmpty) {
-      toast(context, tr('Nhập nội dung bản nháp.', 'Enter the draft content.'));
-      return;
-    }
-    final subject = _subject.text.trim();
-    final full = subject.isEmpty ? text : '$subject\n\n$text';
-    setState(() => _reviewing = true);
+  Future<void> _askReview() async {
+    setState(() {
+      _reviewing = true;
+      _error = null;
+    });
     try {
-      final feedback = await ref.read(repositoryProvider).reviewApplicationEmail(content: full);
-      if (mounted) setState(() => _reviewResult = feedback);
-    } catch (error) {
-      if (mounted) toast(context, ApiException.from(error).message);
+      final review = await ref.read(repositoryProvider).reviewApplication(_draft.content, apiLanguage);
+      if (mounted) setState(() => _review = review);
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _reviewing = false);
     }
   }
 
+  Future<void> _delete() async {
+    if (!await confirm(context, title: tr('Xóa thư này?', 'Delete this letter?'), body: tr('Không lấy lại được.', 'This cannot be undone.'), action: tr('Xóa', 'Delete'))) return;
+    await ref.read(repositoryProvider).deleteLocalDraft(ref.read(userIdProvider) ?? '', widget.draft.id);
+    ref.invalidate(applicationDraftsProvider);
+    if (mounted) context.pop();
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_draftTitle(widget.draft))),
-    body: ScreenList(
-      children: [
-        if (widget.draft.isEmail)
-          TextField(
-            controller: _subject,
-            enabled: !_saving && !_reviewing,
-            decoration: InputDecoration(
-              labelText: tr('Tiêu đề email', 'Subject'),
-            ),
-          ),
-        TextField(
-          controller: _content,
-          enabled: !_saving && !_reviewing,
-          minLines: 8,
-          maxLines: null,
-          decoration: InputDecoration(labelText: tr('Nội dung', 'Content')),
+  Widget build(BuildContext context) {
+    final empty = _body.text.trim().isEmpty;
+    return DetailPage(
+      title: widget.draft.isEmail ? tr('Email ứng tuyển', 'Application email') : tr('Thư giới thiệu', 'Cover letter'),
+      actions: [
+        IconButton(
+          tooltip: tr('Sao chép', 'Copy'),
+          icon: const Icon(Icons.copy_outlined),
+          onPressed: empty
+              ? null
+              : () async {
+                  await Clipboard.setData(ClipboardData(text: _draft.content));
+                  if (context.mounted) toast(context, tr('Đã sao chép.', 'Copied.'));
+                },
         ),
-        BigButton(
-          label: tr('Lưu bản nháp', 'Save draft'),
-          busy: _saving,
-          onPressed: _save,
-        ),
-        BigButton(
-          label: tr('AI nhận xét bản nháp', 'AI review draft'),
-          tone: ButtonTone.secondary,
-          icon: Icons.auto_awesome_outlined,
-          busy: _reviewing,
-          onPressed: _review,
-        ),
-        if (_reviewResult != null)
-          AppCard(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr('Nhận xét của AI', 'AI review'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-              const SizedBox(height: 8),
-              SelectableText(_reviewResult!, style: const TextStyle(fontSize: 13, height: 1.5)),
-            ]),
-          ),
+        // The backend has no delete call; only letters kept on this phone can go.
+        if (widget.draft.isLocal) IconButton(tooltip: tr('Xóa', 'Delete'), icon: const Icon(Icons.delete_outline), onPressed: _delete),
       ],
-    ),
-  );
+      bottom: BigButton(label: tr('Lưu', 'Save'), busy: _saving, onPressed: empty ? null : _save),
+      children: [
+        if (widget.draft.isEmail) LabeledField(label: tr('Tiêu đề email', 'Email subject'), controller: _subject),
+        LabeledField(label: tr('Nội dung', 'Content'), controller: _body, minLines: 12, maxLines: null, keyboardType: TextInputType.multiline, onChanged: (_) => setState(() {})),
+        if (widget.draft.isLocal) BodyText(tr('Thư bạn tự viết chỉ lưu trên điện thoại này.', 'Letters you write yourself stay on this phone only.'), size: 13, color: AppColors.muted),
+        if (_reviewing)
+          AiWaiting(tr('AI đang đọc thư…', 'AI is reading your letter…'))
+        else
+          BigButton(label: tr('Nhờ AI nhận xét', 'Ask AI to review'), tone: ButtonTone.secondary, onPressed: empty ? null : _askReview),
+        if (_error != null) ErrorBox(error: _error!),
+        if (_review != null) Section(title: tr('Nhận xét của AI', 'AI review'), children: [Markdown(_review!)]),
+      ],
+    );
+  }
 }

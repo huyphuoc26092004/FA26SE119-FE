@@ -1,35 +1,14 @@
-/// Helpers for reading backend JSON without crashing on small shape
-/// differences (wrapped `data` envelope, Spring `Page` objects, renamed keys).
+/// Helpers for reading backend JSON. They follow the same rules as the web
+/// app's `candidateMappers.ts`, so both apps show the same values.
 typedef Json = Map<String, dynamic>;
 
-/// Strips a `{ success, data }` / `{ data }` envelope if present.
-dynamic unwrap(dynamic body) {
-  if (body is Map && body.containsKey('data') && body.length <= 5) {
-    return body['data'];
-  }
-  return body;
-}
+/// Rows of a JSON array response.
+List<Json> asList(dynamic body) =>
+    body is List ? body.whereType<Map>().map((e) => Json.from(e)).toList() : const [];
 
-/// Returns the list inside a response: a bare list, a Spring page
-/// (`content`), or common keys like `items` / `results`.
-List<Json> asList(dynamic body) {
-  final b = unwrap(body);
-  if (b is List) return b.whereType<Map>().map((e) => Json.from(e)).toList();
-  if (b is Map) {
-    for (final k in const ['content', 'items', 'results', 'data', 'records']) {
-      final v = b[k];
-      if (v is List) return v.whereType<Map>().map((e) => Json.from(e)).toList();
-    }
-  }
-  return const [];
-}
+Json asMap(dynamic body) => body is Map ? Json.from(body) : <String, dynamic>{};
 
-Json asMap(dynamic body) {
-  final b = unwrap(body);
-  return b is Map ? Json.from(b) : <String, dynamic>{};
-}
-
-/// First non-null value among [keys]. Supports dotted paths (`company.name`).
+/// First non-empty value among [keys]. Supports dotted paths (`tier.display_name`).
 dynamic pick(Json j, List<String> keys) {
   for (final k in keys) {
     dynamic cur = j;
@@ -41,11 +20,10 @@ dynamic pick(Json j, List<String> keys) {
   return null;
 }
 
+/// Trimmed text, or null when missing or blank.
 String? str(Json j, List<String> keys) {
-  final v = pick(j, keys);
-  if (v == null) return null;
-  if (v is Map) return (v['name'] ?? v['title'] ?? v['label'])?.toString();
-  return v.toString();
+  final text = pick(j, keys)?.toString().trim();
+  return text == null || text.isEmpty ? null : text;
 }
 
 num? number(Json j, List<String> keys) {
@@ -55,41 +33,27 @@ num? number(Json j, List<String> keys) {
   return null;
 }
 
-bool flag(Json j, List<String> keys) {
-  final v = pick(j, keys);
-  return v == true || v == 'true';
+int integer(Json j, List<String> keys, [int fallback = 0]) => number(j, keys)?.round() ?? fallback;
+
+bool flag(Json j, List<String> keys) => pick(j, keys) == true;
+
+/// Strings from `["a"]` or from objects, whose shape varies in AI results.
+List<String> texts(dynamic value) {
+  if (value is! List) return const [];
+  return value
+      .map((e) => e is Map
+          ? e['name'] ?? e['skill'] ?? e['skill_name'] ?? e['title'] ?? e['text'] ?? e['description'] ?? e['reason']
+          : e)
+      .map((e) => e?.toString().trim() ?? '')
+      .where((e) => e.isNotEmpty)
+      .toList();
 }
 
-/// List of strings from either `["a","b"]` or `[{name:"a"}, …]`.
-List<String> strings(Json j, List<String> keys) {
-  final v = pick(j, keys);
-  if (v is List) {
-    return v
-        .map((e) => e is Map ? (e['name'] ?? e['skill_name'] ?? e['title'] ?? e['message'] ?? e['description'] ?? e['text'] ?? e['issue']) : e)
-        .where((e) => e != null && e.toString().isNotEmpty)
-        .map((e) => e.toString())
-        .toList();
-  }
-  if (v is String && v.trim().isNotEmpty) {
-    return v.split(RegExp(r'\n|;|•')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
-  }
-  return const [];
-}
+List<String> strings(Json j, List<String> keys) => texts(pick(j, keys));
 
-List<Json> maps(Json j, List<String> keys) {
-  final v = pick(j, keys);
-  if (v is List) return v.whereType<Map>().map((e) => Json.from(e)).toList();
-  return const [];
-}
+List<Json> maps(Json j, List<String> keys) => asList(pick(j, keys));
 
 DateTime? date(Json j, List<String> keys) {
   final v = pick(j, keys);
   return v is String ? DateTime.tryParse(v)?.toLocal() : null;
-}
-
-/// Scores may arrive as 0–1 or 0–100; always return 0–100.
-int percent(num? v) {
-  if (v == null) return 0;
-  final p = v <= 1 ? v * 100 : v;
-  return p.round().clamp(0, 100);
 }

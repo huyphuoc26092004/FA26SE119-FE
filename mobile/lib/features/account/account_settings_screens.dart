@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
-import '../../data/repository.dart';
+import '../../data/providers.dart';
 import '../../widgets/kit.dart';
 import '../auth/auth_controller.dart';
+import '../auth/auth_screens.dart';
 
-Widget _label(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-    );
-
-/// Name and GitHub link (PUT /me).
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
   @override
@@ -21,8 +17,8 @@ class EditProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
-  late final _name = TextEditingController(text: ref.read(authProvider).user?.name ?? '');
-  late final _github = TextEditingController(text: ref.read(authProvider).user?.githubUrl ?? '');
+  late final _name = TextEditingController(text: ref.read(authProvider).user?.name);
+  late final _github = TextEditingController(text: ref.read(authProvider).user?.githubUrl);
   bool _busy = false;
 
   @override
@@ -33,53 +29,32 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   }
 
   Future<void> _save() async {
-    final user = ref.read(authProvider).user;
     setState(() => _busy = true);
     try {
-      await ref.read(repositoryProvider).updateMe(
-            fullName: _name.text,
-            githubUrl: _github.text,
-            avatarUrl: user?.avatarUrl,
-            language: user?.preferredLanguage,
-          );
+      await ref.read(repositoryProvider).updateMe(ref.read(authProvider).user!, fullName: _name.text, githubUrl: _github.text);
       await ref.read(authProvider.notifier).reloadUser();
-      if (mounted) {
-        toast(context, tr('Đã lưu hồ sơ', 'Profile saved'));
-        Navigator.of(context).pop();
-      }
+      if (!mounted) return;
+      toast(context, tr('Đã lưu.', 'Saved.'));
+      context.pop();
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) showError(context, e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final email = ref.watch(authProvider).user?.email ?? '';
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Thông tin cá nhân', 'Personal info'))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        _label('Email'),
-        TextField(controller: TextEditingController(text: email), enabled: false),
-        const SizedBox(height: 16),
-        _label(tr('Họ và tên', 'Full name')),
-        TextField(controller: _name, onChanged: (_) => setState(() {})),
-        const SizedBox(height: 16),
-        _label('GitHub'),
-        TextField(
-          controller: _github,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(hintText: 'https://github.com/…'),
-        ),
-        const SizedBox(height: 24),
-        BigButton(label: tr('Lưu', 'Save'), busy: _busy, onPressed: _name.text.trim().isEmpty ? null : _save),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => DetailPage(
+        title: tr('Thông tin tài khoản', 'Account details'),
+        bottom: BigButton(label: tr('Lưu', 'Save'), busy: _busy, onPressed: _name.text.trim().isEmpty ? null : _save),
+        children: [
+          LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name, onChanged: (_) => setState(() {})),
+          PickField(label: 'Email', value: ref.watch(authProvider).user?.email, onTap: null),
+          LabeledField(label: 'GitHub', controller: _github, hint: 'https://github.com/…', keyboardType: TextInputType.url),
+        ],
+      );
 }
 
-/// PUT /me/password; the backend wants 10–72 characters.
 class ChangePasswordScreen extends ConsumerStatefulWidget {
   const ChangePasswordScreen({super.key});
   @override
@@ -89,42 +64,36 @@ class ChangePasswordScreen extends ConsumerStatefulWidget {
 class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   final _current = TextEditingController();
   final _next = TextEditingController();
-  final _confirm = TextEditingController();
+  final _repeat = TextEditingController();
   bool _busy = false;
-  String? _error;
+  Object? _error;
 
   @override
   void dispose() {
-    _current.dispose();
-    _next.dispose();
-    _confirm.dispose();
+    for (final c in [_current, _next, _repeat]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
   Future<void> _save() async {
-    if (_next.text.length < 10) {
-      setState(() => _error = tr('Mật khẩu mới cần ít nhất 10 ký tự.', 'The new password needs at least 10 characters.'));
-      return;
-    }
-    if (_next.text != _confirm.text) {
-      setState(() => _error = tr('Hai mật khẩu mới không giống nhau.', 'The new passwords do not match.'));
-      return;
-    }
+    final problem = newPasswordProblem(_next.text) ?? (_next.text != _repeat.text ? tr('Hai mật khẩu chưa giống nhau.', 'The passwords do not match.') : null);
+    if (problem != null) return setState(() => _error = ApiException(problem));
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
       await ref.read(repositoryProvider).changePassword(_current.text, _next.text);
-      if (mounted) {
-        toast(context, tr('Đã đổi mật khẩu', 'Password changed'));
-        Navigator.of(context).pop();
-      }
+      // Every session was just ended by the backend: sign in again with the new password.
+      final email = ref.read(authProvider).user!.email;
+      final password = _next.text;
+      final auth = ref.read(authProvider.notifier);
+      if (mounted) toast(context, tr('Đã đổi mật khẩu. Các thiết bị khác đã đăng xuất.', 'Password changed. Other devices were signed out.'));
+      await auth.login(email, password).catchError((_) => auth.forget());
+      if (mounted) context.pop();
     } catch (e) {
-      final err = ApiException.from(e);
-      if (mounted) {
-        setState(() => _error = err.status == 401 ? tr('Mật khẩu hiện tại không đúng.', 'The current password is wrong.') : err.message);
-      }
+      if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -132,95 +101,62 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = _current.text.isNotEmpty && _next.text.isNotEmpty && _confirm.text.isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Đổi mật khẩu', 'Change password'))),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
-        _label(tr('Mật khẩu hiện tại', 'Current password')),
-        TextField(controller: _current, obscureText: true, onChanged: (_) => setState(() {})),
-        const SizedBox(height: 16),
-        _label(tr('Mật khẩu mới', 'New password')),
-        TextField(
-          controller: _next,
-          obscureText: true,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(hintText: tr('Ít nhất 10 ký tự', 'At least 10 characters')),
-        ),
-        const SizedBox(height: 16),
-        _label(tr('Nhập lại mật khẩu mới', 'Repeat new password')),
-        TextField(controller: _confirm, obscureText: true, onChanged: (_) => setState(() {})),
-        const SizedBox(height: 16),
-        if (_error != null) ...[
-          Text(_error!, style: const TextStyle(color: AppColors.danger, fontSize: 14)),
-          const SizedBox(height: 16),
-        ],
-        BigButton(label: tr('Đổi mật khẩu', 'Change password'), busy: _busy, onPressed: ready ? _save : null),
-      ]),
+    void refresh(String _) => setState(() {});
+    return DetailPage(
+      title: tr('Đổi mật khẩu', 'Change password'),
+      bottom: BigButton(
+        label: tr('Đổi mật khẩu', 'Change password'),
+        busy: _busy,
+        onPressed: [_current, _next, _repeat].any((c) => c.text.isEmpty) ? null : _save,
+      ),
+      children: [
+        PasswordField(label: tr('Mật khẩu hiện tại', 'Current password'), controller: _current, onChanged: refresh),
+        PasswordField(label: tr('Mật khẩu mới', 'New password'), hint: tr('Ít nhất 10 ký tự', 'At least 10 characters'), controller: _next, isNew: true, onChanged: refresh),
+        PasswordField(label: tr('Nhập lại mật khẩu mới', 'Repeat new password'), controller: _repeat, isNew: true, onChanged: refresh),
+        if (_error != null) ErrorBox(error: _error!),
+      ],
     );
   }
 }
 
-/// Signed-in devices; signing one out revokes its refresh token.
 class SessionsScreen extends ConsumerWidget {
   const SessionsScreen({super.key});
 
-  String _date(DateTime? d) => d == null
-      ? '—'
-      : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year} '
-          '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(sessionsProvider);
-    return Scaffold(
-      appBar: AppBar(title: Text(tr('Phiên đăng nhập', 'Sign-in sessions'))),
-      body: ScreenList(
-        onRefresh: () async => ref.invalidate(sessionsProvider),
+  Widget build(BuildContext context, WidgetRef ref) => DetailPage(
+        title: tr('Phiên đăng nhập', 'Signed-in sessions'),
+        onRefresh: () => ref.refresh(sessionsProvider.future),
         children: [
-          Text(
-            tr('Mỗi dòng là một thiết bị đang đăng nhập. Đăng xuất một phiên lạ nếu bạn không nhận ra nó.',
-                'Each row is a signed-in device. Sign out any session you do not recognise.'),
-            style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.muted),
+          BodyText(
+            tr('Mỗi dòng là một lần đăng nhập còn hiệu lực trên web hoặc ứng dụng. Kết thúc phiên bạn không nhận ra.',
+                'Each row is an active sign-in on the web or app. End any you do not recognise.'),
+            color: AppColors.muted,
           ),
-          ...async.when(
-            loading: () => [const Skeleton(rows: 2)],
-            error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(sessionsProvider))],
-            data: (list) => list.isEmpty
-                ? [EmptyBox(title: tr('Không có phiên nào.', 'No sessions.'))]
-                : [
-                    ListGroup(children: [
-                      for (final s in list)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-                          child: Row(children: [
-                            const Icon(Icons.devices_outlined, color: AppColors.brand),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Text('${tr('Đăng nhập', 'Signed in')} ${_date(s.createdAt)}', style: const TextStyle(fontSize: 14)),
-                                Text('${tr('Hết hạn', 'Expires')} ${_date(s.expiresAt)}',
-                                    style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                              ]),
-                            ),
-                            TextButton(
-                              style: TextButton.styleFrom(foregroundColor: AppColors.danger),
-                              onPressed: () async {
-                                try {
-                                  await ref.read(repositoryProvider).revokeSession(s.id);
-                                  ref.invalidate(sessionsProvider);
-                                } catch (e) {
-                                  if (context.mounted) toast(context, ApiException.from(e).message);
-                                }
-                              },
-                              child: Text(tr('Đăng xuất', 'Sign out')),
-                            ),
-                          ]),
+          AsyncView(
+            value: ref.watch(sessionsProvider),
+            onRetry: () => ref.invalidate(sessionsProvider),
+            data: (sessions) => sessions.isEmpty
+                ? EmptyBox(title: tr('Không có phiên nào.', 'No sessions.'))
+                : ListGroup(children: [
+                    for (final s in sessions)
+                      ListTile(
+                        title: Text(tr('Đăng nhập lúc ${formatDateTime(s.createdAt)}', 'Signed in ${formatDateTime(s.createdAt)}'), style: const TextStyle(fontSize: 15)),
+                        subtitle: Text(tr('Hết hạn ${formatDate(s.expiresAt)}', 'Expires ${formatDate(s.expiresAt)}'), style: const TextStyle(color: AppColors.muted)),
+                        trailing: TextButton(
+                          style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+                          onPressed: () async {
+                            try {
+                              await ref.read(repositoryProvider).revokeSession(s.id);
+                              ref.invalidate(sessionsProvider);
+                            } catch (e) {
+                              if (context.mounted) showError(context, e);
+                            }
+                          },
+                          child: Text(tr('Kết thúc', 'End')),
                         ),
-                    ]),
-                  ],
+                      ),
+                  ]),
           ),
         ],
-      ),
-    );
-  }
+      );
 }

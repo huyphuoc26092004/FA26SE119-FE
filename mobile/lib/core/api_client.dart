@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'api_errors.dart';
 import 'config.dart';
+import 'i18n.dart';
 import 'json.dart';
 
 /// Access + refresh tokens, kept in the platform keystore.
@@ -37,32 +40,59 @@ class TokenStore {
 
 /// Readable message for any failed call.
 class ApiException implements Exception {
-  ApiException(this.message, {this.status});
+  ApiException(this.message, {this.status, this.detail});
   final String message;
   final int? status;
+
+  /// The backend's original English text, for callers that branch on it.
+  final String? detail;
+
+  /// The candidate ran out of AI tokens or needs a paid plan.
+  bool get needsPlan =>
+      detail != null && ['quota exceeded', 'A paid AI plan', 'Feature unavailable in this subscription'].any(detail!.contains);
+
   @override
   String toString() => message;
 
   static ApiException from(Object e) {
     if (e is ApiException) return e;
-    if (e is DioException) {
-      final res = e.response;
-      if (res == null) {
-        return ApiException('Không kết nối được máy chủ (${AppConfig.apiBaseUrl}).');
-      }
-      final data = res.data;
-      String? msg;
-      if (data is Map) {
-        final errs = data['errors'];
-        if (errs is List && errs.isNotEmpty) {
-          msg = errs.map((x) => x is Map ? (x['message'] ?? x['defaultMessage'] ?? x.toString()) : x.toString()).join('; ');
-        }
-        msg ??= (data['message'] ?? data['detail'] ?? data['error'] ?? data['title'])?.toString();
-      }
-      if (res.statusCode == 503) msg ??= 'Tính năng AI đang tắt trên máy chủ.';
-      return ApiException(msg ?? 'Lỗi ${res.statusCode}', status: res.statusCode);
+    if (e is! DioException) return ApiException(e.toString());
+    final vi = AppLanguage.vi.value;
+    final res = e.response;
+    if (res == null) {
+      return ApiException(switch (e.type) {
+        DioExceptionType.cancel => tr('Yêu cầu đã được hủy.', 'Request cancelled.'),
+        DioExceptionType.receiveTimeout || DioExceptionType.sendTimeout =>
+          tr('Yêu cầu xử lý quá lâu. Vui lòng thử lại sau.', 'This is taking too long. Try again later.'),
+        _ => tr('Không kết nối được hệ thống. Kiểm tra mạng rồi thử lại.', 'Cannot reach the server. Check your connection.'),
+      });
     }
-    return ApiException(e.toString());
+    if (res.statusCode == 409 && e.requestOptions.path == '/auth/register') {
+      return ApiException(
+        tr('Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.', 'This email already has an account.'),
+        status: 409,
+      );
+    }
+    var data = res.data;
+    // Download calls ask for bytes, so their error body arrives as bytes too.
+    if (data is List<int>) {
+      try {
+        data = jsonDecode(utf8.decode(data));
+      } catch (_) {
+        data = null;
+      }
+    }
+    String? detail;
+    if (data is Map) {
+      final errors = data['errors'];
+      if (errors is List && errors.isNotEmpty) return ApiException(errors.join('\n'), status: res.statusCode);
+      detail = data['detail']?.toString();
+    }
+    return ApiException(
+      detail == null || detail.isEmpty ? tr('Có lỗi xảy ra (${res.statusCode}).', 'Something went wrong (${res.statusCode}).') : translateApiError(detail, vi: vi),
+      status: res.statusCode,
+      detail: detail,
+    );
   }
 }
 
@@ -96,11 +126,19 @@ class ApiClient {
         try {
           await _refresh();
           req.extra['retried'] = true;
+          // A multipart body can only be sent once.
+          if (req.data is FormData) req.data = (req.data as FormData).clone();
           req.headers['Authorization'] = 'Bearer ${tokens.access}';
           handler.resolve(await dio.fetch(req));
+        } on DioException catch (retryError) {
+          // Only a rejected refresh token ends the session; a dropped connection must not sign the user out.
+          final status = retryError.response?.statusCode ?? 0;
+          if (retryError.requestOptions.path == '/auth/refresh' && const [400, 401, 403].contains(status)) {
+            await tokens.clear();
+            onSessionExpired();
+          }
+          handler.next(retryError);
         } catch (_) {
-          await tokens.clear();
-          onSessionExpired();
           handler.next(error);
         }
       },
@@ -122,17 +160,35 @@ class ApiClient {
           options: Options(extra: {'noAuth': true}),
         );
         final body = asMap(res.data);
-        final access = str(body, ['accessToken', 'access_token', 'token']);
+        final access = str(body, ['accessToken']);
         if (access == null) throw ApiException('Phiên đăng nhập đã hết hạn');
-        await tokens.save(access, str(body, ['refreshToken', 'refresh_token']));
+        await tokens.save(access, str(body, ['refreshToken']));
       } finally {
         _refreshing = null;
       }
     }();
   }
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) =>
-      _wrap(() => dio.get(path, queryParameters: query));
+  /// Phones drop connections when they switch network or wake up, so reads are
+  /// tried again twice before the person sees an error.
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) => _wrap(() async {
+        for (final wait in const [500, 1500]) {
+          try {
+            return await dio.get(path, queryParameters: query);
+          } on DioException catch (e) {
+            final dropped = e.type == DioExceptionType.unknown || e.type == DioExceptionType.connectionError;
+            if (e.response != null || !dropped) rethrow;
+            await Future<void>.delayed(Duration(milliseconds: wait));
+          }
+        }
+        return dio.get(path, queryParameters: query);
+      });
+
+  Future<List<int>> getBytes(String path) async => List<int>.from(await _wrap(() => dio.get<List<int>>(
+        path,
+        options: Options(responseType: ResponseType.bytes, headers: {'Accept': 'application/pdf, application/problem+json'}),
+      )));
+
   /// [timeout] overrides the 60 s receive limit for longer AI tasks.
   Future<dynamic> post(String path, {Object? data, bool auth = true, Duration? timeout}) =>
       _wrap(() => dio.post(path,
