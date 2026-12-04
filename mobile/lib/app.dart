@@ -6,6 +6,7 @@ import 'core/i18n.dart';
 import 'core/theme.dart';
 import 'features/account/account_screen.dart';
 import 'features/account/account_settings_screens.dart';
+import 'features/account/career_profile_edit_screen.dart';
 import 'features/assistant/assistant_screens.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/login_screen.dart';
@@ -14,6 +15,7 @@ import 'features/home/home_screen.dart';
 import 'features/jobs/application_drafts_screen.dart';
 import 'features/jobs/job_detail_screen.dart';
 import 'features/jobs/jobs_screen.dart';
+import 'features/learning/assessment_screens.dart';
 import 'features/learning/roadmap_screens.dart';
 import 'features/notifications/notifications_screen.dart';
 import 'features/plans/plans_screen.dart';
@@ -70,11 +72,21 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/resumes/:id', builder: (_, s) => ResumeDetailScreen(resumeId: s.pathParameters['id']!)),
       GoRoute(path: '/resumes/:id/edit', builder: (_, s) => ResumeDetailScreen(resumeId: s.pathParameters['id']!, edit: true)),
       GoRoute(path: '/consultations/new', builder: (_, _) => const NewConsultationScreen()),
-      GoRoute(path: '/consultations/:id', builder: (_, s) => ConsultationDetailScreen(id: s.pathParameters['id']!)),
+      GoRoute(
+        path: '/consultations/:id',
+        builder: (_, s) => ConsultationDetailScreen(
+          id: s.pathParameters['id']!,
+          legacy: s.uri.queryParameters['legacy'] == '1',
+        ),
+      ),
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
       GoRoute(path: '/account/profile', builder: (_, _) => const EditProfileScreen()),
+      GoRoute(path: '/account/career-profile', builder: (_, _) => const CareerProfileEditScreen()),
       GoRoute(path: '/account/password', builder: (_, _) => const ChangePasswordScreen()),
       GoRoute(path: '/account/sessions', builder: (_, _) => const SessionsScreen()),
+      GoRoute(path: '/assessments', builder: (_, _) => const AssessmentListScreen()),
+      GoRoute(path: '/assessments/:id', builder: (_, s) => SkillTestScreen(id: s.pathParameters['id']!)),
+      GoRoute(path: '/usage', builder: (_, _) => const UsageHistoryScreen()),
       GoRoute(path: '/assistant', builder: (_, _) => const AssistantListScreen()),
       GoRoute(path: '/assistant/:id', builder: (_, s) => AssistantChatScreen(id: s.pathParameters['id']!)),
       GoRoute(path: '/roadmaps', builder: (_, _) => const RoadmapListScreen()),

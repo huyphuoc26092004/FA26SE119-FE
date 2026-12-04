@@ -1,21 +1,29 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
+import '../../core/config.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/repository.dart';
 import '../../widgets/kit.dart';
-import '../auth/auth_controller.dart';
 
-/// Consultation threads are OPEN or CLOSED; an open one without a
-/// consultant is still waiting for the admin to assign someone.
-(String, TagTone) consultationStatus(Consultation c, {bool hasConsultant = false}) {
-  if (c.isClosed) return (tr('Đã đóng', 'Closed'), TagTone.neutral);
-  if (!hasConsultant) return (tr('Chờ phân công', 'Waiting'), TagTone.warn);
-  return (tr('Đang tư vấn', 'In progress'), TagTone.brand);
+(String, TagTone) bookingStatusTag(String status) {
+  switch (status.toUpperCase()) {
+    case 'ACCEPTED':
+      return (tr('Đã xác nhận', 'Confirmed'), TagTone.brand);
+    case 'COMPLETED':
+      return (tr('Hoàn thành', 'Completed'), TagTone.brand);
+    case 'DECLINED':
+    case 'CANCELLED':
+      return (tr('Đã hủy', 'Cancelled'), TagTone.neutral);
+    default:
+      return (tr('Chờ xác nhận', 'Pending'), TagTone.warn);
+  }
 }
 
 class ConsultationsScreen extends ConsumerWidget {
@@ -23,274 +31,540 @@ class ConsultationsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(consultationsProvider);
+    final bookingsAsync = ref.watch(consultationBookingsProvider);
+    final ordersAsync = ref.watch(consultationOrdersProvider);
+    final servicesAsync = ref.watch(consultationServicesProvider);
+    final legacyAsync = ref.watch(consultationsProvider);
+    final fmt = NumberFormat.decimalPattern(AppLanguage.locale);
+
+    final totalCredits = ordersAsync.value
+            ?.where((o) => o.status == 'PAID')
+            .fold<int>(0, (sum, o) => sum + o.sessionsRemaining) ??
+        0;
+
     return ScreenList(
-      onRefresh: () async => ref.invalidate(consultationsProvider),
+      onRefresh: () async {
+        ref.invalidate(consultationBookingsProvider);
+        ref.invalidate(consultationOrdersProvider);
+        ref.invalidate(consultationServicesProvider);
+        ref.invalidate(consultationsProvider);
+      },
       children: [
         AppCard(
           dark: true,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(tr('Tư vấn nghề nghiệp', 'Career advice'),
+            Text(tr('Tư vấn nghề nghiệp 1-1', '1-on-1 Career Consultation'),
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500, color: Colors.white)),
             const SizedBox(height: 6),
             Text(
-              tr('Gửi câu hỏi về CV, định hướng hay phỏng vấn. Quản trị viên sẽ phân công một cố vấn trả lời bạn.',
-                  'Ask about your CV, career path or interviews. An admin assigns an advisor to reply.'),
+              tr('Mua gói lượt tư vấn qua SePay, chọn ca làm việc của cố vấn và tham gia qua Google Meet.',
+                  'Buy session packs via SePay, book consultant shift slots and join via Google Meet.'),
               style: TextStyle(fontSize: 13, height: 1.5, color: Colors.white.withValues(alpha: .8)),
             ),
+            const SizedBox(height: 12),
+            Tag('${tr('Lượt còn lại:', 'Credits left:')} $totalCredits', tone: TagTone.brand),
           ]),
         ),
-        BigButton(label: tr('Gửi yêu cầu tư vấn', 'Request a session'), onPressed: () => context.push('/consultations/new')),
-        SectionTitle(tr('Yêu cầu của bạn', 'Your requests')),
-        ...async.when(
+        Row(children: [
+          Expanded(
+            child: BigButton(
+              label: tr('Đặt lịch tư vấn', 'Book a session'),
+              onPressed: () => context.push('/consultations/new'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: OutlinedButton(
+              onPressed: () => _openBuyPackSheet(context, ref, servicesAsync.value ?? const [], fmt),
+              child: Text(tr('Mua gói lượt', 'Buy pack')),
+            ),
+          ),
+        ]),
+        if ((ordersAsync.value ?? const []).where((o) => o.status == 'PENDING_PAYMENT').isNotEmpty) ...[
+          SectionTitle(tr('Đơn chờ thanh toán', 'Pending pack orders')),
+          for (final o in ordersAsync.value!.where((x) => x.status == 'PENDING_PAYMENT'))
+            AppCard(
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(o.serviceName, style: const TextStyle(fontWeight: FontWeight.w500)),
+                    Text('${fmt.format(o.amount)} VND', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                  ]),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    try {
+                      await ref.read(repositoryProvider).cancelConsultationOrder(o.id);
+                      ref.invalidate(consultationOrdersProvider);
+                    } catch (e) {
+                      if (context.mounted) showError(context, e);
+                    }
+                  },
+                  child: Text(tr('Hủy', 'Cancel')),
+                ),
+                FilledButton(
+                  onPressed: () => _launchWebConsultations(context),
+                  child: Text(tr('Thanh toán', 'Pay')),
+                ),
+              ]),
+            ),
+        ],
+        SectionTitle(tr('Lịch hẹn của bạn', 'Your sessions')),
+        ...bookingsAsync.when(
           loading: () => [const Skeleton(rows: 2)],
-          error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(consultationsProvider))],
+          error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(consultationBookingsProvider))],
           data: (list) => list.isEmpty
-              ? [EmptyBox(title: tr('Bạn chưa gửi yêu cầu nào.', 'You have not sent any request yet.'))]
+              ? [EmptyBox(title: tr('Bạn chưa có lịch hẹn tư vấn nào.', 'You have not booked any session yet.'))]
               : [
-                  for (final c in list)
+                  for (final b in list)
                     AppCard(
-                      onTap: () => context.push('/consultations/${c.id}'),
+                      onTap: () => context.push('/consultations/${b.id}'),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Expanded(child: Text(c.topic, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, height: 1.3))),
-                          const SizedBox(width: 12),
+                        Row(children: [
+                          Expanded(
+                            child: Text(b.subject ?? tr('Phiên tư vấn 1-1', '1-on-1 Session'),
+                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                          ),
+                          const SizedBox(width: 8),
                           Builder(builder: (_) {
-                            final (label, tone) = consultationStatus(c, hasConsultant: c.consultantId != null);
-                            return Tag(label, tone: tone);
+                            final (lbl, tone) = bookingStatusTag(b.status);
+                            return Tag(lbl, tone: tone);
                           }),
                         ]),
-                        if (c.goal != null) ...[
-                          const SizedBox(height: 6),
-                          Text(c.goal!, maxLines: 2, overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.muted)),
+                        const SizedBox(height: 6),
+                        Text(
+                          '${DateFormat('dd/MM/yyyy HH:mm').format(b.startsAt)} – ${DateFormat('HH:mm').format(b.endsAt)}'
+                          '${b.consultantName == null ? '' : ' • ${b.consultantName}'}',
+                          style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                        ),
+                        if (b.meetingUrl != null && b.status == 'ACCEPTED') ...[
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () => launchUrl(Uri.parse(b.meetingUrl!), mode: LaunchMode.externalApplication),
+                            icon: const Icon(Icons.videocam_outlined, size: 18),
+                            label: Text(tr('Tham gia Google Meet', 'Join Google Meet')),
+                          ),
                         ],
-                        const Divider(height: 24),
-                        Text(relativeDate(c.createdAt), style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
                       ]),
                     ),
                 ],
         ),
+        if ((legacyAsync.value ?? const []).isNotEmpty) ...[
+          SectionTitle(tr('Lịch sử trao đổi cũ (chỉ đọc)', 'Legacy threads (read-only)')),
+          for (final c in legacyAsync.value!)
+            AppCard(
+              onTap: () => context.push('/consultations/${c.id}?legacy=1'),
+              child: Row(children: [
+                Expanded(child: Text(c.topic, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500))),
+                Tag(c.status, tone: TagTone.neutral),
+              ]),
+            ),
+        ],
       ],
+    );
+  }
+
+  void _launchWebConsultations(BuildContext context) {
+    launchUrl(Uri.parse('${AppConfig.webUrl}/candidate/consultations'), mode: LaunchMode.externalApplication);
+  }
+
+  void _openBuyPackSheet(BuildContext context, WidgetRef ref, List<ConsultationServicePack> packs, NumberFormat fmt) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(tr('Chọn gói lượt tư vấn', 'Choose consultation pack'), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 12),
+            if (packs.isEmpty) Text(tr('Chưa có gói khả dụng.', 'No active packs available.')),
+            for (final p in packs)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(p.name),
+                subtitle: Text('${p.sessionsCount} ${tr('lượt', 'sessions')} • ${p.durationMinutes} ${tr('phút', 'min')}'),
+                trailing: FilledButton(
+                  onPressed: () async {
+                    Navigator.pop(ctx);
+                    try {
+                      await ref.read(repositoryProvider).createConsultationOrder(p.id);
+                      ref.invalidate(consultationOrdersProvider);
+                      if (context.mounted) {
+                        toast(context, tr('Đã tạo đơn. Mở web để hoàn tất thanh toán SePay.', 'Order created. Complete SePay checkout on web.'));
+                        _launchWebConsultations(context);
+                      }
+                    } catch (e) {
+                      if (context.mounted) showError(context, e);
+                    }
+                  },
+                  child: Text('${fmt.format(p.price)} đ'),
+                ),
+              ),
+          ]),
+        ),
+      ),
     );
   }
 }
 
+/// Web-aligned slot booking screen (Target Role -> Consultant -> Shift Slot -> READY CV -> Submit).
 class NewConsultationScreen extends ConsumerStatefulWidget {
   const NewConsultationScreen({super.key});
   @override
-  ConsumerState<NewConsultationScreen> createState() => _NewConsultationScreenState();
+  ConsumerState<NewConsultationScreen> createState() => _NewConsultationState();
 }
 
-class _NewConsultationScreenState extends ConsumerState<NewConsultationScreen> {
+class _NewConsultationState extends ConsumerState<NewConsultationScreen> {
+  String _role = '';
+  String? _consultantId;
+  DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
+  List<ShiftSlot> _slots = const [];
+  ShiftSlot? _pickedSlot;
+  String? _creditOrderId;
+  String? _resumeId;
+  String? _jobId;
   final _subject = TextEditingController();
-  final _description = TextEditingController();
-  bool _busy = false;
+  final _note = TextEditingController();
+  bool _loadingSlots = false;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _subject.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSlots() async {
+    if (_consultantId == null) return;
+    setState(() {
+      _loadingSlots = true;
+      _pickedSlot = null;
+    });
+    try {
+      final start = DateTime(_selectedDate.year, _selectedDate.month, _selectedDate.day);
+      final end = start.add(const Duration(days: 1));
+      final list = await ref.read(repositoryProvider).consultantSlots(_consultantId!, from: start, to: end);
+      if (mounted) setState(() => _slots = list.where((s) => s.available).toList());
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _loadingSlots = false);
+    }
+  }
 
   Future<void> _submit() async {
-    setState(() => _busy = true);
+    if (_consultantId == null || _pickedSlot == null || _creditOrderId == null || _resumeId == null) {
+      showError(context, ApiException(tr('Chọn cố vấn, khung giờ, gói lượt và CV READY.', 'Select consultant, slot, credit pack and READY CV.')));
+      return;
+    }
+    setState(() => _submitting = true);
     try {
-      final c = await ref.read(repositoryProvider).createConsultation(
+      final b = await ref.read(repositoryProvider).createConsultationBooking(
+            consultantId: _consultantId!,
+            creditOrderId: _creditOrderId!,
+            startsAt: _pickedSlot!.startsAt,
+            resumeId: _resumeId!,
+            jobId: _jobId,
             subject: _subject.text.trim(),
-            description: _description.text.trim(),
+            note: _note.text.trim(),
           );
-      ref.invalidate(consultationsProvider);
-      if (mounted) context.pushReplacement('/consultations/${c.id}');
+      ref.invalidate(consultationBookingsProvider);
+      ref.invalidate(consultationOrdersProvider);
+      if (mounted) context.go('/consultations/${b.id}');
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) showError(context, e);
     } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(tr('Yêu cầu tư vấn', 'New request'))),
-        body: ListView(padding: const EdgeInsets.all(16), children: [
-          Text(tr('Chủ đề', 'Subject'), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _subject,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(hintText: tr('Ví dụ: Góp ý CV Frontend', 'e.g. Review my frontend CV')),
-          ),
-          const SizedBox(height: 16),
-          Text(tr('Bạn cần hỗ trợ gì?', 'What do you need help with?'), style: const TextStyle(fontSize: 13, color: AppColors.muted)),
-          const SizedBox(height: 6),
-          TextField(controller: _description, minLines: 5, maxLines: 10, onChanged: (_) => setState(() {})),
-          const SizedBox(height: 24),
-          BigButton(
-            label: tr('Gửi yêu cầu', 'Send request'),
-            busy: _busy,
-            onPressed: _subject.text.trim().isEmpty || _description.text.trim().isEmpty ? null : _submit,
-          ),
-        ]),
-      );
-}
-
-class ConsultationDetailScreen extends ConsumerStatefulWidget {
-  const ConsultationDetailScreen({super.key, required this.id});
-  final String id;
-  @override
-  ConsumerState<ConsultationDetailScreen> createState() => _ConsultationDetailScreenState();
-}
-
-class _ConsultationDetailScreenState extends ConsumerState<ConsultationDetailScreen> {
-  final _input = TextEditingController();
-  bool _sending = false;
-
-  Future<void> _send() async {
-    final text = _input.text.trim();
-    if (text.isEmpty) return;
-    setState(() => _sending = true);
-    try {
-      await ref.read(repositoryProvider).sendMessage(widget.id, text);
-      _input.clear();
-      ref.invalidate(messagesProvider(widget.id));
-    } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  Future<void> _close() async {
-    Navigator.of(context).pop();
-    try {
-      await ref.read(repositoryProvider).closeConsultation(widget.id);
-      ref.invalidate(consultationProvider(widget.id));
-      ref.invalidate(consultationsProvider);
-    } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final me = ref.watch(authProvider).user?.id;
-    final thread = ref.watch(consultationProvider(widget.id));
-    final messages = ref.watch(messagesProvider(widget.id));
-    final closed = thread.value?.isClosed ?? false;
+    final consultants = ref.watch(consultantsProvider(_role.isEmpty ? null : _role));
+    final orders = (ref.watch(consultationOrdersProvider).value ?? const []).where((o) => o.status == 'PAID' && o.sessionsRemaining > 0).toList();
+    final readyResumes = (ref.watch(resumesProvider).value ?? const []).where((r) => r.status == 'READY').toList();
+    final jobs = ref.watch(jobsProvider('')).value ?? const [];
+
+    _creditOrderId ??= orders.firstOrNull?.id;
+    _resumeId ??= readyResumes.firstWhere((r) => r.isPrimary, orElse: () => readyResumes.firstOrNull ?? Resume(id: '', name: '', status: '')).id;
+    if (_resumeId == '') _resumeId = null;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(thread.value?.topic ?? tr('Tư vấn', 'Consultation'), maxLines: 1, overflow: TextOverflow.ellipsis),
-        actions: [
-          IconButton(
-            tooltip: tr('Tải lại', 'Refresh'),
-            icon: const Icon(Icons.refresh),
-            onPressed: () => ref.invalidate(messagesProvider(widget.id)),
-          ),
-          if (thread.hasValue && !closed)
-            IconButton(
-              tooltip: tr('Đóng yêu cầu', 'Close request'),
-              icon: const Icon(Icons.check_circle_outline),
-              onPressed: () => showActionSheet(
-                context,
-                title: tr('Đóng yêu cầu này?', 'Close this request?'),
-                body: tr('Sau khi đóng, hai bên không gửi tin nhắn được nữa.', 'Once closed, no more messages can be sent.'),
-                actions: [
-                  BigButton(label: tr('Đóng yêu cầu', 'Close request'), onPressed: _close),
-                  BigButton(label: tr('Huỷ', 'Cancel'), tone: ButtonTone.secondary, onPressed: () => Navigator.of(context).pop()),
-                ],
-              ),
+      appBar: AppBar(title: Text(tr('Đặt lịch tư vấn', 'Book consultation'))),
+      body: ScreenList(
+        children: [
+          if (orders.isEmpty)
+            AppCard(
+              child: Text(tr('Bạn chưa có lượt tư vấn nào còn hiệu lực. Hãy quay lại mua gói lượt qua SePay trước khi đặt lịch.',
+                  'You have no remaining session credits. Purchase a pack via SePay first.')),
             ),
+          if (readyResumes.isEmpty)
+            AppCard(
+              child: Text(tr('Cần ít nhất 1 CV ở trạng thái READY để đính kèm khi đặt lịch.',
+                  'At least one READY CV is required when booking.')),
+            ),
+          DropdownButtonFormField<String>(
+            initialValue: _role,
+            decoration: InputDecoration(labelText: tr('Lĩnh vực mục tiêu', 'Target role')),
+            items: [
+              DropdownMenuItem(value: '', child: Text(tr('Tất cả cố vấn', 'All roles'))),
+              const DropdownMenuItem(value: 'backend', child: Text('Backend')),
+              const DropdownMenuItem(value: 'frontend', child: Text('Frontend')),
+              const DropdownMenuItem(value: 'fullstack', child: Text('Fullstack')),
+              const DropdownMenuItem(value: 'qa', child: Text('QA / Tester')),
+              const DropdownMenuItem(value: 'devops', child: Text('DevOps')),
+              const DropdownMenuItem(value: 'business analyst', child: Text('Business Analyst')),
+            ],
+            onChanged: (v) {
+              setState(() {
+                _role = v ?? '';
+                _consultantId = null;
+                _slots = const [];
+              });
+            },
+          ),
+          consultants.when(
+            loading: () => const Skeleton(rows: 1),
+            error: (e, _) => ErrorBox(error: e),
+            data: (list) => DropdownButtonFormField<String>(
+              initialValue: list.any((c) => c.id == _consultantId) ? _consultantId : null,
+              decoration: InputDecoration(labelText: tr('Chọn cố vấn', 'Choose consultant')),
+              items: [
+                for (final c in list)
+                  DropdownMenuItem(
+                    value: c.id,
+                    child: Text('${c.fullName}${c.avgRating != null ? ' (★ ${c.avgRating})' : ''}'),
+                  ),
+              ],
+              onChanged: (v) {
+                setState(() => _consultantId = v);
+                _loadSlots();
+              },
+            ),
+          ),
+          Row(children: [
+            Expanded(child: Text('${tr('Ngày hẹn:', 'Date:')} ${DateFormat('dd/MM/yyyy').format(_selectedDate)}')),
+            TextButton.icon(
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: _selectedDate,
+                  firstDate: DateTime.now(),
+                  lastDate: DateTime.now().add(const Duration(days: 90)),
+                );
+                if (picked != null) {
+                  setState(() => _selectedDate = picked);
+                  await _loadSlots();
+                }
+              },
+              icon: const Icon(Icons.calendar_today, size: 16),
+              label: Text(tr('Chọn ngày', 'Pick date')),
+            ),
+          ]),
+          if (_loadingSlots) const LinearProgressIndicator(),
+          if (!_loadingSlots && _consultantId != null)
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _slots.isEmpty
+                  ? [Text(tr('Không còn khung giờ trống trong ngày này.', 'No available slots on this date.'), style: const TextStyle(color: AppColors.muted))]
+                  : [
+                      for (final s in _slots)
+                        ChoiceChip(
+                          label: Text('${DateFormat('HH:mm').format(s.startsAt)}–${DateFormat('HH:mm').format(s.endsAt)}'),
+                          selected: _pickedSlot?.startsAt == s.startsAt,
+                          onSelected: (_) => setState(() => _pickedSlot = s),
+                        ),
+                    ],
+            ),
+          if (orders.isNotEmpty)
+            DropdownButtonFormField<String>(
+              initialValue: _creditOrderId,
+              decoration: InputDecoration(labelText: tr('Gói lượt sử dụng', 'Credit pack')),
+              items: [for (final o in orders) DropdownMenuItem(value: o.id, child: Text('${o.serviceName} (${o.sessionsRemaining} ${tr('lượt', 'left')})'))],
+              onChanged: (v) => setState(() => _creditOrderId = v),
+            ),
+          if (readyResumes.isNotEmpty)
+            DropdownButtonFormField<String>(
+              initialValue: _resumeId,
+              decoration: InputDecoration(labelText: tr('CV đính kèm (bắt buộc)', 'Attached READY CV')),
+              items: [for (final r in readyResumes) DropdownMenuItem(value: r.id, child: Text(r.name))],
+              onChanged: (v) => setState(() => _resumeId = v),
+            ),
+          if (jobs.isNotEmpty)
+            DropdownButtonFormField<String?>(
+              initialValue: _jobId,
+              decoration: InputDecoration(labelText: tr('Việc làm đính kèm (tùy chọn)', 'Optional target job')),
+              items: [
+                DropdownMenuItem<String?>(value: null, child: Text(tr('Không đính kèm', 'None'))),
+                for (final j in jobs.take(25)) DropdownMenuItem<String?>(value: j.id, child: Text('${j.title} — ${j.company}', overflow: TextOverflow.ellipsis)),
+              ],
+              onChanged: (v) => setState(() => _jobId = v),
+            ),
+          TextField(controller: _subject, decoration: InputDecoration(labelText: tr('Chủ đề buổi tư vấn', 'Session topic'))),
+          TextField(controller: _note, maxLines: 3, decoration: InputDecoration(labelText: tr('Ghi chú cho cố vấn', 'Notes for consultant'))),
+          BigButton(label: tr('Xác nhận đặt lịch (trừ 1 lượt)', 'Request session · Use 1 credit'), busy: _submitting, onPressed: _submit),
         ],
       ),
-      body: Column(children: [
-        Expanded(
-          child: messages.when(
-            loading: () => const Center(child: CircularProgressIndicator(color: AppColors.brand)),
-            error: (e, _) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: ErrorBox(error: e, onRetry: () => ref.invalidate(messagesProvider(widget.id))),
-            ),
-            data: (list) => RefreshIndicator(
-              color: AppColors.brand,
-              onRefresh: () async => ref.invalidate(messagesProvider(widget.id)),
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (thread.value?.goal != null)
-                    AppCard(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(tr('Yêu cầu', 'Request'), style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
-                        const SizedBox(height: 4),
-                        Text(thread.value!.goal!, style: const TextStyle(fontSize: 14, height: 1.5)),
-                      ]),
-                    ),
-                  const SizedBox(height: 16),
-                  if (list.isEmpty)
-                    Text(
-                      tr('Chưa có tin nhắn. Cố vấn sẽ trả lời ở đây.', 'No messages yet. Your advisor replies here.'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 13, color: AppColors.subtle),
-                    ),
-                  for (final m in list) _Bubble(m, mine: m.senderId == me),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (!closed)
-          Container(
-            decoration: const BoxDecoration(color: AppColors.canvas, border: Border(top: BorderSide(color: AppColors.border))),
-            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-            child: SafeArea(
-              top: false,
-              child: Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: _input,
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      hintText: tr('Nhắn cho cố vấn…', 'Message your advisor…'),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  style: IconButton.styleFrom(backgroundColor: AppColors.ink),
-                  onPressed: _sending ? null : _send,
-                  icon: _sending
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                      : const Icon(Icons.arrow_upward, color: Colors.white),
-                ),
-              ]),
-            ),
-          ),
-      ]),
     );
   }
 }
 
-class _Bubble extends StatelessWidget {
-  const _Bubble(this.m, {required this.mine});
-  final ConsultationMessage m;
-  final bool mine;
+class ConsultationDetailScreen extends ConsumerStatefulWidget {
+  const ConsultationDetailScreen({super.key, required this.id, this.legacy = false});
+  final String id;
+  final bool legacy;
 
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .78),
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: mine ? AppColors.ink : AppColors.surface,
-            border: mine ? null : Border.all(color: AppColors.border),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (!mine && m.senderName != null)
-              Text(m.senderName!, style: const TextStyle(fontSize: 12, color: AppColors.brand)),
-            Text(m.content, style: TextStyle(fontSize: 14, height: 1.45, color: mine ? Colors.white : AppColors.ink)),
-            const SizedBox(height: 2),
-            Text(relativeDate(m.createdAt),
-                style: TextStyle(fontSize: 11, color: mine ? Colors.white.withValues(alpha: .6) : AppColors.subtle)),
-          ]),
+  ConsumerState<ConsultationDetailScreen> createState() => _ConsultationDetailState();
+}
+
+class _ConsultationDetailState extends ConsumerState<ConsultationDetailScreen> {
+  int _stars = 5;
+  final _comment = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.legacy) {
+      final thread = ref.watch(consultationProvider(widget.id));
+      final msgs = ref.watch(messagesProvider(widget.id));
+      return Scaffold(
+        appBar: AppBar(title: Text(thread.value?.topic ?? tr('Trao đổi cũ', 'Legacy thread'))),
+        body: ScreenList(
+          children: [
+            for (final m in msgs.value ?? const <ConsultationMessage>[])
+              AppCard(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(m.senderName ?? m.senderRole ?? 'User', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                  const SizedBox(height: 4),
+                  Text(m.content),
+                ]),
+              ),
+          ],
         ),
       );
+    }
+
+    final bookings = ref.watch(consultationBookingsProvider);
+    final b = bookings.value?.where((x) => x.id == widget.id).firstOrNull;
+    final adviceAsync = b?.threadId != null ? ref.watch(publishedAdviceProvider(b!.threadId!)) : null;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(b?.subject ?? tr('Chi tiết buổi tư vấn', 'Consultation details'))),
+      body: b == null
+          ? const Center(child: CircularProgressIndicator())
+          : ScreenList(
+              onRefresh: () async {
+                ref.invalidate(consultationBookingsProvider);
+                if (b.threadId != null) ref.invalidate(publishedAdviceProvider(b.threadId!));
+              },
+              children: [
+                AppCard(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(child: Text(b.consultantName ?? 'Career Consultant', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                      Builder(builder: (_) {
+                        final (lbl, tone) = bookingStatusTag(b.status);
+                        return Tag(lbl, tone: tone);
+                      }),
+                    ]),
+                    const SizedBox(height: 6),
+                    Text('${DateFormat('dd/MM/yyyy HH:mm').format(b.startsAt)} – ${DateFormat('HH:mm').format(b.endsAt)}'),
+                    if (b.meetingStatus != null) Text('${tr('Trạng thái Meet:', 'Meet status:')} ${b.meetingStatus}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                    const SizedBox(height: 12),
+                    if (b.meetingUrl != null)
+                      BigButton(
+                        label: tr('Tham gia Google Meet', 'Join Google Meet'),
+                        onPressed: () => launchUrl(Uri.parse(b.meetingUrl!), mode: LaunchMode.externalApplication),
+                      ),
+                    if (b.status == 'ACCEPTED' && b.meetingUrl == null)
+                      OutlinedButton(
+                        onPressed: () async {
+                          try {
+                            await ref.read(repositoryProvider).retryBookingMeeting(b.id);
+                            ref.invalidate(consultationBookingsProvider);
+                          } catch (e) {
+                            if (context.mounted) showError(context, e);
+                          }
+                        },
+                        child: Text(tr('Thử tạo lại link Meet', 'Retry meeting setup')),
+                      ),
+                    if (b.status == 'PENDING' || b.status == 'ACCEPTED') ...[
+                      const SizedBox(height: 8),
+                      TextButton(
+                        onPressed: () async {
+                          try {
+                            await ref.read(repositoryProvider).cancelConsultationBooking(b.id);
+                            ref.invalidate(consultationBookingsProvider);
+                            ref.invalidate(consultationOrdersProvider);
+                          } catch (e) {
+                            if (context.mounted) showError(context, e);
+                          }
+                        },
+                        child: Text(tr('Hủy lịch & hoàn 1 lượt', 'Cancel and return credit')),
+                      ),
+                    ],
+                  ]),
+                ),
+                if (adviceAsync != null)
+                  adviceAsync.when(
+                    loading: () => const Skeleton(rows: 1),
+                    error: (_, _) => const SizedBox.shrink(),
+                    data: (adv) => adv == null
+                        ? const SizedBox.shrink()
+                        : AppCard(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(tr('Phiếu tư vấn từ cố vấn', 'Published advice report'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 8),
+                              if (adv.cvSummary != null) Text('• CV: ${adv.cvSummary}\n'),
+                              if (adv.careerDirection != null) Text('• ${tr('Định hướng', 'Career')}: ${adv.careerDirection}\n'),
+                              if (adv.salaryStrategy != null) Text('• ${tr('Mức lương', 'Salary')}: ${adv.salaryStrategy}\n'),
+                              if (adv.interviewPrep != null) Text('• ${tr('Phỏng vấn', 'Interview')}: ${adv.interviewPrep}\n'),
+                              if (adv.applicationStrategy != null) Text('• ${tr('Ứng tuyển', 'Application')}: ${adv.applicationStrategy}'),
+                            ]),
+                          ),
+                  ),
+                if (b.status == 'COMPLETED' && b.ratingScore == null)
+                  AppCard(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(tr('Đánh giá buổi tư vấn', 'Rate this session'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                      Row(children: [
+                        for (var s = 1; s <= 5; s++)
+                          IconButton(
+                            onPressed: () => setState(() => _stars = s),
+                            icon: Icon(s <= _stars ? Icons.star : Icons.star_border, color: AppColors.brand),
+                          ),
+                      ]),
+                      TextField(controller: _comment, maxLines: 2, decoration: InputDecoration(labelText: tr('Nhận xét của bạn', 'Your feedback'))),
+                      const SizedBox(height: 10),
+                      BigButton(
+                        label: tr('Gửi đánh giá', 'Send review'),
+                        busy: _busy,
+                        onPressed: () async {
+                          setState(() => _busy = true);
+                          try {
+                            await ref.read(repositoryProvider).rateConsultationBooking(b.id, rating: _stars, comment: _comment.text);
+                            ref.invalidate(consultationBookingsProvider);
+                            if (context.mounted) toast(context, tr('Đã gửi đánh giá!', 'Review submitted!'));
+                          } catch (e) {
+                            if (context.mounted) showError(context, e);
+                          } finally {
+                            if (mounted) setState(() => _busy = false);
+                          }
+                        },
+                      ),
+                    ]),
+                  ),
+              ],
+            ),
+    );
+  }
 }

@@ -53,7 +53,11 @@ class ApiException implements Exception {
       final data = res.data;
       String? msg;
       if (data is Map) {
-        msg = (data['message'] ?? data['detail'] ?? data['error'] ?? data['title'])?.toString();
+        final errs = data['errors'];
+        if (errs is List && errs.isNotEmpty) {
+          msg = errs.map((x) => x is Map ? (x['message'] ?? x['defaultMessage'] ?? x.toString()) : x.toString()).join('; ');
+        }
+        msg ??= (data['message'] ?? data['detail'] ?? data['error'] ?? data['title'])?.toString();
       }
       if (res.statusCode == 503) msg ??= 'Tính năng AI đang tắt trên máy chủ.';
       return ApiException(msg ?? 'Lỗi ${res.statusCode}', status: res.statusCode);

@@ -45,28 +45,102 @@ class AppUser {
   }
 }
 
+class SkillOption {
+  SkillOption({required this.id, required this.name, this.category});
+  final String id;
+  final String name;
+  final String? category;
+
+  factory SkillOption.fromJson(Json j) => SkillOption(
+        id: str(j, ['id']) ?? '',
+        name: str(j, ['name']) ?? '',
+        category: str(j, ['category']),
+      );
+}
+
+class ProfileSkillItem {
+  ProfileSkillItem({required this.skillId, required this.name, this.proficiencyLevel = 'INTERMEDIATE'});
+  final String skillId;
+  final String name;
+  final String proficiencyLevel;
+}
+
 class CareerProfile {
-  CareerProfile({this.headline, this.targetPosition, this.skills = const [], this.completion});
+  CareerProfile({
+    this.headline,
+    this.currentCompany,
+    this.targetPosition,
+    this.careerGoal,
+    this.yearsExperience,
+    this.expectedSalary,
+    this.salaryCurrency = 'VND',
+    this.preferredLocation,
+    this.workplacePreference,
+    this.employmentType,
+    this.profileSummary,
+    this.skills = const [],
+    this.skillItems = const [],
+    this.completion,
+  });
+
   final String? headline;
+  final String? currentCompany;
   final String? targetPosition;
+  final String? careerGoal;
+  final num? yearsExperience;
+  final num? expectedSalary;
+  final String salaryCurrency;
+  final String? preferredLocation;
+  final String? workplacePreference;
+  final String? employmentType;
+  final String? profileSummary;
   final List<String> skills;
+  final List<ProfileSkillItem> skillItems;
   final int? completion;
 
-  factory CareerProfile.fromJson(Json j) => CareerProfile(
-        headline: str(j, ['current_job_title', 'headline']),
-        targetPosition: str(j, ['target_job_title', 'targetPosition']),
-        skills: strings(j, ['skills']),
-        completion: null,
-      );
+  factory CareerProfile.fromJson(Json j) {
+    final skillMaps = maps(j, ['skills']);
+    final parsedItems = skillMaps
+        .where((s) => str(s, ['skill_id', 'id']) != null)
+        .map((s) => ProfileSkillItem(
+              skillId: str(s, ['skill_id', 'id'])!,
+              name: str(s, ['name', 'skill_name']) ?? '',
+              proficiencyLevel: str(s, ['proficiency_level']) ?? 'INTERMEDIATE',
+            ))
+        .toList();
+    return CareerProfile(
+      headline: str(j, ['current_job_title', 'headline']),
+      currentCompany: str(j, ['current_company']),
+      targetPosition: str(j, ['target_job_title', 'targetPosition']),
+      careerGoal: str(j, ['career_goal']),
+      yearsExperience: number(j, ['years_experience']),
+      expectedSalary: number(j, ['expected_salary']),
+      salaryCurrency: str(j, ['salary_currency']) ?? 'VND',
+      preferredLocation: str(j, ['preferred_location']),
+      workplacePreference: str(j, ['workplace_preference']),
+      employmentType: str(j, ['employment_type']),
+      profileSummary: str(j, ['profile_summary', 'preferences_json.frontend.summary']),
+      skills: strings(j, ['skills']),
+      skillItems: parsedItems,
+      completion: number(j, ['completion'])?.round(),
+    );
+  }
 
-  /// Rough completion when the backend does not send one.
+  /// Matches Web's 10-field completion calculation.
   int get completionOrGuess {
     if (completion != null) return completion!.clamp(0, 100);
-    var filled = 1;
-    if (headline != null) filled++;
-    if (targetPosition != null) filled++;
+    var filled = 0;
+    if (headline != null && headline!.isNotEmpty) filled++;
+    if (targetPosition != null && targetPosition!.isNotEmpty) filled++;
+    if (careerGoal != null && careerGoal!.isNotEmpty) filled++;
+    if (yearsExperience != null) filled++;
+    if (expectedSalary != null && expectedSalary! > 0) filled++;
+    if (preferredLocation != null && preferredLocation!.isNotEmpty) filled++;
+    if (workplacePreference != null && workplacePreference!.isNotEmpty) filled++;
+    if (employmentType != null && employmentType!.isNotEmpty) filled++;
+    if (profileSummary != null && profileSummary!.isNotEmpty) filled++;
     if (skills.isNotEmpty) filled++;
-    return (filled / 4 * 100).round();
+    return (filled / 10 * 100).round();
   }
 }
 
@@ -110,9 +184,9 @@ class Job {
   factory Job.fromJson(Json j) {
     var salary = str(j, ['salary_text', 'salaryText', 'salary']);
     if (salary == null) {
-      final min = number(j, ['salaryMin', 'minSalary']);
-      final max = number(j, ['salaryMax', 'maxSalary']);
-      final cur = str(j, ['salaryCurrency', 'currency']) ?? '';
+      final min = number(j, ['monthly_salary_min_vnd', 'salaryMin', 'minSalary']);
+      final max = number(j, ['monthly_salary_max_vnd', 'salaryMax', 'maxSalary']);
+      final cur = str(j, ['salaryCurrency', 'currency']) ?? (pick(j, ['monthly_salary_min_vnd', 'monthly_salary_max_vnd']) != null ? 'VND' : '');
       if (min != null || max != null) {
         salary = [min, max].whereType<num>().map(_money).join(' – ') + (cur.isEmpty ? '' : ' $cur');
       }
@@ -149,6 +223,14 @@ extension on String {
   String get characters0 => substring(0, 1).toUpperCase();
 }
 
+class EvidenceRequirement {
+  EvidenceRequirement({required this.requirement, required this.status, this.evidence, this.requiredFlag = true});
+  final String requirement;
+  final String status; // MET, PARTIAL, NOT_MET, MISSING_EVIDENCE, UNVERIFIED
+  final String? evidence;
+  final bool requiredFlag;
+}
+
 /// One job inside a matching run.
 class JobMatch {
   JobMatch({
@@ -159,6 +241,11 @@ class JobMatch {
     this.matchedSkills = const [],
     this.missingSkills = const [],
     this.explanation,
+    this.evidenceItems = const [],
+    this.experienceStatus,
+    this.skillCoverage,
+    this.requirementCoverage,
+    this.verificationStatus,
   });
   final String id;
   final Job job;
@@ -167,12 +254,26 @@ class JobMatch {
   final List<String> matchedSkills;
   final List<String> missingSkills;
   final String? explanation;
+  final List<EvidenceRequirement> evidenceItems;
+  final String? experienceStatus;
+  final num? skillCoverage;
+  final num? requirementCoverage;
+  final String? verificationStatus;
 
   factory JobMatch.fromJson(Json j) {
     final jobJson = pick(j, ['job']) is Map ? Json.from(pick(j, ['job']) as Map) : j;
     final method = str(j, ['match_reason_json.method']);
     final extractionStatus = str(j, ['match_reason_json.assessment.extraction_status']);
     final score = number(j, ['final_score', 'llm_rerank_score', 'vector_similarity_score', 'score']);
+    final evRaw = maps(j, ['match_reason_json.assessment.requirements']);
+    final evItems = evRaw
+        .map((r) => EvidenceRequirement(
+              requirement: str(r, ['requirement', 'clause', 'text']) ?? '—',
+              status: (str(r, ['status']) ?? 'UNVERIFIED').toUpperCase(),
+              evidence: str(r, ['evidence', 'cv_evidence', 'quote']),
+              requiredFlag: pick(r, ['required']) != false,
+            ))
+        .toList();
     return JobMatch(
       id: str(j, ['id']) ?? '',
       job: Job.fromJson({...jobJson, 'id': str(j, ['market_job_id', 'job_id']) ?? jobJson['id']}),
@@ -185,6 +286,11 @@ class JobMatch {
       matchedSkills: strings(j, ['strengths_json', 'strengths']),
       missingSkills: strings(j, ['skill_gaps_json', 'skill_gaps']),
       explanation: str(j, ['match_reason_json.reason', 'explanation.reason']),
+      evidenceItems: evItems,
+      experienceStatus: str(j, ['match_reason_json.assessment.experience_status']),
+      skillCoverage: number(j, ['match_reason_json.assessment.skill_coverage']),
+      requirementCoverage: number(j, ['match_reason_json.assessment.requirement_coverage']),
+      verificationStatus: str(j, ['match_reason_json.assessment.verification_status']),
     );
   }
 }
@@ -333,13 +439,30 @@ class ResumeAnalysis {
   factory ResumeAnalysis.fromJson(Json j) {
     Json r = j;
     if (j['result'] is Map) r = {...Json.from(j['result'] as Map), ...j};
+    final sugRaw = pick(r, ['suggestions']);
+    final sugList = <String>[];
+    if (sugRaw is List) {
+      for (final item in sugRaw) {
+        if (item is Map) {
+          final m = Json.from(item);
+          final cat = str(m, ['category', 'section']) ?? '';
+          final orig = str(m, ['original_content', 'original']);
+          final next = str(m, ['suggested_content', 'suggestion', 'message', 'description']);
+          if (next != null) {
+            sugList.add(cat.isNotEmpty ? '[$cat] $next${orig != null ? ' (← $orig)' : ''}' : next);
+          }
+        } else if (item != null && item.toString().isNotEmpty) {
+          sugList.add(item.toString());
+        }
+      }
+    }
     return ResumeAnalysis(
       id: str(j, ['id']) ?? '',
       score: percent(number(r, ['overall_score', 'ats_score'])),
       summary: str(r, ['summary']),
       strengths: strings(r, ['strengths_json', 'strengths']),
       weaknesses: strings(r, ['issues_json', 'issues']),
-      suggestions: strings(r, ['suggestions']),
+      suggestions: sugList.isNotEmpty ? sugList : strings(r, ['suggestions']),
       createdAt: date(j, ['created_at']),
     );
   }
@@ -402,7 +525,7 @@ class SubscriptionInfo {
   final int? tokensUsed;
   final DateTime? expiresAt;
 
-  /// GET /subscriptions/me → { tier: {...}, quotas: [{feature_code, quota_value}], tokensUsedThisMonth }.
+  /// GET /subscriptions/me → { tier: {...}, quotas: [{feature_code, quota_value}], tokensUsedThisMonth, expires_at }.
   factory SubscriptionInfo.fromJson(Json j) {
     final quotas = maps(j, ['quotas']);
     final tokens = quotas.where((q) => q['feature_code'] == 'AI_TOTAL_TOKENS').firstOrNull;
@@ -410,7 +533,7 @@ class SubscriptionInfo {
       planName: str(j, ['tier.display_name', 'tier.tier_code']) ?? 'FREE',
       tokenLimit: tokens == null ? null : number(tokens, ['quota_value'])?.round(),
       tokensUsed: number(j, ['tokensUsedThisMonth'])?.round(),
-      expiresAt: date(j, ['tier.expires_at']),
+      expiresAt: date(j, ['expires_at', 'subscription.expires_at', 'tier.expires_at']),
     );
   }
 }
@@ -639,11 +762,16 @@ class Roadmap {
             hours: number(n, ['estimated_hours']),
             order: number(n, ['sequence_order']) ?? 0,
             resources: maps(n, ['resources'])
-                .map((r) => LearningResource(
-                      title: str(r, ['title', 'course_title', 'source_label', 'url']) ?? '—',
-                      url: str(r, ['url', 'source_url', 'course_url']),
-                      provider: str(r, ['provider', 'platform']),
-                    ))
+                .map((r) {
+                  final snap = r['resource_snapshot'] is Map ? Json.from(r['resource_snapshot'] as Map) : r;
+                  return LearningResource(
+                    title: str(snap, ['title', 'course_title', 'source_label', 'url']) ??
+                        str(r, ['title', 'course_title', 'source_label', 'url']) ??
+                        '—',
+                    url: str(snap, ['url', 'source_url', 'course_url']) ?? str(r, ['url', 'source_url', 'course_url']),
+                    provider: str(snap, ['provider', 'platform']) ?? str(r, ['provider', 'platform']),
+                  );
+                })
                 .toList(),
           );
         })
@@ -660,4 +788,353 @@ class Roadmap {
       nodes: nodes,
     );
   }
+}
+
+// =========================================================================
+// Extended Web-Parity Models (Consultations, Bookings, Wallet, Assessments, AI Tasks, Usage)
+// =========================================================================
+
+class ResumeTemplate {
+  ResumeTemplate({required this.id, required this.name, this.language = 'vi', this.allowedTierCodes = const []});
+  final String id;
+  final String name;
+  final String language;
+  final List<String> allowedTierCodes;
+
+  factory ResumeTemplate.fromJson(Json j) => ResumeTemplate(
+        id: str(j, ['id']) ?? '',
+        name: str(j, ['name', 'title']) ?? 'Template',
+        language: str(j, ['language']) ?? 'vi',
+        allowedTierCodes: strings(j, ['allowed_tier_codes']),
+      );
+}
+
+class ProfileAlignmentItem {
+  ProfileAlignmentItem({required this.criterion, required this.status, this.detail});
+  final String criterion;
+  final String status;
+  final String? detail;
+}
+
+class ProfileAlignment {
+  ProfileAlignment({required this.id, this.overallStatus, this.summary, this.isStale = false, this.items = const [], this.createdAt});
+  final String id;
+  final String? overallStatus;
+  final String? summary;
+  final bool isStale;
+  final List<ProfileAlignmentItem> items;
+  final DateTime? createdAt;
+
+  factory ProfileAlignment.fromJson(Json j) {
+    final norm = pick(j, ['normalized_json', 'result_json', 'alignment']) is Map
+        ? Json.from(pick(j, ['normalized_json', 'result_json', 'alignment']) as Map)
+        : j;
+    final critList = maps(norm, ['criteria', 'items']).map((c) => ProfileAlignmentItem(
+          criterion: str(c, ['criterion', 'label', 'key']) ?? '—',
+          status: (str(c, ['status']) ?? 'UNKNOWN').toUpperCase(),
+          detail: str(c, ['explanation', 'detail', 'message']),
+        ));
+    return ProfileAlignment(
+      id: str(j, ['id']) ?? '',
+      overallStatus: str(norm, ['overall_status', 'status']),
+      summary: str(norm, ['summary', 'overall_summary']),
+      isStale: flag(j, ['is_stale']),
+      items: critList.toList(),
+      createdAt: date(j, ['created_at']),
+    );
+  }
+}
+
+class ConsultationServicePack {
+  ConsultationServicePack({required this.id, required this.code, required this.name, required this.price, required this.sessionsCount, this.durationMinutes = 60, this.deliveryMode = 'LIVE'});
+  final String id;
+  final String code;
+  final String name;
+  final num price;
+  final int sessionsCount;
+  final int durationMinutes;
+  final String deliveryMode;
+
+  factory ConsultationServicePack.fromJson(Json j) => ConsultationServicePack(
+        id: str(j, ['id']) ?? '',
+        code: str(j, ['service_code', 'code']) ?? '',
+        name: str(j, ['display_name', 'name']) ?? 'Gói tư vấn',
+        price: number(j, ['price_vnd', 'price']) ?? 0,
+        sessionsCount: (number(j, ['sessions_count']) ?? 1).round(),
+        durationMinutes: (number(j, ['duration_minutes']) ?? 60).round(),
+        deliveryMode: (str(j, ['delivery_mode']) ?? 'LIVE').toUpperCase(),
+      );
+}
+
+class ConsultationOrder {
+  ConsultationOrder({required this.id, required this.serviceName, required this.status, required this.sessionsTotal, required this.sessionsRemaining, this.paymentOrderId, this.amount = 0, this.createdAt});
+  final String id;
+  final String serviceName;
+  final String status; // PENDING_PAYMENT, PAID, CANCELLED
+  final int sessionsTotal;
+  final int sessionsRemaining;
+  final String? paymentOrderId;
+  final num amount;
+  final DateTime? createdAt;
+
+  factory ConsultationOrder.fromJson(Json j) => ConsultationOrder(
+        id: str(j, ['id']) ?? '',
+        serviceName: str(j, ['service_name', 'service.display_name', 'service_code']) ?? 'Gói tư vấn',
+        status: (str(j, ['status']) ?? 'PENDING_PAYMENT').toUpperCase(),
+        sessionsTotal: (number(j, ['sessions_total']) ?? 1).round(),
+        sessionsRemaining: (number(j, ['sessions_remaining']) ?? 0).round(),
+        paymentOrderId: str(j, ['payment_order_id']),
+        amount: number(j, ['amount_vnd', 'total_amount', 'price']) ?? 0,
+        createdAt: date(j, ['created_at']),
+      );
+}
+
+class ConsultantSummary {
+  ConsultantSummary({required this.id, required this.fullName, this.bio, this.targetRoles = const [], this.avgRating, this.ratingCount = 0});
+  final String id;
+  final String fullName;
+  final String? bio;
+  final List<String> targetRoles;
+  final num? avgRating;
+  final int ratingCount;
+
+  factory ConsultantSummary.fromJson(Json j) => ConsultantSummary(
+        id: str(j, ['user_id', 'id']) ?? '',
+        fullName: str(j, ['full_name', 'name']) ?? 'Career Consultant',
+        bio: str(j, ['bio']),
+        targetRoles: strings(j, ['target_roles']),
+        avgRating: number(j, ['average_rating', 'avg_rating']),
+        ratingCount: (number(j, ['rating_count', 'reviews_count']) ?? 0).round(),
+      );
+}
+
+class ShiftSlot {
+  ShiftSlot({required this.startsAt, required this.endsAt, this.available = true});
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final bool available;
+
+  factory ShiftSlot.fromJson(Json j) => ShiftSlot(
+        startsAt: date(j, ['starts_at', 'start_at', 'start']) ?? DateTime.now(),
+        endsAt: date(j, ['ends_at', 'end_at', 'end']) ?? DateTime.now().add(const Duration(minutes: 60)),
+        available: pick(j, ['available']) != false,
+      );
+}
+
+class ConsultationBooking {
+  ConsultationBooking({
+    required this.id,
+    required this.status,
+    required this.startsAt,
+    required this.endsAt,
+    this.threadId,
+    this.consultantName,
+    this.consultantId,
+    this.subject,
+    this.meetingStatus,
+    this.meetingUrl,
+    this.calendarEventUrl,
+    this.ratingScore,
+    this.ratingComment,
+  });
+  final String id;
+  final String status; // PENDING, ACCEPTED, DECLINED, CANCELLED, COMPLETED
+  final DateTime startsAt;
+  final DateTime endsAt;
+  final String? threadId;
+  final String? consultantName;
+  final String? consultantId;
+  final String? subject;
+  final String? meetingStatus;
+  final String? meetingUrl;
+  final String? calendarEventUrl;
+  final int? ratingScore;
+  final String? ratingComment;
+
+  factory ConsultationBooking.fromJson(Json j) => ConsultationBooking(
+        id: str(j, ['id']) ?? '',
+        status: (str(j, ['status']) ?? 'PENDING').toUpperCase(),
+        startsAt: date(j, ['starts_at']) ?? DateTime.now(),
+        endsAt: date(j, ['ends_at']) ?? DateTime.now(),
+        threadId: str(j, ['thread_id']),
+        consultantName: str(j, ['consultant_name']),
+        consultantId: str(j, ['consultant_user_id']),
+        subject: str(j, ['subject', 'candidate_note']),
+        meetingStatus: str(j, ['meeting_status'])?.toUpperCase(),
+        meetingUrl: str(j, ['meeting_url']),
+        calendarEventUrl: str(j, ['calendar_event_url']),
+        ratingScore: number(j, ['rating.rating', 'rating_score'])?.round(),
+        ratingComment: str(j, ['rating.comment', 'rating_comment']),
+      );
+}
+
+class ConsultationAdvice {
+  ConsultationAdvice({required this.status, this.cvSummary, this.careerDirection, this.salaryStrategy, this.interviewPrep, this.applicationStrategy, this.publishedAt});
+  final String status;
+  final String? cvSummary;
+  final String? careerDirection;
+  final String? salaryStrategy;
+  final String? interviewPrep;
+  final String? applicationStrategy;
+  final DateTime? publishedAt;
+
+  factory ConsultationAdvice.fromJson(Json j) {
+    final a = pick(j, ['advice_json', 'advice']) is Map ? Json.from(pick(j, ['advice_json', 'advice']) as Map) : j;
+    return ConsultationAdvice(
+      status: (str(j, ['status']) ?? 'PUBLISHED').toUpperCase(),
+      cvSummary: str(a, ['cv_advice.summary', 'cvSummary', 'cv_advice']),
+      careerDirection: str(a, ['career_positioning.summary', 'careerDirection', 'career_direction']),
+      salaryStrategy: str(a, ['salary_strategy.summary', 'salaryStrategy', 'salary_strategy']),
+      interviewPrep: str(a, ['interview_preparation.summary', 'interviewPrep', 'interview_preparation']),
+      applicationStrategy: str(a, ['application_strategy.summary', 'applicationStrategy', 'application_strategy']),
+      publishedAt: date(j, ['published_at']),
+    );
+  }
+}
+
+class TokenPack {
+  TokenPack({required this.id, required this.code, required this.name, required this.price, required this.tokenAmount});
+  final String id;
+  final String code;
+  final String name;
+  final num price;
+  final int tokenAmount;
+
+  factory TokenPack.fromJson(Json j) => TokenPack(
+        id: str(j, ['id']) ?? '',
+        code: str(j, ['tier_code', 'code']) ?? '',
+        name: str(j, ['display_name', 'name']) ?? 'Token Pack',
+        price: number(j, ['price_monthly', 'price']) ?? 0,
+        tokenAmount: (number(j, ['token_amount']) ?? 0).round(),
+      );
+}
+
+class TokenWallet {
+  TokenWallet({required this.balance});
+  final int balance;
+
+  factory TokenWallet.fromJson(Json j) => TokenWallet(
+        balance: (number(j, ['balance', 'wallet_balance']) ?? 0).round(),
+      );
+}
+
+class PaymentOrder {
+  PaymentOrder({required this.id, required this.productType, required this.status, required this.amount, this.createdAt});
+  final String id;
+  final String productType;
+  final String status;
+  final num amount;
+  final DateTime? createdAt;
+
+  factory PaymentOrder.fromJson(Json j) => PaymentOrder(
+        id: str(j, ['id']) ?? '',
+        productType: (str(j, ['product_type']) ?? 'SUBSCRIPTION').toUpperCase(),
+        status: (str(j, ['status']) ?? 'PENDING').toUpperCase(),
+        amount: number(j, ['amount', 'total_amount']) ?? 0,
+        createdAt: date(j, ['created_at']),
+      );
+}
+
+class AiUsageLog {
+  AiUsageLog({required this.id, required this.featureCode, required this.model, required this.totalTokens, required this.status, this.latencyMs, this.createdAt});
+  final String id;
+  final String featureCode;
+  final String model;
+  final int totalTokens;
+  final String status;
+  final int? latencyMs;
+  final DateTime? createdAt;
+
+  factory AiUsageLog.fromJson(Json j) => AiUsageLog(
+        id: str(j, ['id']) ?? '',
+        featureCode: str(j, ['feature_code']) ?? '—',
+        model: str(j, ['model']) ?? '—',
+        totalTokens: (number(j, ['total_tokens']) ?? 0).round(),
+        status: (str(j, ['status']) ?? 'SUCCESS').toUpperCase(),
+        latencyMs: number(j, ['latency_ms'])?.round(),
+        createdAt: date(j, ['created_at']),
+      );
+}
+
+class AssessmentQuestion {
+  AssessmentQuestion({required this.id, required this.prompt, required this.options, this.selectedOption, this.correctOption, this.explanation, this.skillName});
+  final String id;
+  final String prompt;
+  final Map<String, String> options;
+  final String? selectedOption;
+  final String? correctOption;
+  final String? explanation;
+  final String? skillName;
+
+  factory AssessmentQuestion.fromJson(Json j) {
+    final opts = <String, String>{};
+    final rawOpts = pick(j, ['options_json', 'options']);
+    if (rawOpts is Map) {
+      rawOpts.forEach((k, v) {
+        if (v != null) opts[k.toString()] = v.toString();
+      });
+    }
+    return AssessmentQuestion(
+      id: str(j, ['id']) ?? '',
+      prompt: str(j, ['question_text', 'prompt']) ?? '',
+      options: opts,
+      selectedOption: str(j, ['selected_option']),
+      correctOption: str(j, ['correct_option']),
+      explanation: str(j, ['explanation']),
+      skillName: str(j, ['skill_name']),
+    );
+  }
+}
+
+class AssessmentSession {
+  AssessmentSession({required this.id, required this.status, this.title, this.score, this.timeLimitSeconds = 900, this.questions = const [], this.createdAt});
+  final String id;
+  final String status; // in_progress, completed
+  final String? title;
+  final int? score;
+  final int timeLimitSeconds;
+  final List<AssessmentQuestion> questions;
+  final DateTime? createdAt;
+
+  factory AssessmentSession.fromJson(Json j) => AssessmentSession(
+        id: str(j, ['id']) ?? '',
+        status: (str(j, ['status']) ?? 'in_progress').toLowerCase(),
+        title: str(j, ['target_job_title', 'title']) ?? 'Skill Assessment',
+        score: number(j, ['overall_score', 'score'])?.round(),
+        timeLimitSeconds: (number(j, ['time_limit_seconds']) ?? 900).round(),
+        questions: maps(j, ['questions']).map(AssessmentQuestion.fromJson).toList(),
+        createdAt: date(j, ['created_at']),
+      );
+}
+
+class AiTaskItem {
+  AiTaskItem({required this.id, required this.kind, required this.status, this.resultId, this.errorMessage});
+  final String id;
+  final String kind;
+  final String status; // QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED
+  final String? resultId;
+  final String? errorMessage;
+
+  factory AiTaskItem.fromJson(Json j) => AiTaskItem(
+        id: str(j, ['id']) ?? '',
+        kind: (str(j, ['kind', 'task_type']) ?? 'AI').toUpperCase(),
+        status: (str(j, ['status']) ?? 'QUEUED').toUpperCase(),
+        resultId: str(j, ['assessment_id', 'roadmap_id', 'result_id']),
+        errorMessage: str(j, ['error_message']),
+      );
+}
+
+class SystemAnnouncement {
+  SystemAnnouncement({required this.id, required this.title, required this.content, this.publishedAt});
+  final String id;
+  final String title;
+  final String content;
+  final DateTime? publishedAt;
+
+  factory SystemAnnouncement.fromJson(Json j) => SystemAnnouncement(
+        id: str(j, ['id']) ?? '',
+        title: str(j, ['title']) ?? 'Thông báo',
+        content: str(j, ['content']) ?? '',
+        publishedAt: date(j, ['publish_at', 'published_at', 'created_at']),
+      );
 }

@@ -55,7 +55,9 @@ class NotificationsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(notificationsProvider);
+    final announcements = ref.watch(announcementsProvider);
     final unread = ref.watch(unreadCountProvider);
+    final annList = announcements.value ?? const <SystemAnnouncement>[];
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('Thông báo', 'Notifications')),
@@ -69,42 +71,73 @@ class NotificationsScreen extends ConsumerWidget {
         ],
       ),
       body: ScreenList(
-        onRefresh: () async => ref.invalidate(notificationsProvider),
-        children: async.when(
-          loading: () => [const Skeleton()],
-          error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(notificationsProvider))],
-          data: (list) => list.isEmpty
-              ? [EmptyBox(title: tr('Bạn chưa có thông báo nào.', 'No notifications yet.'))]
-              : [
-                  for (final n in list)
-                    AppCard(
-                      onTap: () => _open(context, ref, n),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          margin: const EdgeInsets.only(top: 7, right: 12),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: n.isRead ? Colors.transparent : AppColors.brand,
+        onRefresh: () async {
+          ref.invalidate(announcementsProvider);
+          ref.invalidate(notificationsProvider);
+        },
+        children: [
+          if (annList.isNotEmpty) ...[
+            SectionTitle(tr('Thông báo hệ thống', 'System announcements')),
+            for (final a in annList)
+              AppCard(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 2, right: 10),
+                    child: Icon(Icons.campaign_outlined, size: 18, color: AppColors.brand),
+                  ),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(a.title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                      if (a.content.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(a.content, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.muted)),
+                      ],
+                      if (a.publishedAt != null) ...[
+                        const SizedBox(height: 6),
+                        Text(relativeDate(a.publishedAt), style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
+                      ],
+                    ]),
+                  ),
+                ]),
+              ),
+          ],
+          if (annList.isNotEmpty) SectionTitle(tr('Thông báo cá nhân', 'Personal notifications')),
+          ...async.when(
+            loading: () => [const Skeleton()],
+            error: (e, _) => [ErrorBox(error: e, onRetry: () => ref.invalidate(notificationsProvider))],
+            data: (list) => list.isEmpty
+                ? [EmptyBox(title: tr('Bạn chưa có thông báo nào.', 'No notifications yet.'))]
+                : [
+                    for (final n in list)
+                      AppCard(
+                        onTap: () => _open(context, ref, n),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsets.only(top: 7, right: 12),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: n.isRead ? Colors.transparent : AppColors.brand,
+                            ),
                           ),
-                        ),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(n.title,
-                                style: TextStyle(fontSize: 15, fontWeight: n.isRead ? FontWeight.w400 : FontWeight.w500)),
-                            if (n.content.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(n.content, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.muted)),
-                            ],
-                            const SizedBox(height: 6),
-                            Text(relativeDate(n.createdAt), style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
-                          ]),
-                        ),
-                      ]),
-                    ),
-                ],
-        ),
+                          Expanded(
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(n.title,
+                                  style: TextStyle(fontSize: 15, fontWeight: n.isRead ? FontWeight.w400 : FontWeight.w500)),
+                              if (n.content.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(n.content, style: const TextStyle(fontSize: 13, height: 1.5, color: AppColors.muted)),
+                              ],
+                              const SizedBox(height: 6),
+                              Text(relativeDate(n.createdAt), style: const TextStyle(fontSize: 12, color: AppColors.subtle)),
+                            ]),
+                          ),
+                        ]),
+                      ),
+                  ],
+          ),
+        ],
       ),
     );
   }

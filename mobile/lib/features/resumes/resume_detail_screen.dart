@@ -161,6 +161,14 @@ class _ResumeDetailScreenState extends ConsumerState<ResumeDetailScreen> {
                   onPressed: () => _run('primary', () => _repo.setPrimary(cv.id), done: tr('Đã đặt làm CV chính', 'Set as primary CV')),
                 ),
               if (latest != null) _AnalysisCard(latest),
+              _ProfileAlignmentCard(
+                resumeId: cv.id,
+                busy: _busy == 'align',
+                onRun: () => _run('align', () async {
+                  await _repo.runProfileAlignment(cv.id);
+                  ref.invalidate(profileAlignmentProvider(cv.id));
+                }, done: tr('Đã đối chiếu hồ sơ', 'Profile alignment updated')),
+              ),
               if (cv.summary != null) _Section(tr('Giới thiệu', 'Summary'), [Text(cv.summary!, style: _body)]),
               if (cv.experience.isNotEmpty)
                 _Section(tr('Kinh nghiệm', 'Experience'), [for (final e in cv.experience) _Entry(e)]),
@@ -298,6 +306,59 @@ class _AnalysisCard extends StatelessWidget {
           if (a.summary != null) ...[const SizedBox(height: 10), Text(a.summary!, style: _body)],
           if (a.strengths.isNotEmpty) _list(tr('Điểm mạnh', 'Strengths'), a.strengths, AppColors.brand),
           if (a.weaknesses.isNotEmpty) _list(tr('Cần cải thiện', 'To improve'), a.weaknesses, AppColors.warning),
+          if (a.suggestions.isNotEmpty) _list(tr('Gợi ý cải thiện', 'Suggestions'), a.suggestions, AppColors.ink),
         ]),
       );
+}
+
+class _ProfileAlignmentCard extends ConsumerWidget {
+  const _ProfileAlignmentCard({required this.resumeId, required this.busy, required this.onRun});
+  final String resumeId;
+  final bool busy;
+  final VoidCallback onRun;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(profileAlignmentProvider(resumeId));
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+            child: Text(tr('Đối chiếu hồ sơ nghề nghiệp', 'Profile alignment'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+          ),
+          TextButton(onPressed: busy ? null : onRun, child: Text(busy ? '…' : tr('Đối chiếu', 'Run'))),
+        ]),
+        async.when(
+          loading: () => const Skeleton(rows: 1),
+          error: (e, _) => ErrorBox(error: e, onRetry: () => ref.invalidate(profileAlignmentProvider(resumeId))),
+          data: (pa) {
+            if (pa == null) {
+              return Text(
+                tr('Kiểm tra xem CV có khớp với mục tiêu nghề nghiệp và kỹ năng trong hồ sơ của bạn không.',
+                    'Check whether this CV aligns with your career profile.'),
+                style: const TextStyle(fontSize: 13, color: AppColors.muted),
+              );
+            }
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                if (pa.overallStatus != null) Tag(pa.overallStatus!, tone: TagTone.brand),
+                if (pa.isStale) Tag(tr('Cần chạy lại', 'Stale'), tone: TagTone.warn),
+              ]),
+              if (pa.summary != null) ...[const SizedBox(height: 8), Text(pa.summary!, style: _body)],
+              for (final item in pa.items) ...[
+                const SizedBox(height: 8),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: Text(item.criterion, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
+                  const SizedBox(width: 8),
+                  Tag(item.status, tone: item.status.contains('MATCH') || item.status == 'ALIGNED' ? TagTone.brand : TagTone.warn),
+                ]),
+                if (item.detail != null) Text(item.detail!, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+              ],
+            ]);
+          },
+        ),
+      ]),
+    );
+  }
 }

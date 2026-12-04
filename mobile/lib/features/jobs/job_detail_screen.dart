@@ -128,6 +128,34 @@ class _Body extends StatelessWidget {
                 for (final s in detail.missingSkills) Tag(s, tone: TagTone.warn),
               ]),
             ],
+            if (detail.evidenceItems.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Text(tr('Bằng chứng yêu cầu', 'Requirement evidence'),
+                  style: const TextStyle(fontSize: 13, color: AppColors.subtle)),
+              const SizedBox(height: 8),
+              for (final item in detail.evidenceItems)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: Text(item.requirement, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
+                      const SizedBox(width: 8),
+                      Tag(
+                        item.status,
+                        tone: item.status == 'MET'
+                            ? TagTone.brand
+                            : item.status == 'NOT_MET'
+                                ? TagTone.danger
+                                : TagTone.warn,
+                      ),
+                    ]),
+                    if (item.evidence != null && item.evidence!.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(item.evidence!, style: const TextStyle(fontSize: 12, color: AppColors.muted, height: 1.4)),
+                    ],
+                  ]),
+                ),
+            ],
           ]),
         ),
       _AiTools(job: job),
@@ -200,7 +228,27 @@ class _AiToolsState extends ConsumerState<_AiTools> {
     try {
       await action();
     } catch (e) {
-      if (mounted) toast(context, ApiException.from(e).message);
+      final apiErr = ApiException.from(e);
+      if (mounted) {
+        if (apiErr.status == 402) {
+          showActionSheet(
+            context,
+            title: tr('Không đủ token AI', 'Insufficient AI tokens'),
+            body: apiErr.message,
+            actions: [
+              BigButton(
+                label: tr('Xem Gói & Token', 'View Plans & Tokens'),
+                onPressed: () {
+                  Navigator.pop(context);
+                  context.push('/plans');
+                },
+              ),
+            ],
+          );
+        } else {
+          toast(context, apiErr.message);
+        }
+      }
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -221,10 +269,25 @@ class _AiToolsState extends ConsumerState<_AiTools> {
   Future<void> _roadmap() => _run('roadmap', () async {
     final cv = await _pickCv();
     if (cv == null || !mounted) return;
-    final r = await ref.read(repositoryProvider).createRoadmap(jobId: widget.job.id, resumeId: cv.id);
-    if (!mounted) return;
-    ref.invalidate(roadmapsProvider);
-    context.push('/roadmaps/${r.id}');
+    final repo = ref.read(repositoryProvider);
+    try {
+      final r = await repo.createRoadmap(jobId: widget.job.id, resumeId: cv.id);
+      if (!mounted) return;
+      ref.invalidate(roadmapsProvider);
+      context.push('/roadmaps/${r.id}');
+    } catch (e) {
+      final err = ApiException.from(e);
+      if (err.status == 402) rethrow;
+      final task = await repo.enqueueRoadmap(jobId: widget.job.id, resumeId: cv.id);
+      if (!mounted) return;
+      ref.invalidate(aiTasksProvider);
+      ref.invalidate(roadmapsProvider);
+      if (task.resultId != null && task.resultId!.isNotEmpty) {
+        context.push('/roadmaps/${task.resultId}');
+      } else {
+        toast(context, tr('Đã đưa lộ trình vào hàng đợi AI. Kéo xuống để làm mới sau ít phút.', 'Roadmap queued. Refresh in a moment.'));
+      }
+    }
   });
 
   Future<void> _estimateSalary() => _run('salary', () async {

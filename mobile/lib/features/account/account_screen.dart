@@ -2,10 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api_client.dart';
-import '../../core/config.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/repository.dart';
@@ -14,9 +12,6 @@ import '../auth/auth_controller.dart';
 
 class AccountScreen extends ConsumerWidget {
   const AccountScreen({super.key});
-
-  Future<void> _openWeb(String path) =>
-      launchUrl(Uri.parse('${AppConfig.webUrl}$path'), mode: LaunchMode.externalApplication);
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) => showActionSheet(
         context,
@@ -165,18 +160,25 @@ class AccountScreen extends ConsumerWidget {
             onTap: () => context.push('/applications'),
           ),
         ]),
-        SectionTitle(tr('Trên bản web', 'On the web app')),
+        SectionTitle(tr('Công cụ nghề nghiệp', 'Career tools')),
         ListGroup(children: [
           ListRowTile(
             icon: Icons.person_outline,
             title: tr('Hồ sơ nghề nghiệp', 'Career profile'),
-            detail: tr('Thông tin, mục tiêu, kỹ năng', 'Info, goals, skills'),
-            onTap: () => _openWeb('/candidate/profile'),
+            detail: tr('Thông tin, lương kỳ vọng, kỹ năng', 'Info, expected salary, skills'),
+            onTap: () => context.push('/account/career-profile'),
           ),
           ListRowTile(
             icon: Icons.task_alt,
             title: tr('Đánh giá kỹ năng', 'Skill assessment'),
-            onTap: () => _openWeb('/candidate/assessment'),
+            detail: tr('Kiểm tra AI theo JD (đạt >= 70%)', 'AI JD quiz (70% pass)'),
+            onTap: () => context.push('/assessments'),
+          ),
+          ListRowTile(
+            icon: Icons.analytics_outlined,
+            title: tr('Lịch sử dùng AI', 'AI usage history'),
+            detail: tr('Token đã dùng & mô hình', 'Token consumption & models'),
+            onTap: () => context.push('/usage'),
           ),
         ]),
         SectionTitle(tr('Cài đặt', 'Settings')),
