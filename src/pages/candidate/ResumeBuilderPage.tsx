@@ -303,27 +303,46 @@ function cleanCv(cv: Partial<Resume>): Partial<Resume> {
   };
 }
 
-function dateError(value: string | undefined, lang: 'vi' | 'en') {
+function dateError(
+  value: string | undefined,
+  lang: 'vi' | 'en',
+  allowFuture = false
+) {
   if (!value?.trim()) return undefined;
   const iso = toIsoDate(value);
   const date = iso ? new Date(iso) : undefined;
   const vi = lang === 'vi';
-  if (!iso || !date || !Number.isFinite(date.valueOf()) || date.toISOString().slice(0, 10) !== iso || iso.startsWith('0000')) {
-    return vi ? 'Nhập thời gian theo định dạng MM/YYYY.' : 'Enter a valid date in MM/YYYY format.';
+
+  if (!iso || !date || !Number.isFinite(date.valueOf()) 
+      || date.toISOString().slice(0, 10) !== iso 
+      || iso.startsWith('0000')) {
+    return vi
+      ? 'Nhập thời gian theo định dạng MM/YYYY.'
+      : 'Enter a valid date in MM/YYYY format.';
   }
+
   const now = new Date();
   const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
     .map((part) => String(part).padStart(2, '0')).join('-');
-  if (iso > today) {
-    return vi ? 'Thời gian không được nằm trong tương lai.' : 'Dates cannot be in the future.';
+
+  if (!allowFuture && iso > today) {
+    return vi
+      ? 'Thời gian không được nằm trong tương lai.'
+      : 'Dates cannot be in the future.';
   }
 }
 
-function endDateError(startValue: string | undefined, endValue: string | undefined, lang: 'vi' | 'en') {
-  const error = dateError(endValue, lang);
+function endDateError(
+  startValue: string | undefined,
+  endValue: string | undefined,
+  lang: 'vi' | 'en'
+) {
+  const error = dateError(endValue, lang, true);
   if (error) return error;
+
   const start = toIsoDate(startValue);
   const end = toIsoDate(endValue);
+
   if (start && end && end < start && !dateError(startValue, lang)) {
     return lang === 'vi'
       ? 'Thời gian kết thúc phải từ thời gian bắt đầu trở đi.'
@@ -840,7 +859,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                   <Field label={f.degree} value={e.degree} placeholder={f.degreePh} onChange={(v) => education.change(e.id, { degree: v })} />
                   <Field label={f.field} value={e.field} onChange={(v) => education.change(e.id, { field: v })} />
                   <Field label={f.start} value={e.startDate} error={dateError(e.startDate, cvLang)} placeholder={f.datePh} onChange={(v) => education.change(e.id, { startDate: v })} />
-                  <Field label={f.end} value={e.endDate} error={endDateError(e.startDate, e.endDate, cvLang)} placeholder={f.datePh} onChange={(v) => education.change(e.id, { endDate: v })} />
+                  <Field label={f.end} value={e.endDate} error={endDateError(e.startDate,e.endDate, cvLang)} placeholder={f.datePh} onChange={(v) => education.change(e.id, { endDate: v })} />
                   <Field label={f.gpa} value={e.gpa} placeholder="3.5/4" onChange={(v) => education.change(e.id, { gpa: v })} />
                 </ItemRow>
               ))}
