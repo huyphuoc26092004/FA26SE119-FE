@@ -6,7 +6,7 @@ App cho **ứng viên**, gọi thẳng backend `Intelligent-CV-Matching-AI-Agent
 
 | Phần | Nội dung | API |
 | --- | --- | --- |
-| Đăng nhập | Email và mật khẩu, đăng ký bằng mã OTP, quên mật khẩu | `/auth/**`, `/me` |
+| Đăng nhập | Google trên Android/iOS, email và mật khẩu, đăng ký bằng mã OTP, quên mật khẩu | `/auth/**`, `/me` |
 | Trang chủ | Hồ sơ còn thiếu gì, việc phù hợp, lối tắt tới công cụ AI | `/me/career-profile`, `/matching` |
 | Việc làm | Tìm, lọc, gợi ý theo CV, việc đã lưu, độ phù hợp, điểm ATS, ước tính lương, ứng tuyển qua trang gốc | `/jobs/**`, `/saved-jobs`, `/matching`, `/salary-estimations` |
 | CV | Tải lên, tự tạo, sửa từng mục, AI gợi ý, xác nhận, phân tích, so với hồ sơ, xem PDF | `/resumes/**` |
@@ -40,14 +40,25 @@ flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8080/api/v1
 
 Chạy trên Chrome: backend chỉ cho phép CORS từ `localhost:3000` và `localhost:5173` (`CORS_ALLOWED_ORIGINS` trong `.env`), nên chạy `flutter run -d chrome --web-port 3000` hoặc thêm cổng khác vào biến đó. App Android/iOS không bị CORS.
 
+## Đăng nhập Google
+
+Dùng Web OAuth Client ID trùng với `GOOGLE_CLIENT_ID` của backend. Truyền ID này khi chạy hoặc build app.
+
+- Android cần OAuth Client loại Android trong cùng dự án Google Cloud. Đăng ký package `vn.fa26se119.ccv` và SHA-1 của keystore ký APK. Chạy `gradlew signingReport` (Windows dùng `.\gradlew.bat signingReport`) trong thư mục `android` để lấy SHA-1 tương ứng. [Hướng dẫn Android](https://pub.dev/packages/google_sign_in_android)
+- iOS cần OAuth Client loại iOS cho bundle ID `vn.fa26se119.ccvMobile`. Truyền thêm `--dart-define=GOOGLE_IOS_CLIENT_ID=<ios-client-id>` và đặt User-Defined Build Setting `GOOGLE_IOS_REVERSED_CLIENT_ID` của target Runner thành giá trị `REVERSED_CLIENT_ID` tương ứng cho các cấu hình build. [Hướng dẫn iOS](https://pub.dev/packages/google_sign_in_ios)
+
+```bash
+flutter run --dart-define=GOOGLE_CLIENT_ID=<web-client-id>
+```
+
 ## Build APK
 
 ```bash
-flutter build apk --release --dart-define=API_BASE_URL=http://192.168.1.10:8080/api/v1
+flutter build apk --release --dart-define=API_BASE_URL=http://192.168.1.10:8080/api/v1 --dart-define=GOOGLE_CLIENT_ID=<web-client-id>
 # → build/app/outputs/flutter-apk/app-release.apk
 ```
 
-GitHub Actions: workflow **Flutter APK** chạy khi push lên `main` có thay đổi trong `mobile/`, hoặc bấm *Run workflow* và nhập `api_base_url`.
+GitHub Actions: workflow **Flutter APK** chạy khi push lên `main` có thay đổi trong `mobile/`, hoặc bấm *Run workflow* và nhập `api_base_url`. Workflow lấy Web OAuth Client ID từ repository variable `GOOGLE_CLIENT_ID`. SHA-1 đã đăng ký phải khớp với khóa ký APK trên CI.
 
 ## Kiểm tra
 

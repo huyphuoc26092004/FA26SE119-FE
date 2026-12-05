@@ -32,12 +32,13 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - name: Build APK
+        env:
+          API_BASE_URL: ${{ inputs.api_base_url }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
         run: |
-          if [ -n "${{ inputs.api_base_url }}" ]; then
-            flutter build apk --release --dart-define=API_BASE_URL=${{ inputs.api_base_url }}
-          else
-            flutter build apk --release
-          fi
+          flutter build apk --release \
+            --dart-define="API_BASE_URL=$API_BASE_URL" \
+            --dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID"
       - uses: actions/upload-artifact@v4
         with:
           name: CCV-apk
