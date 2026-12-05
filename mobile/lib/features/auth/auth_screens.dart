@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
@@ -34,6 +36,7 @@ mixin _FormRunner<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   ApiException? error;
 
   Future<void> run(Future<void> Function() action) async {
+    if (busy) return;
     setState(() {
       busy = true;
       error = null;
@@ -94,6 +97,45 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> with _FormRunner {
   final _email = TextEditingController();
   final _password = TextEditingController();
+  static const _serverClientId = String.fromEnvironment('GOOGLE_CLIENT_ID');
+  static const _iosClientId = String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
+  static Future<void>? _googleInitialization;
+  bool _googleAttempt = false;
+
+  Future<void> _loginWithGoogle() => run(() async {
+        _googleAttempt = true;
+        final isIos = defaultTargetPlatform == TargetPlatform.iOS;
+        if (_serverClientId.isEmpty || (isIos && _iosClientId.isEmpty)) {
+          throw ApiException(tr('Ứng dụng chưa được cấu hình đăng nhập Google.', 'Google sign-in has not been configured for this app.'));
+        }
+        final google = GoogleSignIn.instance;
+        try {
+          _googleInitialization ??= google.initialize(
+            clientId: isIos ? _iosClientId : null,
+            serverClientId: _serverClientId,
+          );
+          await _googleInitialization;
+        } catch (_) {
+          _googleInitialization = null;
+          rethrow;
+        }
+
+        final String? idToken;
+        try {
+          idToken = (await google.authenticate()).authentication.idToken;
+        } on GoogleSignInException catch (e) {
+          if (e.code == GoogleSignInExceptionCode.canceled) return;
+          throw ApiException(tr('Không thể đăng nhập Google. Vui lòng thử lại.', 'Google sign-in failed. Please try again.'));
+        }
+        if (!mounted) return;
+        if (idToken == null || idToken.isEmpty) {
+          throw ApiException(tr('Không nhận được mã xác thực Google.', 'Google did not return an ID token.'));
+        }
+        final pending = await ref.read(authProvider.notifier).loginWithGoogle(idToken);
+        if (mounted && pending != null) {
+          await context.push<void>('/register', extra: pending);
+        }
+      });
 
   @override
   void dispose() {
@@ -105,8 +147,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _FormRunner {
   @override
   Widget build(BuildContext context) {
     final canSubmit = _email.text.trim().isNotEmpty && _password.text.isNotEmpty;
-    Future<void> submit() => run(() => ref.read(authProvider.notifier).login(_email.text, _password.text));
-    final unverified = error?.status == 403;
+    Future<void> submit() => run(() {
+          _googleAttempt = false;
+          return ref.read(authProvider.notifier).login(_email.text, _password.text);
+        });
+    final unverified = !_googleAttempt && error?.status == 403;
+    final supportsGoogle = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
     return Scaffold(
       body: SafeArea(
         child: AutofillGroup(
@@ -145,10 +192,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _FormRunner {
               ),
               Align(
                 alignment: Alignment.centerRight,
-                child: TextButton(onPressed: () => context.push('/forgot-password'), child: Text(tr('Quên mật khẩu?', 'Forgot password?'))),
+                child: TextButton(onPressed: busy ? null : () => context.push('/forgot-password'), child: Text(tr('Quên mật khẩu?', 'Forgot password?'))),
               ),
               errorCard,
-              BigButton(label: tr('Đăng nhập', 'Sign in'), busy: busy, onPressed: canSubmit ? submit : null),
+              BigButton(label: tr('Đăng nhập', 'Sign in'), busy: busy && !_googleAttempt, onPressed: canSubmit && !busy ? submit : null),
+              if (supportsGoogle) ...[
+                const SizedBox(height: 12),
+                BigButton(
+                  label: tr('Đăng nhập bằng Google', 'Sign in with Google'),
+                  tone: ButtonTone.secondary,
+                  busy: busy && _googleAttempt,
+                  onPressed: busy ? null : _loginWithGoogle,
+                ),
+              ],
               if (unverified) ...[
                 const SizedBox(height: 12),
                 BigButton(
@@ -160,7 +216,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _FormRunner {
               const SizedBox(height: 32),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Text(tr('Chưa có tài khoản?', "Don't have an account?"), style: const TextStyle(color: AppColors.muted)),
-                TextButton(onPressed: () => context.push('/register'), child: Text(tr('Đăng ký', 'Sign up'))),
+                TextButton(onPressed: busy ? null : () => context.push('/register'), child: Text(tr('Đăng ký', 'Sign up'))),
               ]),
             ],
           ),
@@ -175,25 +231,31 @@ typedef PendingLogin = ({String email, String password});
 /// Sign up, then enter the 6-digit code sent by email. With [pending] (an
 /// account that was never verified) it opens on the code step.
 class RegisterScreen extends ConsumerStatefulWidget {
-  const RegisterScreen({super.key, this.pending});
+  const RegisterScreen({super.key, this.pending, this.pendingGoogle});
   final PendingLogin? pending;
+  final PendingGoogleLogin? pendingGoogle;
   @override
   ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
 }
 
 class _RegisterScreenState extends ConsumerState<RegisterScreen> with _FormRunner {
   final _name = TextEditingController();
-  late final _email = TextEditingController(text: widget.pending?.email);
+  late final _email = TextEditingController(text: widget.pendingGoogle?.email ?? widget.pending?.email);
   late final _password = TextEditingController(text: widget.pending?.password);
-  final _code = TextEditingController();
-  late bool _codeStep = widget.pending != null;
+  late final _code = TextEditingController(text: widget.pendingGoogle?.developmentCode);
+  late bool _codeStep = widget.pending != null || widget.pendingGoogle != null;
+  bool _googleEmailVerified = false;
 
   ApiClient get _api => ref.read(apiClientProvider);
 
   @override
   void initState() {
     super.initState();
-    if (_codeStep) WidgetsBinding.instance.addPostFrameCallback((_) => _resend());
+    if (_codeStep && widget.pendingGoogle?.codeSent != true) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _resend();
+      });
+    }
   }
 
   @override
@@ -220,7 +282,21 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _FormRunne
       });
 
   Future<void> _verify() => run(() async {
+        final pendingGoogle = widget.pendingGoogle;
+        if (_googleEmailVerified) {
+          context.pop();
+          return;
+        }
         await _api.post('/auth/verify-email', auth: false, data: {'email': _email.text.trim(), 'code': _code.text.trim()});
+        if (!mounted) return;
+        if (pendingGoogle != null) {
+          _googleEmailVerified = true;
+          final pending = await ref.read(authProvider.notifier).loginWithGoogle(pendingGoogle.idToken);
+          if (pending != null) {
+            throw ApiException(tr('Vui lòng quay lại và đăng nhập bằng Google.', 'Go back and sign in with Google.'));
+          }
+          return;
+        }
         await ref.read(authProvider.notifier).login(_email.text, _password.text);
       });
 
@@ -237,16 +313,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _FormRunne
         : _name.text.trim().isNotEmpty && _email.text.trim().isNotEmpty && _password.text.isNotEmpty;
     return DetailPage(title: _codeStep ? tr('Xác minh email', 'Verify email') : tr('Tạo tài khoản', 'Create account'), children: [
       if (_codeStep) ...[
-        BodyText(tr('Nhập mã 6 số đã gửi tới ${_email.text.trim()}.', 'Enter the 6-digit code sent to ${_email.text.trim()}.'), size: 15),
-        LabeledField(
-          label: tr('Mã xác minh', 'Verification code'),
-          controller: _code,
-          hint: '000000',
-          maxLength: 6,
-          keyboardType: TextInputType.number,
-          autofillHints: const [AutofillHints.oneTimeCode],
-          onChanged: refresh,
-        ),
+        if (_googleEmailVerified)
+          BodyText(tr('Email đã được xác minh. Hãy quay lại và đăng nhập bằng Google.', 'Email verified. Go back and sign in with Google.'))
+        else ...[
+          BodyText(tr('Nhập mã 6 số đã gửi tới ${_email.text.trim()}.', 'Enter the 6-digit code sent to ${_email.text.trim()}.'), size: 15),
+          LabeledField(
+            label: tr('Mã xác minh', 'Verification code'),
+            controller: _code,
+            hint: '000000',
+            maxLength: 6,
+            keyboardType: TextInputType.number,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            onChanged: refresh,
+          ),
+        ],
       ] else ...[
         LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name, onChanged: refresh, autofillHints: const [AutofillHints.name]),
         LabeledField(label: 'Email', controller: _email, keyboardType: TextInputType.emailAddress, onChanged: refresh, autofillHints: const [AutofillHints.email]),
@@ -255,11 +335,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _FormRunne
       Column(children: [
         errorCard,
         BigButton(
-          label: _codeStep ? tr('Xác minh và đăng nhập', 'Verify and sign in') : tr('Đăng ký', 'Sign up'),
+          label: _googleEmailVerified
+              ? tr('Quay lại đăng nhập', 'Back to sign in')
+              : _codeStep
+                  ? tr('Xác minh và đăng nhập', 'Verify and sign in')
+                  : tr('Đăng ký', 'Sign up'),
           busy: busy,
-          onPressed: ready ? (_codeStep ? _verify : _register) : null,
+          onPressed: ready || _googleEmailVerified ? (_codeStep ? _verify : _register) : null,
         ),
-        if (_codeStep) TextButton(onPressed: busy ? null : _resend, child: Text(tr('Gửi lại mã', 'Resend code'))),
+        if (_codeStep && !_googleEmailVerified) TextButton(onPressed: busy ? null : _resend, child: Text(tr('Gửi lại mã', 'Resend code'))),
       ]),
     ]);
   }

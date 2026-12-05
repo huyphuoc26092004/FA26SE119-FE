@@ -62,7 +62,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
       GoRoute(
         path: '/register',
-        builder: (_, s) => RegisterScreen(pending: s.extra is PendingLogin ? s.extra as PendingLogin : null),
+        builder: (_, s) {
+          final pending = s.extra;
+          return RegisterScreen(
+            pending: pending is PendingLogin ? pending : null,
+            pendingGoogle: pending is PendingGoogleLogin ? pending : null,
+          );
+        },
       ),
       GoRoute(path: '/forgot-password', builder: (_, _) => const ForgotPasswordScreen()),
       GoRoute(path: '/web-workspace', builder: (_, _) => const _WebWorkspaceNotice()),
