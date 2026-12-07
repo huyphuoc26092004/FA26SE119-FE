@@ -18,6 +18,7 @@ export interface SkillProficiencyMonitor {
     error_code: string | null;
     rubric_version: string | null;
     skill_count: number;
+    omitted_count: number;
   }[];
 }
 
@@ -160,4 +161,62 @@ export async function getSalaryPolicy(): Promise<SalaryPolicy> {
 export async function updateSalaryPolicy(tolerancePercent: number): Promise<SalaryPolicy> {
   const { data } = await apiClient.put<ApiRow>('/admin/matching/salary-policy', { tolerancePercent });
   return toPolicy(data);
+}
+
+const skillMonitorPath = (staff: boolean) => `/${staff ? 'staff' : 'admin'}/jobs/skill-proficiency`;
+const skillCatalogPath = skillMonitorPath(false) + '/catalog';
+
+export interface SkillDiagnostic {
+  code: string;
+  skillId: string | null;
+  skillName: string | null;
+  evidence: string | null;
+  detail: string | null;
+}
+
+export interface SkillRubricLevel {
+  level: number;
+  label: string;
+  description: string;
+  indicators: string[];
+}
+
+export async function getSkillDiagnostics(staff: boolean, jobId: string) {
+  const { data } = await apiClient.get<{
+    issues: SkillDiagnostic[];
+    jd: string;
+    verified: boolean;
+    stale: boolean;
+    extractionStatus: string;
+  }>(`${skillMonitorPath(staff)}/${encodeURIComponent(jobId)}/diagnostics`);
+  return data;
+}
+
+export async function reanalyzeSkillProficiency(jobId: string) {
+  const { data } = await apiClient.post<{ queued: number }>(
+    `${skillMonitorPath(false)}/${encodeURIComponent(jobId)}/reanalyze`,
+  );
+  return data;
+}
+
+export async function searchAdminSkills(search: string) {
+  const { data } = await apiClient.get<{ skills: { id: string; name: string; hasRubric: boolean }[] }>(
+    skillCatalogPath, { params: { search } },
+  );
+  return data.skills;
+}
+
+export async function getAdminSkill(id: string) {
+  const { data } = await apiClient.get<{
+    skill: { id: string; name: string; type: string; domain: string; aliases: string[] } | null;
+    rubric: { levels: SkillRubricLevel[] } | null;
+    template: SkillRubricLevel[];
+    skillVersion: string;
+    rubricVersion: string;
+  }>(`${skillCatalogPath}/${encodeURIComponent(id)}`);
+  return data;
+}
+
+export async function saveAdminSkill(kind: 'skills' | 'rubrics', id: string, input: Record<string, unknown>) {
+  await apiClient.put(`${skillCatalogPath}/${kind}/${encodeURIComponent(id)}`, input);
 }
