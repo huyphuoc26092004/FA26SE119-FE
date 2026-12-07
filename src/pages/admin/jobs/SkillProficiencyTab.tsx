@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { EmptyRow, Note, SectionHead, UnderlineTabs, outlineButton } from '../../../components/admin/AdminKit';
 import { getSkillProficiencyMonitor, retrySkillProficiency, type SkillProficiencyStatus } from '../../../services/adminJobService';
 import { crawlErrorMessage } from '../../../services/jobCrawlService';
 import { formatDateTime } from './crawlFormat';
+import { useAuthStore } from '../../../stores/authStore';
+import { SkillCatalogPanel, SkillDiagnosticsPanel, type SkillEditorTarget } from './SkillDiagnosticsPanel';
 
 const PAGE_SIZE = 20;
 const statuses: { value: SkillProficiencyStatus; label: string }[] = [
@@ -19,6 +21,7 @@ function errorLabel(code: string) {
     case 'INVALID_EVIDENCE': return 'Kết quả AI không qua kiểm tra kỹ năng hoặc bằng chứng JD';
     case 'HTTP_429': return 'Vượt hạn mức hoặc tần suất gọi AI';
     case 'HTTP_503': return 'Dịch vụ AI tạm thời không khả dụng hoặc đã chạm giới hạn';
+    case 'CATALOG_CHANGED': return 'Danh mục thay đổi trong lúc phân tích';
     case 'INTERNAL': return 'Lỗi xử lý nội bộ';
     default: return code.replace('HTTP_', 'AI trả mã ');
   }
@@ -26,8 +29,13 @@ function errorLabel(code: string) {
 
 export function SkillProficiencyTab({ staff }: { staff: boolean }) {
   const queryClient = useQueryClient();
+  const canManage = useAuthStore((state) => state.role === 'ADMIN');
+  const [queuedJob, setQueuedJob] = useState<string>();
   const [status, setStatus] = useState<SkillProficiencyStatus>('PENDING');
   const [page, setPage] = useState(0);
+  const [selectedJob, setSelectedJob] = useState<string>();
+  const [editor, setEditor] = useState<SkillEditorTarget>();
+  const [showCatalog, setShowCatalog] = useState(false);
   const query = useQuery({
     queryKey: ['skill-proficiency-monitor', staff, status, page],
     queryFn: () => getSkillProficiencyMonitor(staff, status, PAGE_SIZE, page * PAGE_SIZE),
@@ -57,12 +65,21 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
         </button>
         </div>
       } />
+      {canManage && (
+        <button type="button" className={outlineButton} aria-expanded={showCatalog} onClick={() => setShowCatalog(!showCatalog)}>
+          Quản lý kỹ năng và rubric
+        </button>
+      )}
+      {canManage && (showCatalog || editor) && (
+        <SkillCatalogPanel showCatalog={showCatalog} target={editor} onEdit={setEditor} />
+      )}
       <UnderlineTabs value={status} tabs={statuses.map((item) => ({ ...item, count: count(item.value) }))}
-        onChange={(value) => { setStatus(value); setPage(0); }} label="Trạng thái phân tích" />
+        onChange={(value) => { setStatus(value); setPage(0); setSelectedJob(undefined); }} label="Trạng thái phân tích" />
       {retry.error && <Note tone="danger">{crawlErrorMessage(retry.error, 'Không thể đưa tin vào hàng đợi thử lại.')}</Note>}
       {retry.isSuccess && <p role="status" className="text-sm text-slate-600">{retry.data.queued
         ? `Đã đưa ${retry.data.queued} tin vào hàng đợi thử lại.`
         : 'Không còn tin nào đủ điều kiện thử lại.'}</p>}
+      {queuedJob && <p role="status" className="text-sm text-slate-600">Đã đưa “{queuedJob}” vào hàng đợi phân tích.</p>}
       {query.error && <Note tone="danger">{crawlErrorMessage(query.error, 'Không tải được trạng thái phân tích.')}</Note>}
       {query.isLoading ? <EmptyRow>Đang tải…</EmptyRow> : jobs.length === 0 ? (
         <EmptyRow>Không có việc làm ở trạng thái này.</EmptyRow>
@@ -74,7 +91,7 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
             </thead>
             <tbody className="divide-y divide-border">
               {jobs.map((job) => (
-                <tr key={job.id}>
+                <Fragment key={job.id}><tr>
                   <td className="py-3 pr-4">
                     <div className="font-medium text-ink">{job.job_title}</div>
                     <div className="text-xs text-slate-600">{job.company_name}</div>
@@ -82,6 +99,11 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
                   <td className="pr-4">{job.attempts}</td>
                   <td className="pr-4">{job.updated_at ? formatDateTime(job.updated_at) : '—'}</td>
                   <td>
+                    <button type="button" className="mb-1 block text-brand underline underline-offset-4"
+                      aria-expanded={selectedJob === job.id}
+                      onClick={() => setSelectedJob(selectedJob === job.id ? undefined : job.id)}>
+                      Chẩn đoán kỹ năng
+                    </button>
                     {(job.status === 'FAILED' || job.status === 'RETRY') && (
                       <button type="button" className="mb-1 block text-sm text-brand underline underline-offset-4 disabled:opacity-50"
                         disabled={retry.isPending} onClick={() => retry.mutate(job.id)}>
@@ -89,7 +111,7 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
                       </button>
                     )}
                     {job.status === 'COMPLETED' ? (
-                      <>{job.skill_count} kỹ năng{job.rubric_version && <div className="text-xs text-slate-600">{job.rubric_version}</div>}</>
+                      <>{job.skill_count} kỹ năng{job.omitted_count > 0 && <div className="text-amber-700">AI bỏ sót {job.omitted_count} kỹ năng</div>}{job.rubric_version && <div className="text-xs text-slate-600">{job.rubric_version}</div>}</>
                     ) : (
                       <>
                         {job.error_code ? <span className="text-danger">{errorLabel(job.error_code)}</span>
@@ -99,6 +121,13 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
                     )}
                   </td>
                 </tr>
+                {selectedJob === job.id && (
+                  <tr><td colSpan={4} className="py-4">
+                    <SkillDiagnosticsPanel staff={staff} canManage={canManage} jobId={job.id} jobStatus={job.status}
+                      onEdit={setEditor} onQueued={() => setQueuedJob(job.job_title)} />
+                  </td></tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
