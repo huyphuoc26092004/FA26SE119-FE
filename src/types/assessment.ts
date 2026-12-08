@@ -12,6 +12,7 @@ export interface AssessmentQuestion {
   text: string;
   options: AssessmentOption[];
   correctOptionId: string;
+  multipleAnswers: boolean;
   explanation: string;
   difficulty: 'beginner' | 'intermediate' | 'advanced';
   topic: string;

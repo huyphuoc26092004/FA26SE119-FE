@@ -23,6 +23,7 @@ const copy = {
     remaining: 'Còn lại',
     saved: 'Đã lưu',
     saving: 'Đang lưu',
+    selectAll: 'Chọn tất cả đáp án đúng.',
     keys: 'Phím A–D để chọn đáp án, ← → để chuyển câu.',
     navigator: 'Danh sách câu hỏi',
     legendDone: 'Đã trả lời',
@@ -45,6 +46,7 @@ const copy = {
     remaining: 'Left',
     saved: 'Saved',
     saving: 'Saving',
+    selectAll: 'Select all correct answers.',
     keys: 'Press A–D to answer, ← → to move between questions.',
     navigator: 'Questions',
     legendDone: 'Answered',
@@ -184,11 +186,18 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
 
   const choose = useCallback(
     (optionId: string) => {
-      if (!current || locked || (timed && Date.now() >= deadline)) return;
-      if (answers[current.id] === optionId) return;
-      save.mutate({ questionId: current.id, optionId });
+      if (!current || locked || saving || (timed && Date.now() >= deadline)) return;
+      const previous = answers[current.id] ?? '';
+      let selected = optionId;
+      if (current.multipleAnswers) {
+        selected = previous.includes(optionId)
+          ? previous.replace(optionId, '')
+          : [...previous, optionId].sort().join('');
+      }
+      if (previous === selected) return;
+      save.mutate({ questionId: current.id, optionId: selected });
     },
-    [current, locked, timed, deadline, answers, save],
+    [current, locked, saving, timed, deadline, answers, save],
   );
 
   useEffect(() => {
@@ -227,16 +236,17 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
           </p>
           <h1 className="mt-4 max-w-[46rem] text-[clamp(1.25rem,2.1vw,1.75rem)] font-normal leading-[1.5] tracking-[-0.01em] text-ink">{current.text}</h1>
 
-          <div role="radiogroup" aria-label={current.text} className="mt-8 grid max-w-[46rem] gap-3">
+          {current.multipleAnswers && <p className="mt-3 text-sm text-slate-600">{t.selectAll}</p>}
+          <div role={current.multipleAnswers ? 'group' : 'radiogroup'} aria-label={current.text} className="mt-8 grid max-w-[46rem] gap-3">
             {current.options.map((option) => {
-              const selected = answers[current.id] === option.id;
+              const selected = answers[current.id]?.includes(option.id) ?? false;
               return (
                 <button
                   key={option.id}
                   type="button"
-                  role="radio"
+                  role={current.multipleAnswers ? 'checkbox' : 'radio'}
                   aria-checked={selected}
-                  disabled={locked}
+                  disabled={locked || saving}
                   onClick={() => choose(option.id)}
                   className={`group flex w-full items-start gap-4 rounded-xl border px-4 py-4 text-left transition-colors duration-150 cursor-pointer disabled:cursor-default sm:px-5 ${
                     selected ? 'border-brand bg-brand-50' : 'border-border bg-surface hover:border-slate-400'
@@ -244,7 +254,7 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
                 >
                   <span
                     aria-hidden="true"
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-[13px] ${
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center border text-[13px] ${current.multipleAnswers ? 'rounded' : 'rounded-full'} ${
                       selected ? 'border-brand bg-brand text-white' : 'border-slate-300 text-slate-600 group-hover:border-ink'
                     }`}
                   >

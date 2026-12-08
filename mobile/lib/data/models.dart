@@ -818,6 +818,7 @@ class AssessmentQuestion {
         order = integer(j, ['sequence_order']),
         text = str(j, ['question_text']) ?? '',
         options = asMap(j['options']).entries.map((e) => (e.key, e.value.toString())).toList()..sort((a, b) => a.$1.compareTo(b.$1)),
+        multipleAnswers = flag(j, ['multiple_answers']),
         correctOption = str(j, ['correct_option']),
         explanation = str(j, ['explanation']) ?? '',
         skill = str(j, ['related_skill_name']) ?? '';
@@ -825,6 +826,14 @@ class AssessmentQuestion {
   final int order;
   final String text;
   final List<(String, String)> options;
+  final bool multipleAnswers;
+
+  String selectOption(String previous, String option) {
+    if (!multipleAnswers) return option;
+    if (previous.contains(option)) return previous.replaceFirst(option, '');
+    final labels = [...previous.split(''), option]..sort();
+    return labels.join();
+  }
 
   /// Only present after the test is submitted.
   final String? correctOption;

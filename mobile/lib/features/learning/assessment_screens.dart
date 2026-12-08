@@ -199,23 +199,32 @@ class _RunnerState extends ConsumerState<_Runner> {
   }
 
   void _choose(AssessmentQuestion q, String option) {
-    if (_expired || _submitting || _answers[q.id] == option) return;
+    if (_expired || _submitting || _saving.containsKey(q.id)) return;
     final before = _answers[q.id];
+    final selected = q.selectOption(before ?? '', option);
+    if (before == selected) return;
     setState(() {
-      _answers[q.id] = option;
+      if (selected.isEmpty) {
+        _answers.remove(q.id);
+      } else {
+        _answers[q.id] = selected;
+      }
       _failed.remove(q.id);
       _error = null;
     });
-    // One save at a time per question, so the last tap is what the server keeps.
-    final previous = _saving[q.id] ?? Future<void>.value();
-    _saving[q.id] = previous.then((_) => ref.read(repositoryProvider).saveAnswer(widget.test.id, q.id, option)).catchError((Object e) {
-      if (!mounted || _answers[q.id] != option) return;
+    _saving[q.id] = ref.read(repositoryProvider).saveAnswer(widget.test.id, q.id, selected).catchError((Object e) {
+      if (!mounted) return;
       setState(() {
-        _answers.remove(q.id); // back to what the server has
-        if (before != null) _answers[q.id] = before;
+        if (before == null) {
+          _answers.remove(q.id);
+        } else {
+          _answers[q.id] = before;
+        }
         _failed.add(q.id);
         _error = e;
       });
+    }).whenComplete(() {
+      if (mounted) setState(() => _saving.remove(q.id));
     });
   }
 
@@ -285,7 +294,15 @@ class _RunnerState extends ConsumerState<_Runner> {
         if (_expired) BodyText(tr('Đã hết giờ. Bài được nộp với các câu đã trả lời.', 'Time is up. Your answers are being submitted.'), color: AppColors.warning),
         if (q.skill.isNotEmpty) Align(alignment: Alignment.centerLeft, child: Tag(q.skill)),
         Text(q.text, style: const TextStyle(fontSize: 18, height: 1.4, fontWeight: FontWeight.w500)),
-        for (final (key, text) in q.options) _Option(letter: key, text: text, selected: _answers[q.id] == key, onTap: _expired || _submitting ? null : () => _choose(q, key)),
+        if (q.multipleAnswers) BodyText(tr('Chọn tất cả đáp án đúng.', 'Select all correct answers.'), size: 14, color: AppColors.muted),
+        for (final (key, text) in q.options)
+          _Option(
+            letter: key,
+            text: text,
+            selected: _answers[q.id]?.contains(key) ?? false,
+            multipleAnswers: q.multipleAnswers,
+            onTap: _expired || _submitting || _saving.containsKey(q.id) ? null : () => _choose(q, key),
+          ),
         if (_error != null) ErrorBox(error: _error!),
         TextButton(
           onPressed: () async {
@@ -305,9 +322,9 @@ class _RunnerState extends ConsumerState<_Runner> {
 }
 
 class _Option extends StatelessWidget {
-  const _Option({required this.letter, required this.text, required this.selected, this.onTap, this.correct});
+  const _Option({required this.letter, required this.text, required this.selected, required this.multipleAnswers, this.onTap, this.correct});
   final String letter, text;
-  final bool selected;
+  final bool selected, multipleAnswers;
   final VoidCallback? onTap;
 
   /// On the result page: whether this is the right answer.
@@ -316,10 +333,14 @@ class _Option extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = correct == true ? AppColors.action : selected ? (correct == false ? AppColors.danger : AppColors.action) : AppColors.border;
-    final mark = correct == true ? Icons.check_circle : selected ? (correct == false ? Icons.cancel : Icons.radio_button_checked) : Icons.radio_button_off;
+    final choiceMark = multipleAnswers
+        ? (selected ? Icons.check_box : Icons.check_box_outline_blank)
+        : (selected ? Icons.radio_button_checked : Icons.radio_button_off);
+    final mark = correct == true ? Icons.check_circle : (correct == false && selected ? Icons.cancel : choiceMark);
     return Semantics(
-      selected: selected,
-      button: onTap != null,
+      checked: multipleAnswers && correct == null ? selected : null,
+      selected: multipleAnswers && correct == null ? null : selected,
+      button: !multipleAnswers && onTap != null,
       child: Material(
         color: color == AppColors.border ? AppColors.surface : color.withValues(alpha: .07),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: color)),
@@ -413,7 +434,17 @@ class _ResultState extends ConsumerState<_Result> {
               Text('${i + 1}. ${q.text}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, height: 1.4)),
               for (final (key, text) in q.options) ...[
                 const SizedBox(height: 8),
-                _Option(letter: key, text: text, selected: t.answers[q.id] == key, correct: q.correctOption == null ? null : key == q.correctOption),
+                _Option(
+                  letter: key,
+                  text: text,
+                  selected: t.answers[q.id]?.contains(key) ?? false,
+                  multipleAnswers: q.multipleAnswers,
+                  correct: q.correctOption?.contains(key),
+                ),
+              ],
+              if (q.multipleAnswers && t.answers.containsKey(q.id)) ...[
+                const SizedBox(height: 8),
+                BodyText(tr('Bạn chọn ${t.answers[q.id]}.', 'You selected ${t.answers[q.id]}.'), size: 13, color: AppColors.muted),
               ],
               if (!t.answers.containsKey(q.id)) ...[const SizedBox(height: 8), BodyText(tr('Bạn bỏ trống câu này.', 'You left this blank.'), size: 13, color: AppColors.danger)],
               if (q.explanation.isNotEmpty) ...[const SizedBox(height: 10), BodyText(q.explanation, size: 13, color: AppColors.muted)],
