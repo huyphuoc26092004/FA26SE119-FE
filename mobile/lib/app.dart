@@ -111,7 +111,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         redirect: (_, s) => s.extra is ApplicationDraft ? null : '/applications',
         builder: (_, s) => ApplicationEditScreen(draft: s.extra! as ApplicationDraft),
       ),
-      GoRoute(path: '/resumes/new', builder: (_, _) => const ResumeEditScreen()),
+      GoRoute(path: '/resumes/new', builder: (_, s) => ResumeEditScreen(templateId: s.uri.queryParameters['template'])),
       GoRoute(
         path: '/resumes/:id',
         builder: (_, s) => ResumeDetailScreen(resumeId: s.pathParameters['id']!),
