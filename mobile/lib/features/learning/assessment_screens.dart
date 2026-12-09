@@ -250,7 +250,7 @@ class _RunnerState extends ConsumerState<_Runner> {
   Future<void> _finish() async {
     final open = widget.test.questions.length - _answers.length;
     if (open > 0 && !_expired) {
-      toast(context, tr('Còn $open câu chưa trả lời.', '$open questions left.'));
+      toast(context, tr('Còn $open câu chưa trả lời.', '$open questions left.'), kind: ToastKind.warning);
       return setState(() => _index = _firstOpen());
     }
     final yes = await showActionSheet<bool>(context,

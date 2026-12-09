@@ -206,7 +206,7 @@ class _ApplicationEditScreenState extends ConsumerState<ApplicationEditScreen> {
               ? null
               : () async {
                   await Clipboard.setData(ClipboardData(text: _draft.content));
-                  if (context.mounted) toast(context, tr('Đã sao chép.', 'Copied.'));
+                  if (context.mounted) snack(context, tr('Đã sao chép thư ứng tuyển.', 'Letter copied.'));
                 },
         ),
         // The backend has no delete call; only letters kept on this phone can go.

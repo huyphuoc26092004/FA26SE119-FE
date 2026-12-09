@@ -40,12 +40,14 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
     try {
       final bytes = await file.readAsBytes();
       if (bytes.length > 10 * 1024 * 1024) {
-        if (mounted) toast(context, tr('Tệp lớn hơn 10 MB. Hãy chọn tệp nhỏ hơn.', 'The file is over 10 MB. Choose a smaller one.'));
+        if (mounted) toast(context, tr('Tệp lớn hơn 10 MB.', 'The file is over 10 MB.'), kind: ToastKind.error, detail: tr('Hãy chọn tệp nhỏ hơn.', 'Choose a smaller one.'));
         return;
       }
       final cv = await ref.read(repositoryProvider).uploadResume(bytes: bytes, fileName: file.name, language: apiLanguage);
       resumesChanged(ref, cv.id);
-      if (mounted) await context.push('/resumes/${cv.id}/edit');
+      if (!mounted) return;
+      toast(context, tr('Đã tải CV lên', 'CV uploaded'), detail: tr('Kiểm tra lại thông tin rồi xác nhận CV.', 'Check the details, then confirm the CV.'));
+      await context.push('/resumes/${cv.id}/edit');
     } catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {

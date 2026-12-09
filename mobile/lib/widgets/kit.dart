@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -85,7 +86,7 @@ class AppCard extends StatelessWidget {
   }
 }
 
-enum ButtonTone { primary, secondary, danger }
+enum ButtonTone { primary, secondary, danger, destructive }
 
 class BigButton extends StatelessWidget {
   const BigButton({super.key, required this.label, this.onPressed, this.tone = ButtonTone.primary, this.icon, this.busy = false});
@@ -101,6 +102,7 @@ class BigButton extends StatelessWidget {
       ButtonTone.primary => (AppColors.action, Colors.white, AppColors.action),
       ButtonTone.secondary => (AppColors.surface, AppColors.ink, AppColors.ink.withValues(alpha: .25)),
       ButtonTone.danger => (AppColors.surface, AppColors.danger, const Color(0xFFF0C9C2)),
+      ButtonTone.destructive => (AppColors.danger, Colors.white, AppColors.danger),
     };
     return SizedBox(
       width: double.infinity,
@@ -435,22 +437,190 @@ Future<T?> showActionSheet<T>(BuildContext context, {required String title, requ
   );
 }
 
-void toast(BuildContext context, String message) {
+enum ToastKind { success, error, warning, info }
+
+OverlayEntry? _toastEntry;
+
+/// Card that slides in at the top of the screen after an action.
+/// Success and info hide after 3 seconds, warnings after 5; errors stay
+/// until closed or replaced, so the reason and the fix can be read.
+void toast(
+  BuildContext context,
+  String message, {
+  ToastKind kind = ToastKind.success,
+  String? detail,
+  String? action,
+  VoidCallback? onAction,
+}) {
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  _toastEntry?.remove();
+  _toastEntry = null;
+  late final OverlayEntry entry;
+  void close() {
+    if (_toastEntry == entry) _toastEntry = null;
+    if (entry.mounted) entry.remove();
+  }
+
+  entry = OverlayEntry(
+    builder: (_) => _ToastView(
+      kind: kind,
+      title: message,
+      detail: detail,
+      action: action,
+      onAction: onAction == null
+          ? null
+          : () {
+              close();
+              onAction();
+            },
+      onClose: close,
+    ),
+  );
+  _toastEntry = entry;
+  overlay.insert(entry);
+}
+
+/// Dark bar above the tab bar for quick actions, with an optional undo.
+void snack(BuildContext context, String message, {String? undoLabel, VoidCallback? onUndo}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message, textAlign: TextAlign.center)));
+    ..showSnackBar(SnackBar(
+      backgroundColor: AppColors.night,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      duration: const Duration(seconds: 4),
+      content: Text(message, style: const TextStyle(fontSize: 14, color: Colors.white)),
+      action: onUndo == null ? null : SnackBarAction(label: undoLabel ?? tr('Hoàn tác', 'Undo'), textColor: AppColors.mint, onPressed: onUndo),
+    ));
 }
 
 void showError(BuildContext context, Object error) {
   final e = ApiException.from(error);
-  if (!e.needsPlan) return toast(context, e.message);
+  if (!e.needsPlan) return toast(context, e.message, kind: ToastKind.error);
   final router = GoRouter.of(context);
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(e.message),
-      action: SnackBarAction(label: tr('Xem gói', 'Plans'), textColor: Colors.white, onPressed: () => router.push('/plans')),
-    ));
+  toast(context, e.message, kind: ToastKind.warning, action: tr('Xem các gói', 'See plans'), onAction: () => router.push('/plans'));
+}
+
+class _ToastView extends StatefulWidget {
+  const _ToastView({required this.kind, required this.title, required this.onClose, this.detail, this.action, this.onAction});
+  final ToastKind kind;
+  final String title;
+  final String? detail;
+  final String? action;
+  final VoidCallback? onAction;
+  final VoidCallback onClose;
+
+  @override
+  State<_ToastView> createState() => _ToastViewState();
+}
+
+class _ToastViewState extends State<_ToastView> with SingleTickerProviderStateMixin {
+  late final _anim = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))..forward();
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    final wait = switch (widget.kind) {
+      ToastKind.error => null,
+      ToastKind.warning => const Duration(seconds: 5),
+      _ => const Duration(seconds: 3),
+    };
+    if (wait != null) _timer = Timer(wait, _hide);
+  }
+
+  Future<void> _hide() async {
+    _timer?.cancel();
+    if (!mounted) return;
+    await _anim.reverse();
+    widget.onClose();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (color, tint, icon) = switch (widget.kind) {
+      ToastKind.success => (AppColors.action, AppColors.brand50, Icons.check_rounded),
+      ToastKind.error => (AppColors.danger, AppColors.danger50, Icons.priority_high_rounded),
+      ToastKind.warning => (AppColors.warning, AppColors.warning50, Icons.priority_high_rounded),
+      ToastKind.info => (AppColors.brand, AppColors.brand50, Icons.info_outline_rounded),
+    };
+    final curve = CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic);
+    return Positioned(
+      left: 12,
+      right: 12,
+      top: MediaQuery.paddingOf(context).top + 8,
+      child: FadeTransition(
+        opacity: curve,
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0, -.4), end: Offset.zero).animate(curve),
+          child: Dismissible(
+            key: const ValueKey('toast'),
+            direction: DismissDirection.up,
+            onDismissed: (_) => widget.onClose(),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [BoxShadow(color: AppColors.ink.withValues(alpha: .12), blurRadius: 24, offset: const Offset(0, 8))],
+              ),
+              child: Material(
+                color: AppColors.surface,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.border)),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 4, 14),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
+                        child: Icon(icon, size: 20, color: color),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 5),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(widget.title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500, height: 1.35, color: AppColors.ink)),
+                            if (widget.detail != null) ...[
+                              const SizedBox(height: 2),
+                              Text(widget.detail!, style: const TextStyle(fontSize: 13, height: 1.45, color: AppColors.muted)),
+                            ],
+                            if (widget.action != null)
+                              GestureDetector(
+                                onTap: widget.onAction,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 6, bottom: 2),
+                                  child: Text(widget.action!, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+                                ),
+                              ),
+                          ]),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: tr('Đóng', 'Close'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _hide,
+                        icon: const Icon(Icons.close, size: 18, color: AppColors.muted),
+                      ),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 String relativeDate(DateTime? d) {
@@ -729,8 +899,8 @@ class _PickSheetState<T> extends State<_PickSheet<T>> {
 /// Asks before something that cannot be undone.
 Future<bool> confirm(BuildContext context, {required String title, required String body, required String action}) async =>
     await showActionSheet<bool>(context, title: title, body: body, actions: [
-      Builder(builder: (c) => BigButton(label: action, tone: ButtonTone.danger, onPressed: () => Navigator.of(c).pop(true))),
-      Builder(builder: (c) => BigButton(label: tr('Không', 'No'), tone: ButtonTone.secondary, onPressed: () => Navigator.of(c).pop(false))),
+      Builder(builder: (c) => BigButton(label: action, tone: ButtonTone.destructive, onPressed: () => Navigator.of(c).pop(true))),
+      Builder(builder: (c) => BigButton(label: tr('Huỷ', 'Cancel'), tone: ButtonTone.secondary, onPressed: () => Navigator.of(c).pop(false))),
     ]) ==
     true;
 
@@ -738,7 +908,7 @@ Future<bool> confirm(BuildContext context, {required String title, required Stri
 Future<void> openLink(BuildContext context, String url) async {
   final uri = Uri.tryParse(url);
   final ok = uri != null && (uri.scheme == 'https' || uri.scheme == 'http') && await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
-  if (!ok && context.mounted) toast(context, tr('Không mở được liên kết.', 'Could not open the link.'));
+  if (!ok && context.mounted) toast(context, tr('Không mở được liên kết.', 'Could not open the link.'), kind: ToastKind.error);
 }
 
 class BulletList extends StatelessWidget {
