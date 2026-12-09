@@ -9,12 +9,18 @@ import '../../data/providers.dart';
 import '../../data/repository.dart';
 import '../../widgets/kit.dart';
 import '../../widgets/skills_field.dart';
+import '../../widgets/cv_paper.dart';
 import '../auth/auth_controller.dart';
+import 'template_picker_screen.dart';
+import 'template_preview.dart';
 
 /// Creates a CV ([resumeId] null), edits one, or reviews what AI read from an upload.
 class ResumeEditScreen extends ConsumerWidget {
-  const ResumeEditScreen({super.key, this.resumeId});
+  const ResumeEditScreen({super.key, this.resumeId, this.templateId});
   final String? resumeId;
+
+  /// Template chosen in the gallery before a new CV is opened.
+  final String? templateId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -29,6 +35,7 @@ class ResumeEditScreen extends ConsumerWidget {
         cv: Resume(
           name: 'CV mới', language: apiLanguage, fullName: p?.name ?? user?.name ?? '', email: user?.email ?? '', phone: p?.phone ?? '',
           location: p?.location ?? '', position: p?.targetPosition ?? '', summary: p?.bio ?? '', skills: p?.skills ?? const [], github: user?.githubUrl ?? '',
+          templateId: templateId,
         ),
       );
     }
@@ -121,15 +128,8 @@ class _EditorState extends ConsumerState<_Editor> {
       );
 
   Future<void> _pickTemplate() async {
-    try {
-      final all = await ref.read(resumeTemplatesProvider.future);
-      if (!mounted) return;
-      final picked = await pickOne(context,
-          title: tr('Mẫu CV', 'CV template'), items: all, selected: all.where((t) => t.id == _templateId).firstOrNull, label: (t) => t.name, detail: (t) => t.description);
-      if (picked != null) _edit(() => _templateId = picked.id);
-    } catch (e) {
-      if (mounted) showError(context, e);
-    }
+    final picked = await pickResumeTemplate(context, selectedId: _templateId);
+    if (picked != null && picked.id.isNotEmpty && picked.id != _templateId) _edit(() => _templateId = picked.id);
   }
 
   /// Opens the form of one entry; returns the new list, or null when cancelled.
@@ -251,7 +251,7 @@ class _EditorState extends ConsumerState<_Editor> {
           if (_error != null) ErrorBox(error: _error!),
           if (reviewing) BodyText(tr('Kiểm tra lại nội dung, sửa chỗ chưa đúng rồi bấm Xác nhận.', 'Check the content, fix anything wrong, then confirm.')),
           _field('name', tr('Tên CV', 'CV name')),
-          PickField(label: tr('Mẫu CV', 'Template'), value: templates?.where((t) => t.id == _templateId).firstOrNull?.name, placeholder: tr('Mẫu mặc định', 'Default template'), onTap: _pickTemplate),
+          _TemplateField(template: templates?.where((t) => t.id == _templateId).firstOrNull, onTap: _pickTemplate),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             FieldLabel(tr('Ngôn ngữ CV', 'CV language')),
             Row(children: [
@@ -282,6 +282,44 @@ class _EditorState extends ConsumerState<_Editor> {
         ],
       ),
     );
+  }
+}
+
+/// The chosen template as a small page, so the look is visible inside the form.
+class _TemplateField extends StatelessWidget {
+  const _TemplateField({required this.template, required this.onTap});
+  final ResumeTemplate? template;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = template;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      FieldLabel(tr('Mẫu CV', 'Template')),
+      AppCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          Container(
+            width: 64,
+            decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(4)),
+            clipBehavior: Clip.antiAlias,
+            child: t == null
+                ? const AspectRatio(aspectRatio: a4Width / a4Height, child: Icon(Icons.description_outlined, color: AppColors.subtle))
+                : CvPaper(html: renderTemplateSample(t)),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t?.name ?? tr('Mẫu mặc định', 'Default template'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              const SizedBox(height: 4),
+              Text(tr('Xem và đổi mẫu', 'View and change'), style: const TextStyle(fontSize: 13, color: AppColors.action)),
+            ]),
+          ),
+          const Icon(Icons.chevron_right, color: AppColors.muted),
+        ]),
+      ),
+    ]);
   }
 }
 

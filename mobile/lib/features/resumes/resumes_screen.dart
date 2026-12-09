@@ -9,6 +9,7 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../data/repository.dart';
 import '../../widgets/kit.dart';
+import 'template_picker_screen.dart';
 
 (String, TagTone) resumeStatus(Resume cv) => switch (cv.status) {
       'READY' => (tr('Đã xác nhận', 'Confirmed'), TagTone.brand),
@@ -61,7 +62,12 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
           else ...[
             if (_error != null) ErrorBox(error: _error!),
             BigButton(label: tr('Tải CV lên', 'Upload a CV'), icon: Icons.upload_file_outlined, onPressed: _upload),
-            BigButton(label: tr('Tự tạo CV mới', 'Create a new CV'), tone: ButtonTone.secondary, onPressed: () => context.push('/resumes/new')),
+            BigButton(label: tr('Tự tạo CV mới', 'Create a new CV'), tone: ButtonTone.secondary, onPressed: () async {
+              // Choose how the CV looks first, as on the web, then fill it in.
+              final picked = await pickResumeTemplate(context, allowSkip: true);
+              if (picked == null || !context.mounted) return;
+              context.push(picked.id.isEmpty ? '/resumes/new' : '/resumes/new?template=${Uri.encodeQueryComponent(picked.id)}');
+            }),
             Center(child: BodyText(tr('PDF, DOCX, TXT hoặc ảnh, tối đa 10 MB', 'PDF, DOCX, TXT or image, up to 10 MB'), size: 13, color: AppColors.muted)),
           ],
           AsyncView(
