@@ -263,7 +263,7 @@ export const ApplicationEditor = forwardRef<HTMLTextAreaElement, ApplicationEdit
         spellCheck
         onChange={(e) => onChangeContent(e.target.value)}
         placeholder={isEmail ? c.emailPlaceholder : c.letterPlaceholder}
-        className="mt-3 block min-h-[clamp(20rem,52vh,36rem)] w-full resize-y border-0 border-y border-border bg-transparent px-0 py-4 text-[clamp(1rem,1.15vw,1.0625rem)] leading-8 text-ink outline-none transition-colors placeholder:text-slate-400 focus-visible:border-ink disabled:opacity-60 selection:bg-brand-100"
+        className="mt-3 block min-h-[clamp(24rem,62vh,44rem)] w-full resize-y border-0 border-y border-border bg-transparent px-0 py-4 text-[clamp(1rem,1.15vw,1.0625rem)] leading-8 text-ink outline-none transition-colors placeholder:text-slate-400 focus-visible:border-ink disabled:opacity-60 selection:bg-brand-100"
       />
 
       {/* Length meter */}
