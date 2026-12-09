@@ -653,7 +653,7 @@ export default function UserManagementPage() {
           {filteredUsers.map((u) => (
             <li
               key={u.id}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 border-b border-border py-5 md:grid-cols-[minmax(0,1fr)_7.5rem_7rem_6.5rem_auto]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-1.5 border-b border-border py-5 md:grid-cols-[minmax(0,1fr)_7.5rem_8.5rem_11rem_auto]"
             >
               <div className="min-w-0">
                 <Link to={`/admin/users/${u.id}`} className="block truncate text-[clamp(1rem,1.2vw,1.0625rem)] font-medium text-ink hover:text-brand">
@@ -666,10 +666,10 @@ export default function UserManagementPage() {
                 </p>
               </div>
               <span className="hidden text-sm text-ink md:block">{ROLE_LABEL[lang][u.role]}</span>
-              <span className={`${tagClass(statusTone(u.status))} hidden w-fit md:inline-flex`} title={u.suspendedReason}>
+              <span className={`${tagClass(statusTone(u.status))} hidden w-fit whitespace-nowrap md:inline-flex`} title={u.suspendedReason}>
                 {STATUS_LABEL[lang][u.status]}
               </span>
-              <TimeTag icon="calendar" tone="muted" className="hidden w-fit md:inline-flex">{u.createdAt}</TimeTag>
+              <TimeTag icon="calendar" tone="muted" className="hidden w-fit whitespace-nowrap md:inline-flex">{u.createdAt}</TimeTag>
               <div className="flex items-center justify-end gap-2">
                 <Link to={`/admin/users/${u.id}`} className={brandLink}>
                   {c.detail}
