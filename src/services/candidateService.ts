@@ -638,6 +638,7 @@ export const toQuestion = (q: ApiRow): AssessmentQuestion => ({
   text: str(q.question_text),
   options: Object.entries(obj(q.options)).map(([id, text]) => ({ id, text: str(text) })),
   correctOptionId: str(q.correct_option),
+  multipleAnswers: q.multiple_answers === true,
   explanation: str(q.explanation),
   difficulty: num(q.part) === 1 ? 'beginner' : 'intermediate',
   topic: str(q.related_skill_name),

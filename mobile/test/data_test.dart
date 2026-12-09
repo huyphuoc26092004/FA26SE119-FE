@@ -12,6 +12,23 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Rows look like the backend's answers; expected values are what the web shows.
 void main() {
+  group('assessment answer selection', () {
+    test('legacy questions replace the previous answer', () {
+      final question = AssessmentQuestion.fromJson({'id': 'q1'});
+      expect(question.multipleAnswers, isFalse);
+      expect(question.selectOption('A', 'C'), 'C');
+    });
+
+    test('multiple answers toggle, sort and clear without a visible answer key', () {
+      final question = AssessmentQuestion.fromJson({'id': 'q2', 'multiple_answers': true});
+      expect(question.multipleAnswers, isTrue);
+      expect(question.correctOption, isNull);
+      expect(question.selectOption('C', 'A'), 'AC');
+      expect(question.selectOption('AC', 'C'), 'A');
+      expect(question.selectOption('A', 'A'), '');
+    });
+  });
+
   group('career profile', () {
     final row = {
       'id': 'p1',

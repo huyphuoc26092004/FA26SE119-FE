@@ -412,11 +412,11 @@ export function AssessmentResult({ session, c, vi, reviewOpen }: { session: JdAs
                   <dl className="mt-1.5 space-y-1 text-[13px] leading-6">
                     <div className="flex flex-wrap gap-x-2">
                       <dt className="text-slate-500">{c.yourAnswer}:</dt>
-                      <dd className={right ? 'text-brand' : 'text-danger'}>{q.options.find((o) => o.id === picked)?.text ?? c.noAnswer}</dd>
+                      <dd className={right ? 'text-brand' : 'text-danger'}>{q.options.filter((o) => picked?.includes(o.id)).map((o) => o.text).join(' · ') || c.noAnswer}</dd>
                     </div>
                     <div className="flex flex-wrap gap-x-2">
                       <dt className="text-slate-500">{c.correctAnswer}:</dt>
-                      <dd className="text-ink">{q.options.find((o) => o.id === q.correctOptionId)?.text}</dd>
+                      <dd className="text-ink">{q.options.filter((o) => q.correctOptionId.includes(o.id)).map((o) => o.text).join(' · ')}</dd>
                     </div>
                   </dl>
                   {q.explanation && <p className="mt-2 max-w-[44rem] border-l border-brand pl-4 text-sm leading-7 text-slate-700">{q.explanation}</p>}
