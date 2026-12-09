@@ -58,8 +58,18 @@ class SaveJobButton extends ConsumerWidget {
       icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border, color: saved ? AppColors.action : AppColors.muted),
       onPressed: () async {
         try {
-          final now = await ref.read(savedJobsProvider.notifier).toggle(jobId);
-          if (context.mounted) toast(context, now ? tr('Đã lưu việc làm.', 'Job saved.') : tr('Đã bỏ lưu.', 'Removed from saved.'));
+          final notifier = ref.read(savedJobsProvider.notifier);
+          final now = await notifier.toggle(jobId);
+          if (!context.mounted) return;
+          snack(
+            context,
+            now ? tr('Đã lưu việc làm.', 'Job saved.') : tr('Đã bỏ lưu việc làm.', 'Removed from saved.'),
+            onUndo: () async {
+              try {
+                await notifier.toggle(jobId);
+              } catch (_) {}
+            },
+          );
         } catch (e) {
           if (context.mounted) showError(context, e);
         }

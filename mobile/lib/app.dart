@@ -308,13 +308,16 @@ class _TabShell extends StatelessWidget {
       (Icons.person_outline, Icons.person, tr('Tài khoản', 'Account')),
     ];
     return Scaffold(
-      appBar: AppBar(
-        title: Text(tabs[shell.currentIndex].$3, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
-        actions: const [
-          NotificationBell(),
-          Padding(padding: EdgeInsets.only(right: 16, left: 4), child: CcvMark(height: 24)),
-        ],
-      ),
+      // Home draws its own header with the logo, bell and avatar.
+      appBar: shell.currentIndex == 0
+          ? null
+          : AppBar(
+            title: Text(tabs[shell.currentIndex].$3, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w500)),
+            actions: const [
+              NotificationBell(),
+              Padding(padding: EdgeInsets.only(right: 16, left: 4), child: CcvMark(height: 24)),
+            ],
+          ),
       body: shell,
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,
