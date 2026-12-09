@@ -634,7 +634,7 @@ export default function ApplicationAssistancePage() {
           </section>
 
           {/* 02 — Edit */}
-          <section id="section-editor" className="mt-[clamp(2.5rem,5vw,3.5rem)] max-w-[60rem]">
+          <section id="section-editor" className="mt-[clamp(2.5rem,5vw,3.5rem)] w-full">
             <SectionHead
               index="02"
               title={c.s2}
