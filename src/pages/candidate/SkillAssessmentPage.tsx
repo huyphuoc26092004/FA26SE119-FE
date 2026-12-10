@@ -699,9 +699,9 @@ export default function SkillAssessmentPage() {
   const lc = isVietnamese ? layoutCopy.vi : layoutCopy.en;
 
   const headAction =
-    (pastedMode ? !pastedValid : !job || testQuery.isPending) || busyAi ? null : !session ? (
+    (pastedMode ? !pastedValid : !job || (!selectedSessionId && testQuery.isPending)) || busyAi ? null : !session ? (
       <button type="button" onClick={() => startTest.mutate()} className={`${primaryButton} shrink-0`}>
-        {lc.testStartLong}
+        {cvId ? lc.testStartCvJd : lc.testStartJd}
         <ArrowRight size={15} aria-hidden="true" />
       </button>
     ) : completedTest ? (
@@ -851,11 +851,14 @@ export default function SkillAssessmentPage() {
               {headAction ?? (
                 <button type="button" disabled className={`${primaryButton} shrink-0`}>
                   {startingTest ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
-                  {lc.testStartLong}
+                  {cvId ? lc.testStartCvJd : lc.testStartJd}
                   <ArrowRight size={15} aria-hidden="true" />
                 </button>
               )}
             </div>
+            {readyCvs.length > 0 && hasAssessmentTarget && (
+              <p className="mt-2 text-[12px] text-slate-500 sm:text-right">{cvId ? c.cvWith : c.cvWithout}</p>
+            )}
 
             {!pastedMode && jdOpen && job && (
               <div className="mt-5 border-t border-border">
@@ -1162,7 +1165,8 @@ const layoutCopy = {
       { label: 'Thời gian', value: '1 phút 30 giây / câu' },
       { label: 'Ngưỡng đạt', value: `${SKILL_PASS_SCORE} điểm` },
     ],
-    testStartLong: 'Bắt đầu bài đánh giá',
+    testStartCvJd: 'Bắt đầu đánh giá theo CV và JD',
+    testStartJd: 'Bắt đầu đánh giá theo JD',
     testNote: `Bài làm trên trang riêng, mỗi lần một câu, dùng chung một quỹ thời gian. Tạo bài dùng một lượt AI. Kỹ năng dưới ${SKILL_PASS_SCORE} điểm sẽ vào lộ trình học.`,
     fitTitle: 'Xem độ phù hợp CV',
     fitSub: 'So khớp CV với JD này và nhận gợi ý sửa CV.',
@@ -1189,7 +1193,8 @@ const layoutCopy = {
       { label: 'Time', value: '90 seconds / question' },
       { label: 'Pass mark', value: `${SKILL_PASS_SCORE} points` },
     ],
-    testStartLong: 'Start the assessment',
+    testStartCvJd: 'Start assessment with CV + JD',
+    testStartJd: 'Start assessment with JD',
     testNote: `The test opens on its own page, one question at a time, with one shared time limit. Creating it uses one AI request. Skills under ${SKILL_PASS_SCORE} go into the learning path.`,
     fitTitle: 'See CV fit',
     fitSub: 'Match your CV with this JD and get CV fixes.',
