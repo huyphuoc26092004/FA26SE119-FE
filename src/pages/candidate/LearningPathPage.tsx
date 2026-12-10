@@ -15,7 +15,8 @@ import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivi
 import { Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 import { FeatureList, LearningPathStart, RecentPaths, SkillChips } from './learning-path/LearningPathStart';
-import { ErrorLine, PathView, RoadmapBuildError, skillPathCopy } from './SkillAssessmentPage';
+import { LearningPathView } from './learning-path/LearningPathView';
+import { ErrorLine, RoadmapBuildError, skillPathCopy } from './SkillAssessmentPage';
 
 const copy = {
   vi: {
@@ -234,7 +235,7 @@ export default function LearningPathPage() {
             ) : (
               <div>
                 {path.outdated && <p className="mt-4 border-l-2 border-warning pl-4 text-sm leading-6 text-ink">{sc.outdated}</p>}
-                <PathView path={path} c={sc} busy={nodeStatus.isPending} onStatus={(nodeId, status) => nodeStatus.mutate({ nodeId, status })} />
+                <LearningPathView path={path} c={sc} vi={isVietnamese} busy={nodeStatus.isPending} onStatus={(nodeId, status) => nodeStatus.mutate({ nodeId, status })} />
               </div>
             )}
             <RoadmapBuildError error={buildPath.error} c={sc} vi={isVietnamese} />
