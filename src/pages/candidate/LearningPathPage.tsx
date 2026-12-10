@@ -2,7 +2,7 @@ import { AI_QUEUE_MUTATION, useCandidateAi, useRegisterAiTask } from '../../layo
 import { useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import {
   enqueueLearningPath,
   getLearningPathById,
@@ -14,9 +14,9 @@ import { getJobById, getJobs } from '../../services/candidateService';
 import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivityService';
 import { Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
-import { JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
-import { LearningPathStart } from './learning-path/LearningPathStart';
-import { ErrorLine, Muted, PathView, RoadmapBuildError, Section, Working, skillPathCopy } from './SkillAssessmentPage';
+import { FeatureList, LearningPathStart, RecentPaths, SkillChips } from './learning-path/LearningPathStart';
+import { LearningPathView } from './learning-path/LearningPathView';
+import { ErrorLine, RoadmapBuildError, skillPathCopy } from './SkillAssessmentPage';
 
 const copy = {
   vi: {
@@ -34,9 +34,15 @@ const copy = {
     rebuild: 'Tạo lại lộ trình',
     noPath: 'Chưa có lộ trình cho việc này.',
     noPathNote: 'Tạo lộ trình cần gói AI trả phí hoặc đủ token đã mua.',
-    creating: 'Đang tạo lộ trình học. Việc này có thể mất vài phút.',
+    creating: 'Việc này có thể mất vài phút. Bạn có thể chuyển trang, hệ thống sẽ báo khi xong.',
     testLink: 'Muốn biết chính xác mình yếu kỹ năng nào? Làm bài đánh giá kỹ năng',
     testSub: 'Câu hỏi theo JD; lộ trình sau bài đánh giá chỉ gồm kỹ năng bạn chưa đạt.',
+    testCta: 'Làm bài đánh giá',
+    change: 'Đổi việc làm',
+    viewJd: 'Xem JD',
+    creatingTitle: 'Đang tạo lộ trình học…',
+    progressTitle: 'Tiến độ lộ trình',
+    progressLine: (done: number, total: number, hours: number) => `${done}/${total} kỹ năng đã xong${hours ? ` · ${hours} giờ` : ''}`,
   },
   en: {
     crumbGroup: 'Growth',
@@ -53,9 +59,15 @@ const copy = {
     rebuild: 'Rebuild path',
     noPath: 'No learning path for this job yet.',
     noPathNote: 'Creating a path requires a paid AI plan or enough purchased tokens.',
-    creating: 'Building the learning path. This can take a few minutes.',
+    creating: 'This can take a few minutes. You can leave this page; we will let you know when it is done.',
     testLink: 'Want to know exactly which skills are weak? Take the skill assessment',
     testSub: 'Questions from the JD; a path built after the test only covers the skills you missed.',
+    testCta: 'Take the assessment',
+    change: 'Change job',
+    viewJd: 'View JD',
+    creatingTitle: 'Building learning path…',
+    progressTitle: 'Path progress',
+    progressLine: (done: number, total: number, hours: number) => `${done}/${total} skills done${hours ? ` · ${hours} hours` : ''}`,
   },
 };
 
@@ -72,7 +84,6 @@ export default function LearningPathPage() {
   const { isVietnamese } = useTranslation();
   const c = isVietnamese ? copy.vi : copy.en;
   const sc = isVietnamese ? skillPathCopy.vi : skillPathCopy.en;
-  const pickerCopy = isVietnamese ? jobPickerCopy.vi : jobPickerCopy.en;
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const jobId = searchParams.get('jobId') ?? '';
@@ -110,12 +121,10 @@ export default function LearningPathPage() {
     buildPath.mutate();
   }, [autoBuild, jobId, pathQuery.isSuccess, pathQuery.data, ai.busy, buildPath]);
 
-  const selectJob = (id: string) => {
+  const clearJob = () => {
     const next = new URLSearchParams(searchParams);
-    next.set('jobId', id);
-    next.delete('build');
-    next.delete('roadmapId');
-    setSearchParams(next, { replace: true });
+    ['jobId', 'build', 'roadmapId'].forEach((key) => next.delete(key));
+    setSearchParams(next);
   };
 
   // Trạng thái chưa chọn việc: chọn ở danh sách rồi bấm "Tạo lộ trình" (tự tạo nếu việc đó chưa có lộ trình).
@@ -153,92 +162,124 @@ export default function LearningPathPage() {
           onCreate={startPath}
         />
       ) : (
-      <>
-      <Section id="job" index="01" title={c.jobTitle}>
-        <div className="grid items-end gap-x-8 gap-y-4 pt-5 md:grid-cols-[minmax(0,1fr)_auto]">
-          <div className="min-w-0">
-            <p className="text-[12px] text-slate-500">{c.jobLabel}</p>
-            <div className="mt-1">
-              {jobsQuery.isPending ? (
-                <p className="py-2 text-sm text-slate-500">…</p>
-              ) : (
-                <JobPicker jobs={jobsQuery.data ?? []} selectedId={jobId} activity={activity} onSelect={selectJob} c={pickerCopy} label={c.jobLabel} />
+      <div className="mt-[clamp(2.5rem,5vw,3.5rem)] grid gap-x-[clamp(2.5rem,5vw,4.5rem)] gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,21rem)]">
+        <div className="min-w-0">
+          <section aria-labelledby="lp-job">
+            <div className="flex items-end justify-between gap-x-6 gap-y-2 border-b border-ink pb-3">
+              <h2 id="lp-job" className="flex min-w-0 items-baseline gap-3 text-[clamp(1.25rem,1.8vw,1.5rem)] font-normal leading-tight tracking-[-0.01em] text-ink">
+                <span className="text-xs tabular-nums text-slate-500">01</span>
+                <span className="min-w-0">{c.jobTitle}</span>
+              </h2>
+              <button type="button" onClick={clearJob} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-ink`}>
+                {c.change}
+              </button>
+            </div>
+            <div className="flex items-start gap-4 border-b border-border py-5 pl-1 sm:gap-5">
+              <span aria-hidden="true" className="mt-[3px] grid size-5 shrink-0 place-items-center rounded-full border border-brand">
+                <span className="size-2.5 rounded-full bg-brand" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <p className="min-w-0 text-[16px] font-medium leading-snug text-ink">{job?.title ?? '…'}</p>
+                  {job && (
+                    <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-slate-600`}>
+                      {c.viewJd}
+                    </Link>
+                  )}
+                </div>
+                {job && (
+                  <p className="mt-1 text-[13px] text-slate-600">{[job.company, job.location].filter(Boolean).join(' · ')}</p>
+                )}
+                {job && <SkillChips skills={job.skills} max={12} />}
+              </div>
+            </div>
+          </section>
+
+          <section aria-labelledby="lp-path" className="mt-[clamp(2.5rem,5vw,3.5rem)]">
+            <div className="flex items-end justify-between gap-x-6 gap-y-2 border-b border-ink pb-3">
+              <h2 id="lp-path" className="flex min-w-0 items-baseline gap-3 text-[clamp(1.25rem,1.8vw,1.5rem)] font-normal leading-tight tracking-[-0.01em] text-ink">
+                <span className="text-xs tabular-nums text-slate-500">02</span>
+                <span className="min-w-0">{c.pathTitle}</span>
+              </h2>
+              {path && !buildingPath && (
+                <button type="button" onClick={() => buildPath.mutate()} disabled={ai.busy} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-brand hover:text-ink`}>
+                  {c.rebuild}
+                </button>
               )}
             </div>
-          </div>
-          <Link to="/candidate/jobs" className={`${textLink} text-[13px] text-ink`}>
-            {c.browse}
-          </Link>
-        </div>
-        {job ? (
-          <p className="mt-4 text-[13px] leading-6 text-slate-600">
-            {[job.company, job.location].filter(Boolean).join(' · ')}
-            {job.skills.length > 0 && (
-              <>
-                {' · '}
-                {sc.skills}: <span className="text-ink">{job.skills.join(', ')}</span>
-              </>
+            {pathQuery.isPending ? (
+              <Loading />
+            ) : pathQuery.isError ? (
+              <ErrorLine error={pathQuery.error} c={sc} />
+            ) : buildingPath ? (
+              <div role="status" className="mt-5 flex items-start gap-4 rounded-2xl border border-border bg-white px-5 py-5">
+                <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#e4ecf5] text-[#3d6a99]">
+                  <Loader2 size={16} className="animate-spin" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[15px] font-medium text-ink">{c.creatingTitle}</p>
+                  <p className="mt-1 text-[13px] leading-5 text-slate-600">{c.creating}</p>
+                </div>
+              </div>
+            ) : !path ? (
+              <div className="mt-5 flex flex-col gap-5 rounded-2xl border border-border bg-white px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[15px] font-medium text-ink">{c.noPath}</p>
+                  <p className="mt-1 text-[13px] leading-5 text-slate-600">{c.noPathNote}</p>
+                </div>
+                <button type="button" onClick={() => buildPath.mutate()} disabled={ai.busy} className={`${primaryButton} shrink-0 whitespace-nowrap`}>
+                  {c.create}
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div>
+                {path.outdated && <p className="mt-4 border-l-2 border-warning pl-4 text-sm leading-6 text-ink">{sc.outdated}</p>}
+                <LearningPathView path={path} c={sc} vi={isVietnamese} busy={nodeStatus.isPending} onStatus={(nodeId, status) => nodeStatus.mutate({ nodeId, status })} />
+              </div>
             )}
-          </p>
-        ) : (
-          <p className="mt-4 text-[13px] text-slate-500">{c.pickFirst}</p>
-        )}
-      </Section>
+            <RoadmapBuildError error={buildPath.error} c={sc} vi={isVietnamese} />
+            <ErrorLine error={nodeStatus.error} c={sc} />
+          </section>
+        </div>
 
-      <Section
-        id="path"
-        index="02"
-        title={c.pathTitle}
-        action={
-          path && !buildingPath ? (
-            <button type="button" onClick={() => buildPath.mutate()} disabled={ai.busy} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
-              {c.rebuild}
-            </button>
-          ) : undefined
-        }
-      >
-        {!jobId ? (
-          <Muted>{c.pickFirst}</Muted>
-        ) : pathQuery.isPending ? (
-          <Loading />
-        ) : pathQuery.isError ? (
-          <ErrorLine error={pathQuery.error} c={sc} />
-        ) : buildingPath ? (
-          <Working text={c.creating} />
-        ) : !path ? (
-          <div className="flex flex-col gap-4 border-b border-border py-6 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="max-w-xl text-[15px] leading-7 text-ink">{c.noPath}</p>
-              <p className="mt-1 text-[13px] text-slate-500">{c.noPathNote}</p>
-            </div>
-            <button type="button" onClick={() => buildPath.mutate()} disabled={ai.busy} className={`${primaryButton} shrink-0`}>
-              {c.create}
-              <ArrowRight size={15} aria-hidden="true" />
-            </button>
-          </div>
-        ) : (
-          <div>
-            {path.outdated && <p className="mt-4 border-l-2 border-warning pl-4 text-sm leading-6 text-ink">{sc.outdated}</p>}
-            <PathView path={path} c={sc} busy={nodeStatus.isPending} onStatus={(nodeId, status) => nodeStatus.mutate({ nodeId, status })} />
-          </div>
-        )}
-        <RoadmapBuildError error={buildPath.error} c={sc} vi={isVietnamese} />
-        <ErrorLine error={nodeStatus.error} c={sc} />
-      </Section>
+        <aside className="min-w-0 lg:pt-1">
+          {path && path.nodes.length > 0 ? (
+            <>
+              <h2 className="border-b border-ink pb-3 text-[13px] font-medium uppercase tracking-[0.08em] text-brand">{c.progressTitle}</h2>
+              <div className="border-b border-border py-5">
+                <p className="text-[clamp(2.5rem,4vw,3.25rem)] font-normal leading-none tracking-[-0.03em] text-ink tabular-nums">
+                  {path.progress}<span className="text-[0.5em] text-slate-500">%</span>
+                </p>
+                <p className="mt-3 text-[13px] text-slate-600">
+                  {c.progressLine(path.nodes.filter((n) => n.status === 'completed').length, path.nodes.length, path.totalHours)}
+                </p>
+                <div className="mt-4 h-1 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
+                  <div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(path.progress, 2)}%` }} />
+                </div>
+              </div>
+            </>
+          ) : (
+            <FeatureList vi={isVietnamese} />
+          )}
 
-      {job && (
-        <Link
-          to={`/candidate/skill-assessment?jobId=${job.id}`}
-          className="group mt-[clamp(3rem,6vw,4.5rem)] flex items-center justify-between gap-6 border-t border-ink pt-6"
-        >
-          <span className="min-w-0">
-            <span className="block text-[clamp(1.0625rem,1.5vw,1.25rem)] text-ink transition-colors group-hover:text-brand">{c.testLink}</span>
-            <span className="mt-1 block text-[13px] text-slate-600">{c.testSub}</span>
-          </span>
-          <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-ink transition-colors group-hover:text-brand" />
-        </Link>
-      )}
-      </>
+          {job && (
+            <Link
+              to={`/candidate/skill-assessment?jobId=${job.id}`}
+              className="group mt-10 block rounded-2xl border border-border bg-white px-5 py-5 transition-colors hover:border-ink"
+            >
+              <span className="block text-[15px] font-medium leading-snug text-ink">{c.testLink}</span>
+              <span className="mt-1 block text-[13px] leading-5 text-slate-600">{c.testSub}</span>
+              <span className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-brand group-hover:text-ink">
+                {c.testCta}
+                <ArrowRight size={14} aria-hidden="true" />
+              </span>
+            </Link>
+          )}
+
+          <RecentPaths vi={isVietnamese} jobs={jobsQuery.data ?? []} excludeId={path?.id} />
+        </aside>
+      </div>
       )}
     </div>
   );
