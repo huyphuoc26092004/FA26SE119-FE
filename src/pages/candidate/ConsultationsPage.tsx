@@ -50,47 +50,50 @@ export default function ConsultationsPage() {
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   };
+  const steps = vi
+    ? ['Mua lượt tư vấn', 'Chọn tư vấn viên và giờ', 'Tư vấn viên tiếp nhận', 'Tư vấn và đánh giá']
+    : ['Buy session credits', 'Choose a consultant and time', 'Consultant accepts', 'Attend and review'];
 
   return (
-    <div className="space-y-10 pb-16 pt-8">
+    <div className="w-full max-w-[min(100%,84rem)] space-y-14 pb-16 pt-2">
       <PaymentReturnNotice />
-      <header className="max-w-3xl">
-        <p className="mb-3 text-sm text-brand">
-          {vi ? 'Tư vấn nghề nghiệp' : 'Career consultation'}
-        </p>
-        <h1 className="text-[clamp(2rem,4vw,3.5rem)] font-normal leading-tight tracking-tight text-ink">
-          {vi ? 'Đúng chuyên môn. Đúng khung giờ.' : 'The right consultant. A time that works.'}
+      <header>
+        <nav className="flex flex-wrap items-baseline gap-1.5 text-[13px] text-slate-600">
+          <span>{vi ? 'Phát triển' : 'Growth'}</span>
+          <span>/</span>
+          <span className="text-brand">{vi ? 'Tư vấn nghề nghiệp' : 'Career consultation'}</span>
+        </nav>
+        <h1 className="mt-3 text-[clamp(2.25rem,4vw,3.25rem)] font-normal leading-[1.1] tracking-[-0.035em] text-ink">
+          {vi ? 'Đúng chuyên môn. ' : 'The right consultant. '}
+          <span className="text-brand">{vi ? 'Đúng khung giờ.' : 'A time that works.'}</span>
         </h1>
-        <p className="mt-4 text-base leading-7 text-slate-600">
+        <p className="mt-4 max-w-[40rem] text-[15px] leading-7 text-slate-600">
           {vi
             ? 'Chọn tư vấn viên và lịch tư vấn 30–60 phút. Sau khi tư vấn viên tiếp nhận, hệ thống tạo Google Meet và gửi lời mời Google Calendar cho hai bên.'
             : 'Choose a consultant and a 30–60 minute slot. Once the consultant accepts, the system creates Google Meet and sends Google Calendar invitations to both participants.'}
         </p>
-        <ol className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-600">
-          {(vi
-            ? ['Mua lượt tư vấn', 'Chọn tư vấn viên và giờ', 'Tư vấn viên tiếp nhận', 'Tư vấn và đánh giá']
-            : [
-                'Buy session credits',
-                'Choose a consultant and time',
-                'Consultant accepts',
-                'Attend and review',
-              ]
-          ).map((step, index) => (
-            <li key={step}>
-              <span className="mr-2 text-brand">0{index + 1}</span>
+        <ol className="mt-6 grid grid-cols-2 gap-x-6 gap-y-2 border-y border-border border-t-ink py-3 text-sm text-ink sm:grid-cols-4">
+          {steps.map((step, index) => (
+            <li key={step} className="flex items-baseline gap-2.5">
+              <span className="font-medium tabular-nums text-brand">0{index + 1}</span>
               {step}
             </li>
           ))}
         </ol>
       </header>
-      <ConsultationOrders />
-      <CandidateBookingForm bookings={bookings.data ?? []} />
+
+      <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <CandidateBookingForm bookings={bookings.data ?? []} />
+        <ConsultationOrders />
+      </div>
+
       <CandidateBookings query={bookings} />
+
       {historicalThreads.length > 0 && (
-        <details className="rounded-2xl border border-border p-5">
-          <summary className="cursor-pointer font-medium text-ink">
-            {vi ? 'Lịch sử trao đổi trước đây' : 'Previous conversations'} (
-            {historicalThreads.length})
+        <details className="border-y border-border py-4">
+          <summary className="cursor-pointer text-[15px] font-medium text-ink">
+            {vi ? 'Lịch sử trao đổi trước đây' : 'Previous conversations'}
+            <span className="font-normal text-slate-500"> · {historicalThreads.length}</span>
           </summary>
           <ul className="mt-3 divide-y divide-border">
             {historicalThreads.map((thread) => (

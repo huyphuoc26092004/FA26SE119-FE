@@ -2,7 +2,7 @@ import { getConsultantSlots } from '../../../services/workShiftService';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarDays, Check, Star } from 'lucide-react';
+import { Star } from 'lucide-react';
 import { useTranslation } from '../../../i18n';
 import { useBookingClock } from '../../../components/consultation/useBookingClock';
 import { CONSULTATION_TARGET_ROLES } from '../../../constants/consultationRoles';
@@ -21,10 +21,14 @@ import { selectableJobs } from '../cv-job-fit/jobSelection';
 /** Tư vấn viên làm full-time theo ca; mỗi khung giờ có tối đa 3 tư vấn viên nhận lịch. */
 export const CONSULTANTS_PER_SLOT = 3;
 
-const inputClass =
-  'mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-brand';
-const buttonClass =
-  'rounded-full bg-ink px-6 py-3 text-sm font-medium text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-40';
+const boxField =
+  'h-12 w-full rounded-lg border border-slate-300 bg-white px-4 text-[15px] text-ink outline-none transition-colors hover:border-slate-400 focus:border-brand disabled:cursor-not-allowed disabled:bg-slate-50';
+const fieldLabel = 'mb-2 block text-[13px] font-medium text-ink';
+/** JobPicker dùng ô gạch chân; ở trang này đổi sang ô viền để khớp các ô chọn khác. */
+const boxedPicker =
+  '[&_button[aria-haspopup]]:h-12 [&_button[aria-haspopup]]:rounded-lg [&_button[aria-haspopup]]:border [&_button[aria-haspopup]]:border-slate-300 [&_button[aria-haspopup]]:bg-white [&_button[aria-haspopup]]:px-4';
+const submitClass =
+  'rounded-full bg-ink px-7 py-3.5 text-[15px] font-medium text-white transition-colors hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-40';
 
 function dateValue(value: Date) {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
@@ -37,6 +41,11 @@ export function bookingSubject(role: string, description: string) {
   return (role.trim() ? `${role.trim()} · ${summary}` : summary).slice(0, 255);
 }
 
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (parts.length > 1 ? parts[0][0] + parts[parts.length - 1][0] : parts[0]?.slice(0, 2) ?? '?').toUpperCase();
+}
+
 interface OpenSlot {
   startsAt: string;
   endsAt: string;
@@ -45,8 +54,8 @@ interface OpenSlot {
 
 function Step({ n, title, children, muted }: { n: number; title: string; children: ReactNode; muted?: boolean }) {
   return (
-    <section className={`border-t border-border pt-5 ${muted ? 'opacity-60' : ''}`}>
-      <h3 className="flex items-baseline gap-3 text-base font-medium text-ink">
+    <section className={`transition-opacity ${muted ? 'opacity-60' : ''}`}>
+      <h3 className="flex items-baseline gap-2.5 text-base font-medium text-ink">
         <span className="text-xs tabular-nums text-slate-500">{String(n).padStart(2, '0')}</span>
         {title}
       </h3>
@@ -138,6 +147,7 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
     const endLabel = dateValue(endDate) !== day ? '24:00' : endDate.toLocaleTimeString(locale, options);
     return `${new Date(start).toLocaleTimeString(locale, options)} – ${endLabel}`;
   };
+  const shortDay = dayStart.toLocaleDateString(locale, { day: 'numeric', month: 'numeric' });
 
   const create = useMutation({
     mutationFn: async () => {
@@ -189,17 +199,12 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
     description.trim().length > 0;
 
   return (
-    <section className="space-y-6" aria-labelledby="booking-title">
-      <div className="border-b border-ink pb-3">
-        <h2 id="booking-title" className="text-2xl font-normal text-ink">
-          <span className="mr-3 text-xs text-slate-500">02</span>
+    <section className="min-w-0" aria-labelledby="booking-title">
+      <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-slate-400 pb-3">
+        <h2 id="booking-title" className="text-[clamp(1.375rem,2vw,1.625rem)] font-normal tracking-[-0.02em] text-ink">
           {vi ? 'Đặt lịch với tư vấn viên' : 'Request a session'}
         </h2>
-        <p className="mt-2 text-sm text-slate-600">
-          {vi
-            ? 'Chọn giờ trước, rồi chọn vị trí cần tư vấn để xem tư vấn viên còn trống trong khung giờ đó.'
-            : 'Pick a time first, then the role you need help with to see consultants free at that time.'}
-        </p>
+        <p className="text-[13px] text-slate-500">{vi ? 'Mỗi buổi trừ 1 lượt' : 'Each session uses 1 credit'}</p>
       </div>
       <form
         onSubmit={(event) => {
@@ -209,12 +214,12 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
             create.mutate();
           }
         }}
-        className="space-y-7"
+        className="[&>*]:py-7 [&>*:first-child]:pt-8 [&>*+*]:border-t [&>*+*]:border-border"
       >
         <Step n={1} title={vi ? 'Chọn ngày và khung giờ' : 'Pick a date and time'}>
-          <div className="grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-start">
-            <label className="text-sm">
-              {vi ? 'Ngày tư vấn' : 'Date'}
+          <div className="grid gap-5 sm:grid-cols-[12.5rem_minmax(0,1fr)] sm:items-start">
+            <label className="block">
+              <span className={fieldLabel}>{vi ? 'Ngày tư vấn' : 'Date'}</span>
               <input
                 type="date"
                 min={dateValue(new Date(now))}
@@ -227,25 +232,25 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                   setConsultantId('');
                   setSuccess(false);
                 }}
-                className={inputClass}
+                className={boxField}
               />
-              <span className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
-                <CalendarDays size={13} aria-hidden="true" />
+              <span className="mt-2 block text-xs text-slate-500">
+                {vi ? 'Múi giờ ' : 'Time zone '}
                 {Intl.DateTimeFormat().resolvedOptions().timeZone}
               </span>
             </label>
             <div>
-              <p className="text-sm">{vi ? 'Khung giờ (60 phút)' : 'Time slot (60 minutes)'}</p>
+              <p className={fieldLabel}>{vi ? 'Khung giờ (60 phút)' : 'Time slot (60 minutes)'}</p>
               {!validDay ? (
-                <p className="mt-2 text-sm text-danger">{vi ? 'Chọn ngày tư vấn hợp lệ.' : 'Choose a valid consultation date.'}</p>
+                <p className="text-sm text-danger">{vi ? 'Chọn ngày tư vấn hợp lệ.' : 'Choose a valid consultation date.'}</p>
               ) : slotsError ? (
-                <p role="alert" className="mt-2 text-sm text-danger">{slotsError.message}</p>
+                <p role="alert" className="text-sm text-danger">{slotsError.message}</p>
               ) : slotsLoading ? (
-                <p role="status" className="mt-2 text-sm text-slate-500">{vi ? 'Đang kiểm tra lịch trống…' : 'Checking available times…'}</p>
+                <p role="status" className="py-3 text-sm text-slate-500">{vi ? 'Đang kiểm tra lịch trống…' : 'Checking available times…'}</p>
               ) : !openSlots.length ? (
-                <p className="mt-2 text-sm text-slate-600">{vi ? 'Ngày này không còn khung giờ trống. Vui lòng chọn ngày khác.' : 'No time slots are available on this date. Choose another date.'}</p>
+                <p className="py-3 text-sm text-slate-600">{vi ? 'Ngày này không còn khung giờ trống. Vui lòng chọn ngày khác.' : 'No time slots are available on this date. Choose another date.'}</p>
               ) : (
-                <div role="radiogroup" aria-label={vi ? 'Khung giờ tư vấn' : 'Consultation time slot'} className="mt-2 flex flex-wrap gap-2">
+                <div role="radiogroup" aria-label={vi ? 'Khung giờ tư vấn' : 'Consultation time slot'} className="grid grid-cols-2 gap-2 md:grid-cols-3">
                   {openSlots.map((slot) => {
                     const seats = Math.min(slot.consultantIds.length, CONSULTANTS_PER_SLOT);
                     const active = slot.startsAt === time;
@@ -260,10 +265,10 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                           setConsultantId('');
                           setSuccess(false);
                         }}
-                        className={`rounded-xl border px-3 py-2 text-left text-sm transition-colors ${active ? 'border-brand bg-brand/5 text-brand ring-1 ring-brand' : 'border-border hover:border-brand'}`}
+                        className={`rounded-lg border px-3 py-2 text-left transition-colors ${active ? 'border-ink bg-ink text-white' : 'border-slate-300 bg-white text-ink hover:border-ink'}`}
                       >
-                        <span className="block tabular-nums">{timeLabel(slot.startsAt, slot.endsAt)}</span>
-                        <span className="block text-[11px] text-slate-500">
+                        <span className="block text-[15px] font-medium tabular-nums">{timeLabel(slot.startsAt, slot.endsAt)}</span>
+                        <span className={`block text-xs ${active ? 'text-white/75' : 'text-slate-500'}`}>
                           {vi ? `${seats}/${CONSULTANTS_PER_SLOT} tư vấn viên trống` : `${seats}/${CONSULTANTS_PER_SLOT} consultants free`}
                         </span>
                       </button>
@@ -275,9 +280,8 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
           </div>
         </Step>
 
-        <Step n={2} title={vi ? 'Chọn vị trí cần tư vấn' : 'Choose the role to discuss'} muted={!selectedSlot}>
-          <label className="block max-w-xl text-sm">
-            <span className="sr-only">{vi ? 'Vị trí ứng tuyển cần tư vấn' : 'Target application role'}</span>
+        <div className="grid gap-x-8 gap-y-7 md:grid-cols-2">
+          <Step n={2} title={vi ? 'Vị trí cần tư vấn' : 'Role to discuss'} muted={!selectedSlot}>
             <select
               value={targetRole}
               required
@@ -287,7 +291,7 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                 setConsultantId('');
                 setSuccess(false);
               }}
-              className={inputClass}
+              className={boxField}
             >
               <option value="">{vi ? 'Chọn vị trí ứng tuyển' : 'Choose a target role'}</option>
               {CONSULTATION_TARGET_ROLES.map((role) => (
@@ -296,97 +300,93 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                 </option>
               ))}
             </select>
-          </label>
-        </Step>
+          </Step>
 
-        <Step n={3} title={vi ? 'Chọn tư vấn viên' : 'Choose your consultant'} muted={!selectedSlot || !targetRole}>
-          {!selectedSlot ? (
-            <p className="text-sm text-slate-500">{vi ? 'Chọn khung giờ để xem tư vấn viên còn trống.' : 'Pick a time slot to see free consultants.'}</p>
-          ) : targetRole.trim().length < 2 ? (
-            <p className="text-sm text-slate-500">{vi ? 'Chọn vị trí để lọc tư vấn viên phù hợp.' : 'Choose a role to filter matching consultants.'}</p>
-          ) : roleConsultants.isPending ? (
-            <p className="text-sm">{vi ? 'Đang tìm tư vấn viên…' : 'Finding consultants…'}</p>
-          ) : roleConsultants.error ? (
-            <p role="alert" className="text-sm text-danger">{roleConsultants.error.message}</p>
-          ) : !freeConsultants.length ? (
-            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
-              {vi
-                ? 'Không có tư vấn viên phù hợp vị trí này trong khung giờ đã chọn. Thử khung giờ khác.'
-                : 'No consultant for this role is free at that time. Try another slot.'}
-            </p>
-          ) : (
-            <ul role="radiogroup" aria-label={vi ? 'Tư vấn viên' : 'Consultants'} className="divide-y divide-border border-y border-border">
-              {freeConsultants.map((consultant) => {
-                const active = consultant.id === consultantId;
-                return (
-                  <li key={consultant.id}>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => {
-                        setConsultantId(consultant.id);
-                        setSuccess(false);
-                      }}
-                      className={`grid w-full grid-cols-[1.25rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1 px-2 py-3 text-left transition-colors sm:grid-cols-[1.25rem_minmax(0,1fr)_auto] ${active ? 'bg-brand/5' : 'hover:bg-slate-50'}`}
-                    >
-                      <span className={`mt-0.5 flex h-4 w-4 items-center justify-center rounded-full border ${active ? 'border-brand bg-brand text-white' : 'border-slate-400'}`}>
-                        {active && <Check size={11} />}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-[15px] font-medium text-ink">{consultant.full_name}</span>
-                        <span className="block text-xs text-brand">{consultant.target_roles.join(' · ')}</span>
-                        {consultant.bio && <span className="mt-1 block line-clamp-2 text-sm leading-6 text-slate-600">{consultant.bio}</span>}
-                      </span>
-                      <span className="col-start-2 flex flex-wrap items-center gap-x-3 text-xs text-slate-600 sm:col-start-3 sm:justify-end">
-                        <span className="inline-flex items-center gap-1">
-                          <Star size={13} className="text-amber-500" />
-                          {consultant.rating_count ? `${Number(consultant.average_rating).toFixed(1)}/5` : vi ? 'Chưa có đánh giá' : 'No reviews yet'}
+          <Step n={3} title={vi ? 'Tư vấn viên' : 'Consultant'} muted={!selectedSlot || !targetRole}>
+            {!selectedSlot ? (
+              <p className="py-3 text-sm text-slate-500">{vi ? 'Chọn khung giờ để xem tư vấn viên còn trống.' : 'Pick a time slot to see free consultants.'}</p>
+            ) : targetRole.trim().length < 2 ? (
+              <p className="py-3 text-sm text-slate-500">{vi ? 'Chọn vị trí để lọc tư vấn viên phù hợp.' : 'Choose a role to filter matching consultants.'}</p>
+            ) : roleConsultants.isPending ? (
+              <p className="py-3 text-sm text-slate-500">{vi ? 'Đang tìm tư vấn viên…' : 'Finding consultants…'}</p>
+            ) : roleConsultants.error ? (
+              <p role="alert" className="py-3 text-sm text-danger">{roleConsultants.error.message}</p>
+            ) : !freeConsultants.length ? (
+              <p className="py-3 text-sm leading-6 text-slate-600">
+                {vi
+                  ? 'Không có tư vấn viên phù hợp vị trí này trong khung giờ đã chọn. Thử khung giờ khác.'
+                  : 'No consultant for this role is free at that time. Try another slot.'}
+              </p>
+            ) : (
+              <ul role="radiogroup" aria-label={vi ? 'Tư vấn viên' : 'Consultants'} className="divide-y divide-border">
+                {freeConsultants.map((consultant) => {
+                  const active = consultant.id === consultantId;
+                  return (
+                    <li key={consultant.id}>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        title={consultant.bio || undefined}
+                        onClick={() => {
+                          setConsultantId(consultant.id);
+                          setSuccess(false);
+                        }}
+                        className="group grid w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-x-3 py-2 text-left"
+                      >
+                        <span className={`flex h-10 w-10 items-center justify-center rounded-full text-[13px] font-medium transition-colors ${active ? 'bg-brand text-white' : 'bg-brand-50 text-brand'}`}>
+                          {initials(consultant.full_name)}
                         </span>
-                        <span>
-                          {consultant.rating_count} {vi ? 'đánh giá' : 'reviews'}
+                        <span className="min-w-0">
+                          <span className="block text-[15px] font-medium text-ink">{consultant.full_name}</span>
+                          <span className="block text-xs leading-5 text-slate-500">
+                            {consultant.target_roles.slice(0, 2).join(' · ')}
+                            {selectedSlot && ` · ${vi ? 'Trống lúc' : 'Free at'} ${timeLabel(selectedSlot.startsAt, selectedSlot.endsAt)}, ${shortDay}`}
+                          </span>
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+                            <span className="inline-flex items-center gap-1">
+                              <Star size={11} className="text-amber-500" fill="currentColor" aria-hidden="true" />
+                              {consultant.rating_count ? `${Number(consultant.average_rating).toFixed(1)}/5 · ${consultant.rating_count} ${vi ? 'đánh giá' : 'reviews'}` : vi ? 'Chưa có đánh giá' : 'No reviews yet'}
+                            </span>
+                            <span>· {consultant.completed_count} {vi ? 'buổi hoàn tất' : 'completed'}</span>
+                          </span>
                         </span>
-                        <span>
-                          {consultant.completed_count} {vi ? 'buổi hoàn tất' : 'completed'}
+                        <span className={`pt-2.5 text-xs ${active ? 'font-medium text-brand' : 'text-slate-500 underline underline-offset-4 group-hover:text-ink'}`}>
+                          {active ? (vi ? 'Đã chọn' : 'Selected') : vi ? 'Chọn' : 'Choose'}
                         </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Step>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Step>
+        </div>
 
         <Step n={4} title={vi ? 'Mô tả vấn đề cần tư vấn' : 'Describe what you need help with'}>
-          <label className="block text-sm">
-            <span className="sr-only">{vi ? 'Mô tả vấn đề cần tư vấn' : 'Describe what you need help with'}</span>
-            <textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              maxLength={10000}
-              required
-              rows={5}
-              placeholder={
-                vi
-                  ? 'VD: Mình chuẩn bị phỏng vấn Backend Java, chưa tự tin phần thiết kế hệ thống và muốn được góp ý CV…'
-                  : 'E.g. I have a Java backend interview, I am unsure about system design and want CV feedback…'
-              }
-              className={inputClass}
-            />
-          </label>
+          <textarea
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+            maxLength={10000}
+            required
+            rows={3}
+            aria-label={vi ? 'Mô tả vấn đề cần tư vấn' : 'Describe what you need help with'}
+            placeholder={
+              vi
+                ? 'VD: Mình chuẩn bị phỏng vấn Backend Java, chưa tự tin phần thiết kế hệ thống và muốn được góp ý CV…'
+                : 'E.g. I have a Java backend interview, I am unsure about system design and want CV feedback…'
+            }
+            className="block min-h-[5.5rem] w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-[15px] leading-6 text-ink outline-none transition-colors placeholder:text-slate-400 hover:border-slate-400 focus:border-brand"
+          />
         </Step>
 
         <Step n={5} title={vi ? 'Tài liệu gửi tư vấn viên' : 'Documents for your consultant'}>
-          <p className="text-sm leading-6 text-slate-600">
-            {vi
-              ? 'Chọn CV để tư vấn viên đọc trước buổi tư vấn. Có thể gửi kèm một tin tuyển dụng để xem độ phù hợp ATS.'
-              : 'Share a CV for your consultant to review before the session. You can also share a job posting to discuss its ATS match.'}
-          </p>
-          <div className="mt-4 grid gap-6 lg:grid-cols-2">
-            <div>
-              <label className="block text-sm font-medium">
-                {vi ? 'CV dùng cho buổi tư vấn (bắt buộc)' : 'CV for this session (required)'}
+          <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
+            <div className="min-w-0">
+              <label className="block">
+                <span className={fieldLabel}>
+                  {vi ? 'CV dùng cho buổi tư vấn' : 'CV for this session'} <span className="text-danger">*</span>
+                </span>
                 <select
                   required
                   aria-label={vi ? 'CV dùng cho buổi tư vấn' : 'CV for this session'}
@@ -396,7 +396,7 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                     setSuccess(false);
                   }}
                   disabled={resumes.isPending || resumes.isError || !readyResumes.length}
-                  className={inputClass}
+                  className={boxField}
                 >
                   <option value="">{vi ? 'Chọn CV đã sẵn sàng' : 'Choose a ready CV'}</option>
                   {readyResumes.map((resume) => (
@@ -406,10 +406,10 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                   ))}
                 </select>
               </label>
-              {resumes.isPending && <p className="mt-2 text-sm text-slate-500">{vi ? 'Đang tải CV…' : 'Loading CVs…'}</p>}
+              {resumes.isPending && <p className="mt-2 text-xs text-slate-500">{vi ? 'Đang tải CV…' : 'Loading CVs…'}</p>}
               {resumes.error && <p role="alert" className="mt-2 text-sm text-danger">{resumes.error.message}</p>}
               {!resumes.isPending && !resumes.isError && !readyResumes.length && (
-                <p className="mt-2 text-sm text-slate-600">
+                <p className="mt-2 text-xs leading-5 text-slate-600">
                   {vi ? 'Bạn cần tải CV lên hoặc hoàn tất CV đang chỉnh sửa để đặt lịch.' : 'Upload a CV or finish an existing draft before booking.'}
                 </p>
               )}
@@ -418,7 +418,7 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                   {vi ? 'CV đã chọn không còn sẵn sàng. Vui lòng chọn lại.' : 'The selected CV is no longer ready. Choose another CV.'}
                 </p>
               )}
-              <div className="mt-3 flex flex-wrap gap-4 text-sm text-brand">
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-brand">
                 {selectedResume && (
                   <Link to={`/candidate/resumes/${selectedResume.id}`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
                     {vi ? 'Xem CV đã chọn' : 'Preview selected CV'}
@@ -432,19 +432,24 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                 </button>
               </div>
             </div>
-            <div>
-              <p className="text-sm font-medium">{vi ? 'Công việc muốn được tư vấn (không bắt buộc)' : 'Job to discuss (optional)'}</p>
-              <JobPicker
-                jobs={jobs.data ?? []}
-                activity={activity.data}
-                selectedId={jobId}
-                onSelect={(id) => {
-                  setJobId(id);
-                  setSuccess(false);
-                }}
-                c={jobPickerCopy[vi ? 'vi' : 'en']}
-                label={vi ? 'Công việc muốn được tư vấn' : 'Job to discuss'}
-              />
+            <div className="min-w-0">
+              <p className={fieldLabel}>
+                {vi ? 'Công việc muốn được tư vấn' : 'Job to discuss'}{' '}
+                <span className="font-normal text-slate-500">{vi ? '(không bắt buộc)' : '(optional)'}</span>
+              </p>
+              <div className={boxedPicker}>
+                <JobPicker
+                  jobs={jobs.data ?? []}
+                  activity={activity.data}
+                  selectedId={jobId}
+                  onSelect={(id) => {
+                    setJobId(id);
+                    setSuccess(false);
+                  }}
+                  c={jobPickerCopy[vi ? 'vi' : 'en']}
+                  label={vi ? 'Công việc muốn được tư vấn' : 'Job to discuss'}
+                />
+              </div>
               {jobs.error && (
                 <p role="alert" className="mt-2 text-sm text-danger">
                   {vi ? 'Chưa tải được kho việc làm. Bạn vẫn có thể đặt lịch không kèm job.' : 'The job catalog could not be loaded. You can still book without a job.'}
@@ -456,18 +461,23 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
                 </p>
               )}
               {jobId && (
-                <button type="button" onClick={() => setJobId('')} className="mt-3 text-sm text-brand underline underline-offset-4">
+                <button type="button" onClick={() => setJobId('')} className="mt-2 text-xs text-brand underline underline-offset-4">
                   {vi ? 'Bỏ chọn công việc' : 'Remove job'}
                 </button>
               )}
             </div>
           </div>
+          <p className="mt-4 text-xs leading-5 text-slate-500">
+            {vi
+              ? 'Tư vấn viên đọc CV trước buổi tư vấn. Gửi kèm tin tuyển dụng để xem độ phù hợp ATS.'
+              : 'Your consultant reads the CV before the session. Add a job posting to discuss its ATS match.'}
+          </p>
         </Step>
 
-        <div className="space-y-3 border-t border-ink pt-5">
+        <div className="space-y-4 !border-slate-400">
           {selectedSlot && (
             <p role="status" className="text-sm text-ink">
-              {vi ? 'Lịch đã chọn: ' : 'Selected: '}
+              <span className="text-slate-500">{vi ? 'Lịch đã chọn: ' : 'Selected: '}</span>
               {dayStart.toLocaleDateString(locale)} · {timeLabel(selectedSlot.startsAt, selectedSlot.endsAt)}
               {chosenConsultant ? ` · ${chosenConsultant.full_name}` : ''}
             </p>
@@ -475,26 +485,26 @@ export default function CandidateBookingForm({ bookings }: { bookings: Consultat
           {orders.error ? (
             <p role="alert" className="text-sm text-danger">{orders.error.message}</p>
           ) : !orders.isPending && !creditOrder ? (
-            <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-              {vi ? 'Bạn đã hết lượt tư vấn. Mua thêm lượt ở mục 01 để đặt lịch.' : 'You have no session credits left. Buy more in section 01 to book.'}
+            <p className="max-w-[34rem] text-sm leading-6 text-amber-800">
+              {vi ? 'Bạn đã hết lượt tư vấn. Mua thêm lượt ở cột bên phải để đặt lịch.' : 'You have no session credits left. Buy more in the side column to book.'}
             </p>
           ) : (
             creditOrder && (
-              <p className="text-sm text-slate-600">
+              <p className="max-w-[34rem] text-[13px] leading-6 text-slate-600">
                 {vi
-                  ? `Bạn còn ${creditsLeft} lượt tư vấn. Hệ thống tự trừ 1 lượt khi gửi yêu cầu và hoàn lại nếu tư vấn viên từ chối hoặc bạn hủy trước giờ bắt đầu.`
-                  : `You have ${creditsLeft} session credits. One is used automatically and returned if the consultant declines or you cancel before the start.`}
+                  ? `Bạn còn ${creditsLeft} lượt. Hệ thống trừ 1 lượt khi gửi yêu cầu và hoàn lại nếu tư vấn viên từ chối hoặc bạn hủy trước giờ bắt đầu.`
+                  : `You have ${creditsLeft} credits. One is used when you send the request and returned if the consultant declines or you cancel before the start.`}
               </p>
             )
           )}
-          <button type="submit" disabled={!ready || create.isPending} className={buttonClass}>
+          <button type="submit" disabled={!ready || create.isPending} className={submitClass}>
             {create.isPending ? (vi ? 'Đang gửi…' : 'Sending…') : vi ? 'Gửi yêu cầu · Trừ 1 lượt' : 'Request session · Use 1 credit'}
           </button>
           {create.error && <p role="alert" className="text-sm text-danger">{create.error.message}</p>}
           {success && (
-            <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">
+            <p role="status" className="text-sm text-brand">
               {vi
-                ? 'Đã gửi yêu cầu. Bạn có thể theo dõi xác nhận của tư vấn viên ở mục lịch tư vấn bên dưới.'
+                ? 'Đã gửi yêu cầu. Theo dõi xác nhận của tư vấn viên ở mục Lịch tư vấn bên dưới.'
                 : 'Request sent. Follow your consultant’s confirmation in your sessions below.'}
             </p>
           )}
