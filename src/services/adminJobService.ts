@@ -16,6 +16,17 @@ export interface SkillProficiencyMonitor {
     updated_at: string | null;
     retry_at: string | null;
     error_code: string | null;
+    model_name: string | null;
+    progress: {
+      phase: 'ANALYZING' | 'WAITING';
+      completed_skill_count: number;
+      total_skill_count: number;
+      batch_index: number;
+      batch_count: number;
+      model_name: string;
+      provider: string;
+      current_skills: string[];
+    } | null;
     rubric_version: string | null;
     skill_count: number;
     omitted_count: number;

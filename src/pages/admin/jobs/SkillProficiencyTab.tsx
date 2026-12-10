@@ -44,7 +44,11 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
   const retry = useMutation({
     mutationFn: (jobId: string | undefined) => retrySkillProficiency(staff, jobId),
     onSuccess: ({ queued }) => {
-      if (queued) setPage(0);
+      if (queued) {
+        setStatus('PENDING');
+        setPage(0);
+        setSelectedJob(undefined);
+      }
       return queryClient.invalidateQueries({ queryKey: ['skill-proficiency-monitor', staff] });
     },
   });
@@ -55,9 +59,9 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
     <section className="space-y-4">
       <SectionHead index="01" title="Theo dõi phân tích Skill Rubric" action={
         <div className="flex flex-wrap gap-2">
-          {status === 'FAILED' && count('FAILED') > 0 && (
+          {(status === 'FAILED' || status === 'RETRY') && count('FAILED') + count('RETRY') > 0 && (
             <button type="button" className={outlineButton} disabled={retry.isPending} onClick={() => retry.mutate(undefined)}>
-              Thử lại tất cả
+              Thử lại tất cả ({count('FAILED') + count('RETRY')})
             </button>
           )}
         <button type="button" className={outlineButton} onClick={() => query.refetch()} disabled={query.isFetching}>
@@ -77,8 +81,8 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
         onChange={(value) => { setStatus(value); setPage(0); setSelectedJob(undefined); }} label="Trạng thái phân tích" />
       {retry.error && <Note tone="danger">{crawlErrorMessage(retry.error, 'Không thể đưa tin vào hàng đợi thử lại.')}</Note>}
       {retry.isSuccess && <p role="status" className="text-sm text-slate-600">{retry.data.queued
-        ? `Đã đưa ${retry.data.queued} tin vào hàng đợi thử lại.`
-        : 'Không còn tin nào đủ điều kiện thử lại.'}</p>}
+        ? `Đã đưa ${retry.data.queued} tin về trạng thái Chờ phân tích.`
+        : 'Không có tin nào được đưa vào hàng đợi. Hãy làm mới danh sách và thử lại.'}</p>}
       {queuedJob && <p role="status" className="text-sm text-slate-600">Đã đưa “{queuedJob}” vào hàng đợi phân tích.</p>}
       {query.error && <Note tone="danger">{crawlErrorMessage(query.error, 'Không tải được trạng thái phân tích.')}</Note>}
       {query.isLoading ? <EmptyRow>Đang tải…</EmptyRow> : jobs.length === 0 ? (
@@ -111,11 +115,30 @@ export function SkillProficiencyTab({ staff }: { staff: boolean }) {
                       </button>
                     )}
                     {job.status === 'COMPLETED' ? (
-                      <>{job.skill_count} kỹ năng{job.omitted_count > 0 && <div className="text-amber-700">AI bỏ sót {job.omitted_count} kỹ năng</div>}{job.rubric_version && <div className="text-xs text-slate-600">{job.rubric_version}</div>}</>
+                      <>{job.skill_count} kỹ năng{job.omitted_count > 0 && <div className="text-amber-700">AI bỏ sót {job.omitted_count} kỹ năng</div>}{job.rubric_version && <div className="text-xs text-slate-600">{job.rubric_version}</div>}{job.model_name && <div className="text-xs text-slate-600">Model: {job.model_name}</div>}</>
                     ) : (
                       <>
-                        {job.error_code ? <span className="text-danger">{errorLabel(job.error_code)}</span>
+                        {job.status === 'PROCESSING' && job.progress ? (
+                          <div className="max-w-md text-slate-700">
+                            <div>{job.progress.phase === 'WAITING'
+                              ? `Đang chờ lượt ${job.progress.batch_index}/${job.progress.batch_count}`
+                              : `Đang phân tích ${job.progress.completed_skill_count}/${job.progress.total_skill_count} kỹ năng`}</div>
+                            {job.progress.current_skills.length > 0 && (
+                              <div className="mt-1 text-xs text-slate-600">
+                                Đang xử lý: {job.progress.current_skills.join(', ')}
+                              </div>
+                            )}
+                            <div className="mt-1 text-xs text-slate-500">
+                              Model: {job.progress.model_name} · {job.progress.provider}
+                            </div>
+                          </div>
+                        ) : job.error_code ? <span className="text-danger">{errorLabel(job.error_code)}</span>
                           : job.status === 'FAILED' || job.status === 'RETRY' ? 'Chưa ghi lý do lỗi' : '—'}
+                        {job.status !== 'PROCESSING' && job.progress?.model_name && (
+                          <div className="mt-1 text-xs text-slate-500">
+                            Model lần thử gần nhất: {job.progress.model_name} · {job.progress.provider}
+                          </div>
+                        )}
                         {job.retry_at && <div className="text-xs text-slate-600">Thử lại từ {formatDateTime(job.retry_at)}</div>}
                       </>
                     )}

@@ -582,6 +582,11 @@ export default function SkillAssessmentPage() {
   const skillProficiency = pastedMode
     ? (previewIsCurrent ? proficiencyPreview.data : undefined)
     : job?.skillProficiencyAnalysis;
+  const proficiencyRows = skillProficiency?.results ?? [];
+  const analyzedSkillNames = new Set(proficiencyRows.map((skill) => skill.skill_name.trim().toLocaleLowerCase()));
+  const unassessedJobSkills = !pastedMode && job
+    ? job.skills.filter((name) => !analyzedSkillNames.has(name.trim().toLocaleLowerCase()))
+    : [];
 
   const contextKey = pastedMode && selectedSessionId ? ['pasted-session', selectedSessionId] : pastedMode ? ['pasted', pastedJd] : [jobId];
   const testKey = ['jdAssessment', ...contextKey, cvId];
@@ -859,11 +864,11 @@ export default function SkillAssessmentPage() {
           <Muted>{targetHint}</Muted>
         ) : !pastedMode && !job ? (
           <Loading />
-        ) : !skillProficiency?.results.length ? (
-          <Muted>{isVietnamese ? 'Chưa có kết quả phân tích mức kỹ năng.' : 'No skill proficiency analysis is available yet.'}</Muted>
+        ) : !proficiencyRows.length && !unassessedJobSkills.length ? (
+          <Muted>{isVietnamese ? 'Chưa nhận diện được kỹ năng từ JD.' : 'No skills have been identified from this job description.'}</Muted>
         ) : (
           <ul className="divide-y divide-border">
-            {skillProficiency.results.map((skill) => (
+            {proficiencyRows.map((skill) => (
               <li key={skill.skill_id} className="py-3 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <strong>{skill.skill_name}</strong>
@@ -878,6 +883,19 @@ export default function SkillAssessmentPage() {
                   {skill.status === 'NOT_ASSESSED' && isVietnamese
                     ? 'AI chưa trả kết quả cho kỹ năng này.'
                     : skill.reason}
+                </p>
+              </li>
+            ))}
+            {unassessedJobSkills.map((skill) => (
+              <li key={`unassessed-${skill}`} className="py-3 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <strong>{skill}</strong>
+                  <span>{isVietnamese ? 'Chưa phân tích mức độ' : 'Proficiency not analyzed'}</span>
+                </div>
+                <p className="mt-1 text-slate-600">
+                  {isVietnamese
+                    ? 'Kỹ năng được nhận diện trong tin tuyển dụng; chưa có kết quả đánh giá mức yêu cầu.'
+                    : 'This skill was identified in the job description; its required proficiency has not been assessed yet.'}
                 </p>
               </li>
             ))}
