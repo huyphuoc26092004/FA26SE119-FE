@@ -206,6 +206,29 @@ export async function getLearningPathForAssessment(assessmentId: string, roadmap
   return latest ? toLearningPath(await get(`/roadmaps/${str(latest.id)}`)) : null;
 }
 
+export interface LearningPathSummary {
+  id: string;
+  jobId: string;
+  title: string;
+  progress: number;
+  totalHours: number;
+  createdAt: string;
+}
+
+/** Lộ trình lập theo một việc làm (GET /roadmaps, mới nhất trước), dùng cho mục "Lộ trình gần đây". */
+export async function listJobLearningPaths(): Promise<LearningPathSummary[]> {
+  return (await get<ApiRow[]>('/roadmaps'))
+    .filter((row) => str(row.market_job_id) && !['generating', 'failed'].includes(str(row.status)))
+    .map((row) => ({
+      id: str(row.id),
+      jobId: str(row.market_job_id),
+      title: str(row.target_job_title) || str(row.title),
+      progress: Math.round(num(row.progress_percent)),
+      totalHours: num(row.estimated_total_hours),
+      createdAt: str(row.created_at),
+    }));
+}
+
 export async function listSavedPastedLearningPaths() {
   const saved: { id: string; assessmentId: string; title: string; createdAt: string }[] = [];
   for (const row of await get<ApiRow[]>('/roadmaps')) {

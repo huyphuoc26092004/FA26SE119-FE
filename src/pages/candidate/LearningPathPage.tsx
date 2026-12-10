@@ -15,6 +15,7 @@ import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivi
 import { Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 import { JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
+import { LearningPathStart } from './learning-path/LearningPathStart';
 import { ErrorLine, Muted, PathView, RoadmapBuildError, Section, Working, skillPathCopy } from './SkillAssessmentPage';
 
 const copy = {
@@ -117,6 +118,16 @@ export default function LearningPathPage() {
     setSearchParams(next, { replace: true });
   };
 
+  // Trạng thái chưa chọn việc: chọn ở danh sách rồi bấm "Tạo lộ trình" (tự tạo nếu việc đó chưa có lộ trình).
+  const startPath = (id: string, hasPath: boolean) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('jobId', id);
+    next.delete('roadmapId');
+    if (hasPath) next.delete('build');
+    else next.set('build', '1');
+    setSearchParams(next);
+  };
+
   return (
     <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
       <nav className="flex flex-wrap items-baseline gap-1.5 text-[13px] text-slate-600">
@@ -126,12 +137,23 @@ export default function LearningPathPage() {
       </nav>
 
       <header className="mt-3">
-        <h1 className="text-[clamp(2rem,3.2vw,2.875rem)] font-normal leading-[1.15] tracking-[-0.03em] text-ink">
+        <h1 className="max-w-[52rem] text-balance text-[clamp(2rem,3.2vw,2.875rem)] font-normal leading-[1.12] tracking-[-0.03em] text-ink">
           {c.heroA} <span className="text-brand">{c.heroB}</span>
         </h1>
         <p className="mt-3 max-w-[40rem] text-[15px] leading-7 text-slate-600">{c.intro}</p>
       </header>
 
+      {!jobId ? (
+        <LearningPathStart
+          jobs={jobsQuery.data ?? []}
+          jobsLoading={jobsQuery.isPending}
+          activity={activity}
+          busy={ai.busy}
+          vi={isVietnamese}
+          onCreate={startPath}
+        />
+      ) : (
+      <>
       <Section id="job" index="01" title={c.jobTitle}>
         <div className="grid items-end gap-x-8 gap-y-4 pt-5 md:grid-cols-[minmax(0,1fr)_auto]">
           <div className="min-w-0">
@@ -215,6 +237,8 @@ export default function LearningPathPage() {
           </span>
           <ArrowRight size={18} aria-hidden="true" className="shrink-0 text-ink transition-colors group-hover:text-brand" />
         </Link>
+      )}
+      </>
       )}
     </div>
   );

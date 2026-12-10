@@ -1,7 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { CircleAlert, CircleCheck, CircleSlash, Loader2, X } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import type { Job } from '../types/domain';
 import { apiClient } from '../services/apiClient';
 import { useAuthStore } from '../stores/authStore';
 
@@ -49,6 +51,58 @@ function resultHref(task: AiTask) {
   }
 }
 
+/** Mở lại đúng chỗ tạo tác vụ để chạy lại sau khi lỗi. */
+function retryHref(task: AiTask) {
+  if (task.kind === 'ROADMAP' && task.job_id) {
+    return '/candidate/learning-path?' + new URLSearchParams({ jobId: task.job_id, build: '1' });
+  }
+  if (task.kind === 'ASSESSMENT' && task.job_id) {
+    return '/candidate/skill-assessment?' + new URLSearchParams({ jobId: task.job_id });
+  }
+  if (task.kind === 'ROADMAP' && task.assessment_id) {
+    return '/candidate/skill-assessment?' + new URLSearchParams({ pastedSessionId: task.assessment_id }) + '#step-3';
+  }
+}
+
+const toastCopy = {
+  vi: {
+    roadmap: 'Lộ trình học', assessment: 'Bài kiểm tra', task: 'Tác vụ AI',
+    buildingRoadmap: 'Đang tạo lộ trình học…', buildingAssessment: 'Đang tạo bài kiểm tra…', working: 'AI đang xử lý…',
+    roadmapWait: 'Hệ thống sẽ báo khi lộ trình sẵn sàng. Bạn có thể chuyển trang.',
+    assessmentWait: 'Hệ thống sẽ báo khi bài kiểm tra sẵn sàng. Bạn có thể chuyển trang.',
+    genericWait: 'Hệ thống sẽ báo khi xong. Bạn có thể chuyển trang.',
+    done: 'Tác vụ AI đã hoàn tất',
+    roadmapReady: (job?: string) => job ? `Lộ trình học cho ${job} đã sẵn sàng.` : 'Lộ trình học đã sẵn sàng.',
+    assessmentReady: (job?: string) => job ? `Bài kiểm tra cho ${job} đã sẵn sàng.` : 'Bài kiểm tra đã sẵn sàng.',
+    taskReady: 'Kết quả đã sẵn sàng.',
+    failed: (name: string) => `${name} chưa hoàn tất`,
+    failedBody: 'Đã có lỗi khi xử lý. Kết quả chưa được lưu.',
+    cancelled: (name: string) => `Đã dừng ${name.toLowerCase()}`,
+    cancelledBody: 'Tác vụ đã dừng theo yêu cầu của bạn.',
+    viewRoadmap: 'Xem lộ trình', viewAssessment: 'Làm bài kiểm tra', viewResult: 'Xem kết quả',
+    retry: 'Thử tạo lại', report: 'Báo lỗi', stop: 'Dừng tác vụ', stopping: 'Đang dừng…',
+    stopFailed: 'Chưa dừng được tác vụ. Vui lòng thử lại.', close: 'Đóng thông báo',
+  },
+  en: {
+    roadmap: 'Learning roadmap', assessment: 'Assessment', task: 'AI task',
+    buildingRoadmap: 'Building learning path…', buildingAssessment: 'Building assessment…', working: 'AI is working…',
+    roadmapWait: 'We will let you know when the path is ready. You can leave this page.',
+    assessmentWait: 'We will let you know when the assessment is ready. You can leave this page.',
+    genericWait: 'We will let you know when it is done. You can leave this page.',
+    done: 'AI task completed',
+    roadmapReady: (job?: string) => job ? `The learning path for ${job} is ready.` : 'Your learning path is ready.',
+    assessmentReady: (job?: string) => job ? `The assessment for ${job} is ready.` : 'Your assessment is ready.',
+    taskReady: 'Your result is ready.',
+    failed: (name: string) => `${name} failed`,
+    failedBody: 'Something went wrong. Nothing was saved.',
+    cancelled: (name: string) => `${name} cancelled`,
+    cancelledBody: 'The task was stopped at your request.',
+    viewRoadmap: 'View path', viewAssessment: 'Take the test', viewResult: 'View result',
+    retry: 'Try again', report: 'Report a problem', stop: 'Stop task', stopping: 'Stopping…',
+    stopFailed: 'Could not stop the task. Try again.', close: 'Close notification',
+  },
+};
+
 export function CandidateAiTasks({ children }: { children: ReactNode }) {
   const owner = useAuthStore((state) => state.user?.id);
   const { isVietnamese: vi } = useTranslation();
@@ -90,57 +144,115 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
     }
   }, [query.data, client]);
 
+  const [hiddenActive, setHiddenActive] = useState<string>();
   const busy = !!active || starting;
   const notice = active ?? (completed?.id !== dismissed ? completed : undefined);
-  const name = notice?.kind === 'ROADMAP' ? (vi ? 'Lộ trình học' : 'Learning roadmap')
-    : notice?.kind === 'ASSESSMENT' ? (vi ? 'Bài kiểm tra' : 'Assessment')
-    : (vi ? 'Tác vụ AI' : 'AI task');
+  const kind = notice?.kind;
   const href = notice && resultHref(notice);
+  const retry = notice && retryHref(notice);
+  const jobTitle = notice?.job_id
+    ? (client.getQueryData<Job>(['job', notice.job_id]) ?? client.getQueryData<Job[]>(['jobs'])?.find((job) => job.id === notice.job_id))?.title
+    : undefined;
+  const showBusy = busy && !(active && active.id === hiddenActive);
+  const state: 'loading' | 'success' | 'error' | 'cancelled' | undefined = busy
+    ? (showBusy ? 'loading' : undefined)
+    : !notice ? undefined
+    : notice.status === 'FAILED' ? 'error'
+    : notice.status === 'CANCELLED' ? 'cancelled'
+    : 'success';
+  const close = () => (busy ? setHiddenActive(active?.id) : setDismissed(notice?.id));
+
+  const t = vi ? toastCopy.vi : toastCopy.en;
+  const name = kind === 'ROADMAP' ? t.roadmap : kind === 'ASSESSMENT' ? t.assessment : t.task;
+  const title = state === 'loading'
+    ? (kind === 'ROADMAP' ? t.buildingRoadmap : kind === 'ASSESSMENT' ? t.buildingAssessment : t.working)
+    : state === 'error' ? t.failed(name)
+    : state === 'cancelled' ? t.cancelled(name)
+    : t.done;
+  const body = state === 'loading'
+    ? (kind === 'ROADMAP' ? t.roadmapWait : kind === 'ASSESSMENT' ? t.assessmentWait : t.genericWait)
+    : state === 'error' ? (notice?.message || t.failedBody)
+    : state === 'cancelled' ? t.cancelledBody
+    : kind === 'ROADMAP' ? t.roadmapReady(jobTitle)
+    : kind === 'ASSESSMENT' ? t.assessmentReady(jobTitle)
+    : t.taskReady;
+  const viewLabel = kind === 'ROADMAP' ? t.viewRoadmap : kind === 'ASSESSMENT' ? t.viewAssessment : t.viewResult;
+  const timed = state === 'success' || state === 'cancelled';
+  const icon = state === 'loading'
+    ? { box: 'bg-[#e4ecf5] text-[#3d6a99]', el: <Loader2 size={16} strokeWidth={2} className="animate-spin" /> }
+    : state === 'error'
+      ? { box: 'bg-[#f6e2dc] text-danger', el: <CircleAlert size={16} strokeWidth={1.8} /> }
+      : state === 'cancelled'
+        ? { box: 'bg-slate-100 text-slate-600', el: <CircleSlash size={16} strokeWidth={1.8} /> }
+        : { box: 'bg-brand-100 text-brand', el: <CircleCheck size={16} strokeWidth={1.8} /> };
+
   return (
     <AiContext.Provider value={{ busy, active }}>
       {children}
-      {(notice || starting) && (
+      {state && (
         <aside
-          className="fixed right-4 top-4 z-40 flex max-w-[min(26rem,calc(100vw-2rem))] flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-white px-4 py-3 text-sm text-ink shadow-md sm:right-6 sm:top-6"
+          key={(notice?.id ?? 'starting') + state}
+          role={state === 'error' ? 'alert' : 'status'}
+          aria-live={state === 'error' ? 'assertive' : 'polite'}
           aria-label={vi ? 'Trạng thái tác vụ AI' : 'AI task status'}
+          className="group animate-fade-in fixed right-4 top-4 z-40 w-[min(23.5rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-border bg-white text-ink shadow-[0_8px_28px_rgba(23,32,28,0.10)] sm:right-6 sm:top-6"
         >
-          <div role="status" className="min-w-0">
-            {busy
-              ? (vi ? 'AI đang xử lý. Bạn có thể chuyển trang.' : 'AI is working. You can leave this page.')
-              : notice?.status === 'CANCELLED'
-                ? (vi ? 'Đã dừng ' + name.toLowerCase() + '.' : name + ' cancelled.')
-                : notice?.status === 'FAILED'
-                ? (vi ? name + ' chưa hoàn tất.' : name + ' failed.')
-                : (vi ? name + ' đã hoàn tất.' : name + ' is ready.')}
-            {busy && active && <span className="block text-xs text-slate-600">{name}</span>}
-            {!busy && notice?.status === 'FAILED' && notice.message && (
-              <span className="block break-words text-xs text-slate-600">{notice.message}</span>
-            )}
-          </div>
-          {active && (
+          <div className="flex gap-3.5 py-4 pl-4 pr-3">
+            <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-full ${icon.box}`}>{icon.el}</span>
+            <div className="min-w-0 flex-1 pt-0.5">
+              <p className="text-[15px] font-medium leading-snug">{title}</p>
+              <p className="mt-1 break-words text-[13px] leading-5 text-slate-600">{body}</p>
+              {state === 'loading' && active && (
+                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
+                  <button
+                    type="button"
+                    disabled={cancellation.isPending}
+                    onClick={() => cancellation.mutate(active.id)}
+                    className="cursor-pointer border-b border-current pb-px text-slate-600 transition-colors hover:text-danger disabled:opacity-50"
+                  >
+                    {cancellation.isPending ? t.stopping : t.stop}
+                  </button>
+                </div>
+              )}
+              {state === 'loading' && active && cancellation.isError && cancellation.variables === active.id && (
+                <p role="alert" className="mt-2 text-xs text-danger">{t.stopFailed}</p>
+              )}
+              {state === 'success' && href && (
+                <div className="mt-3 text-[13px]">
+                  <Link className="border-b border-current pb-px font-medium text-brand transition-colors hover:text-ink" to={href} onClick={close}>
+                    {viewLabel}
+                  </Link>
+                </div>
+              )}
+              {state === 'error' && (
+                <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 whitespace-nowrap text-[13px]">
+                  {retry && (
+                    <Link className="font-medium text-brand transition-colors hover:text-ink" to={retry} onClick={close}>
+                      {t.retry}
+                    </Link>
+                  )}
+                  <Link className="border-b border-current pb-px text-slate-600 transition-colors hover:text-ink" to="/candidate/support" onClick={close}>
+                    {t.report}
+                  </Link>
+                </div>
+              )}
+            </div>
             <button
               type="button"
-              disabled={cancellation.isPending}
-              onClick={() => cancellation.mutate(active.id)}
-              className="text-danger underline disabled:opacity-50"
+              onClick={close}
+              aria-label={t.close}
+              className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-full text-slate-500 transition-colors hover:bg-slate-100 hover:text-ink"
             >
-              {cancellation.isPending ? (vi ? 'Đang dừng…' : 'Stopping…') : (vi ? 'Dừng AI' : 'Stop AI')}
+              <X size={15} strokeWidth={1.8} aria-hidden="true" />
             </button>
-          )}
-          {active && cancellation.isError && cancellation.variables === active.id && (
-            <p role="alert" className="w-full text-xs text-danger">
-              {vi ? 'Chưa dừng được tác vụ. Vui lòng thử lại.' : 'Could not stop the task. Try again.'}
-            </p>
-          )}
-          {!busy && href && (
-            <Link className="text-brand underline" to={href} onClick={() => setDismissed(notice?.id)}>
-              {vi ? 'Xem kết quả' : 'View result'}
-            </Link>
-          )}
-          {!busy && notice && (
-            <button type="button" className="text-slate-600 underline" onClick={() => setDismissed(notice.id)}>
-              {vi ? 'Đóng' : 'Dismiss'}
-            </button>
+          </div>
+          {timed && (
+            <div aria-hidden="true" className="h-[3px] bg-transparent">
+              <div
+                className="h-full origin-left bg-brand-300 [animation:toast-timer_8s_linear_forwards] group-hover:[animation-play-state:paused]"
+                onAnimationEnd={close}
+              />
+            </div>
           )}
         </aside>
       )}

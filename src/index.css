@@ -337,6 +337,11 @@
   from { opacity: 0; transform: translate3d(0, -8px, 0); }
   to { opacity: 1; transform: none; }
 }
+/* Thanh đếm ngược của thông báo tác vụ AI (tự đóng sau 8 giây, dừng khi rê chuột). */
+@keyframes toast-timer {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
 /* Toast dùng sẵn class animate-fade-in nhưng trước đây chưa có keyframes. */
 .animate-fade-in { animation: fade-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 
