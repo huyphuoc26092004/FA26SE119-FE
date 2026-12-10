@@ -115,15 +115,6 @@ export function LearningPathStart({
   }, [q, all, tracked, c.searchAll, c.tracked, c.suggested]);
 
   const selectedHasPath = jobsWithPath.has(selectedId);
-  const jobById = useMemo(() => new Map(all.map((job) => [job.id, job])), [all]);
-
-  const recent = paths.slice(0, RECENT_LIMIT);
-  const details = useQueries({
-    queries: recent.map((p) => ({
-      queryKey: ['learningPath', 'result', p.id],
-      queryFn: () => getLearningPathById(p.id),
-    })),
-  });
 
   return (
     <div className="mt-[clamp(2.5rem,5vw,3.5rem)] grid gap-x-[clamp(2.5rem,5vw,4.5rem)] gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,21rem)]">
@@ -207,18 +198,7 @@ export function LearningPathStart({
                     <span className="mt-1 block text-[13px] text-slate-600">
                       {[job.company, status].filter(Boolean).join(' · ')}
                     </span>
-                    {job.skills.length > 0 && (
-                      <span className="mt-3 flex flex-wrap gap-1.5">
-                        {job.skills.slice(0, 8).map((skill) => (
-                          <span key={skill} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[12px] text-slate-700">
-                            {skill}
-                          </span>
-                        ))}
-                        {job.skills.length > 8 && (
-                          <span className="px-1 py-0.5 text-[12px] text-slate-500">+{job.skills.length - 8}</span>
-                        )}
-                      </span>
-                    )}
+                    <SkillChips skills={job.skills} />
                   </span>
                 </label>
               );
@@ -230,63 +210,101 @@ export function LearningPathStart({
       </section>
 
       <aside className="min-w-0 lg:pt-1">
-        <h2 className="border-b border-ink pb-3 text-[13px] font-medium uppercase tracking-[0.08em] text-brand">{c.willHave}</h2>
-        <ul>
-          {c.features.map((f, i) => {
-            const Icon = FEATURE_ICONS[i];
-            return (
-              <li key={f.title} className="flex gap-4 border-b border-border py-5">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-100 text-brand">
-                  <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-medium text-ink">{f.title}</span>
-                  <span className="mt-1 block text-[13px] leading-5 text-slate-600">{f.text}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-
-        {recent.length > 0 && (
-          <div className="mt-10">
-            <h3 className="border-b border-border pb-3 text-[15px] font-medium text-ink">{c.recent}</h3>
-            <ul>
-              {recent.map((p, i) => {
-                const detail = details[i]?.data;
-                const done = detail?.nodes.filter((n) => n.status === 'completed').length;
-                const total = detail?.nodes.length;
-                const company = jobById.get(p.jobId)?.company;
-                const progress = detail?.progress ?? p.progress;
-                const hours = detail?.totalHours ?? p.totalHours;
-                return (
-                  <li key={p.id} className="border-b border-border py-4">
-                    <div className="flex items-start justify-between gap-4">
-                      <p className="min-w-0 line-clamp-2 text-[15px] font-medium leading-snug text-ink">{p.title}</p>
-                      <Link
-                        to={'/candidate/learning-path?' + new URLSearchParams({ jobId: p.jobId, roadmapId: p.id })}
-                        className="shrink-0 whitespace-nowrap border-b border-current pb-px text-[13px] text-brand transition-colors hover:text-ink"
-                      >
-                        {c.resume}
-                      </Link>
-                    </div>
-                    <p className="mt-1 text-[12px] leading-5 text-slate-600">
-                      {[
-                        company,
-                        total !== undefined ? `${done}/${total} ${c.skills}` : `${progress}%`,
-                        hours ? `${hours} ${c.hours}` : '',
-                      ].filter(Boolean).join(' · ')}
-                    </p>
-                    <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
-                      <div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(progress, 2)}%` }} />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        <FeatureList vi={vi} />
+        <RecentPaths vi={vi} jobs={all} />
       </aside>
+    </div>
+  );
+}
+
+export function SkillChips({ skills, max = 8 }: { skills: string[]; max?: number }) {
+  if (!skills.length) return null;
+  return (
+    <span className="mt-3 flex flex-wrap gap-1.5">
+      {skills.slice(0, max).map((skill) => (
+        <span key={skill} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[12px] text-slate-700">
+          {skill}
+        </span>
+      ))}
+      {skills.length > max && <span className="px-1 py-0.5 text-[12px] text-slate-500">+{skills.length - max}</span>}
+    </span>
+  );
+}
+
+/** "Lộ trình của bạn sẽ có": ba phần lộ trình gồm. */
+export function FeatureList({ vi }: { vi: boolean }) {
+  const c = vi ? startCopy.vi : startCopy.en;
+  return (
+    <>
+      <h2 className="border-b border-ink pb-3 text-[13px] font-medium uppercase tracking-[0.08em] text-brand">{c.willHave}</h2>
+      <ul>
+        {c.features.map((f, i) => {
+          const Icon = FEATURE_ICONS[i];
+          return (
+            <li key={f.title} className="flex gap-4 border-b border-border py-5">
+              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-100 text-brand">
+                <Icon size={16} strokeWidth={1.8} aria-hidden="true" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[15px] font-medium text-ink">{f.title}</span>
+                <span className="mt-1 block text-[13px] leading-5 text-slate-600">{f.text}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/** Ba lộ trình theo việc làm mới nhất, kèm tiến độ và link tiếp tục. */
+export function RecentPaths({ vi, jobs, excludeId }: { vi: boolean; jobs: Job[]; excludeId?: string }) {
+  const c = vi ? startCopy.vi : startCopy.en;
+  const pathsQuery = useQuery({ queryKey: ['learningPath', 'list'], queryFn: listJobLearningPaths });
+  const recent = (pathsQuery.data ?? []).filter((p) => p.id !== excludeId).slice(0, RECENT_LIMIT);
+  const details = useQueries({
+    queries: recent.map((p) => ({
+      queryKey: ['learningPath', 'result', p.id],
+      queryFn: () => getLearningPathById(p.id),
+    })),
+  });
+  if (!recent.length) return null;
+  return (
+    <div className="mt-10">
+      <h3 className="border-b border-border pb-3 text-[15px] font-medium text-ink">{c.recent}</h3>
+      <ul>
+        {recent.map((p, i) => {
+          const detail = details[i]?.data;
+          const done = detail?.nodes.filter((n) => n.status === 'completed').length;
+          const total = detail?.nodes.length;
+          const company = jobs.find((job) => job.id === p.jobId)?.company;
+          const progress = detail?.progress ?? p.progress;
+          const hours = detail?.totalHours ?? p.totalHours;
+          return (
+            <li key={p.id} className="border-b border-border py-4">
+              <div className="flex items-start justify-between gap-4">
+                <p className="min-w-0 line-clamp-2 text-[15px] font-medium leading-snug text-ink">{p.title}</p>
+                <Link
+                  to={'/candidate/learning-path?' + new URLSearchParams({ jobId: p.jobId, roadmapId: p.id })}
+                  className="shrink-0 whitespace-nowrap border-b border-current pb-px text-[13px] text-brand transition-colors hover:text-ink"
+                >
+                  {c.resume}
+                </Link>
+              </div>
+              <p className="mt-1 text-[12px] leading-5 text-slate-600">
+                {[
+                  company,
+                  total !== undefined ? `${done}/${total} ${c.skills}` : `${progress}%`,
+                  hours ? `${hours} ${c.hours}` : '',
+                ].filter(Boolean).join(' · ')}
+              </p>
+              <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
+                <div className="h-full rounded-full bg-brand" style={{ width: `${Math.max(progress, 2)}%` }} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
