@@ -856,9 +856,14 @@ export default function SkillAssessmentPage() {
                 </button>
               )}
             </div>
-            {readyCvs.length > 0 && hasAssessmentTarget && (
-              <p className="mt-2 text-[12px] text-slate-500 sm:text-right">{cvId ? c.cvWith : c.cvWithout}</p>
-            )}
+            {hasAssessmentTarget && (cvId ? (
+              <p className="mt-2 text-[12px] text-slate-500 sm:text-right">{c.cvWith}</p>
+            ) : (
+              <div role="note" className="mt-4 border-l-2 border-warning pl-4 text-[13px] leading-6">
+                <p className="font-medium text-ink">{lc.noCvTitle}</p>
+                <p className="text-slate-600">{readyCvs.length > 0 ? lc.noCvBody : lc.noCvBodyNoCv}</p>
+              </div>
+            ))}
 
             {!pastedMode && jdOpen && job && (
               <div className="mt-5 border-t border-border">
@@ -1167,6 +1172,9 @@ const layoutCopy = {
     ],
     testStartCvJd: 'Bắt đầu đánh giá theo CV và JD',
     testStartJd: 'Bắt đầu đánh giá theo JD',
+    noCvTitle: 'Bài đánh giá này không dùng CV',
+    noCvBody: 'Câu hỏi chỉ dựa trên JD và hồ sơ nghề nghiệp, nên có thể không khớp với kỹ năng hoặc kinh nghiệm thực tế của bạn, và có thể quá dễ hoặc quá khó. Chọn một CV ở trên để kết quả sát với bạn hơn.',
+    noCvBodyNoCv: 'Câu hỏi chỉ dựa trên JD và hồ sơ nghề nghiệp, nên có thể không khớp với kỹ năng hoặc kinh nghiệm thực tế của bạn, và có thể quá dễ hoặc quá khó. Tạo và xác nhận một CV để kết quả sát với bạn hơn.',
     testNote: `Bài làm trên trang riêng, mỗi lần một câu, dùng chung một quỹ thời gian. Tạo bài dùng một lượt AI. Kỹ năng dưới ${SKILL_PASS_SCORE} điểm sẽ vào lộ trình học.`,
     fitTitle: 'Xem độ phù hợp CV',
     fitSub: 'So khớp CV với JD này và nhận gợi ý sửa CV.',
@@ -1195,6 +1203,9 @@ const layoutCopy = {
     ],
     testStartCvJd: 'Start assessment with CV + JD',
     testStartJd: 'Start assessment with JD',
+    noCvTitle: 'This assessment does not use a CV',
+    noCvBody: 'Questions are based only on the JD and your career profile, so they may not match your actual skills or experience and may feel too easy or too hard. Pick a CV above for a closer fit.',
+    noCvBodyNoCv: 'Questions are based only on the JD and your career profile, so they may not match your actual skills or experience and may feel too easy or too hard. Create and confirm a CV for a closer fit.',
     testNote: `The test opens on its own page, one question at a time, with one shared time limit. Creating it uses one AI request. Skills under ${SKILL_PASS_SCORE} go into the learning path.`,
     fitTitle: 'See CV fit',
     fitSub: 'Match your CV with this JD and get CV fixes.',
