@@ -349,3 +349,38 @@ export function Avatar({ src, name, size = 'md' }: { src?: string; name: string;
     />
   );
 }
+
+/** Page header for consultant work pages: breadcrumb, two-tone title, short intro, optional actions on the right. */
+export function PageIntro({
+  section,
+  page,
+  title,
+  accent,
+  intro,
+  actions,
+}: {
+  section: ReactNode;
+  page: ReactNode;
+  title: ReactNode;
+  accent?: ReactNode;
+  intro?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+      <div className="min-w-0 max-w-[48rem]">
+        <nav className="flex flex-wrap items-baseline gap-1.5 text-[13px] text-slate-600">
+          <span>{section}</span>
+          <span aria-hidden="true">/</span>
+          <span className="text-brand">{page}</span>
+        </nav>
+        <h1 className="mt-3 text-[clamp(2.125rem,4vw,3.25rem)] font-normal leading-[1.1] tracking-[-0.035em] text-ink">
+          {title}
+          {accent && <span className="text-brand"> {accent}</span>}
+        </h1>
+        {intro && <p className="mt-4 max-w-[40rem] text-[15px] leading-7 text-slate-600">{intro}</p>}
+      </div>
+      {actions && <div className="flex flex-wrap items-center gap-x-6 gap-y-3 lg:pb-1">{actions}</div>}
+    </header>
+  );
+}

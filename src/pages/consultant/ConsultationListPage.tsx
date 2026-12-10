@@ -26,7 +26,7 @@ import {
 } from '../../services/consultationService';
 import type { ConsultationRequest } from '../../types/consultation';
 import { useTranslation } from '../../i18n';
-import ConsultantBookingManager, { bookingDisplayStatus, ConsultantBookingCard, useBookingClock } from '../../components/consultation/ConsultantBookingManager';
+import ConsultantBookingManager, { bookingDisplayStatus, ConsultantBookingRow, useBookingClock } from '../../components/consultation/ConsultantBookingManager';
 import { bookingPollInterval } from '../../utils/bookingMeeting';
 import { listBookings } from '../../services/bookingService';
 import { tagClass, TimeTag } from '../../components/ui/Tag';
@@ -255,9 +255,13 @@ export default function ConsultationListPage() {
   };
 
   if (!messagesView) return <ConsultantBookingManager />;
-  if (scheduledBooking) return <div className="space-y-5 py-6">
-    <Link to="/consultant/consultations" className="text-brand underline">{isVietnamese ? 'Về lịch tư vấn' : 'Back to schedule'}</Link>
-    <ConsultantBookingCard booking={scheduledBooking} />
+  if (scheduledBooking) return <div className="w-full max-w-[min(100%,84rem)] pb-16 pt-2">
+    <Link to="/consultant/consultations" className="inline-flex items-center gap-1.5 text-[13px] text-slate-600 hover:text-ink">
+      <ArrowLeft size={14} aria-hidden="true" />{isVietnamese ? 'Về danh sách yêu cầu tư vấn' : 'Back to consultation requests'}
+    </Link>
+    <div className="mt-6 border-y border-border border-t-ink">
+      <ConsultantBookingRow booking={scheduledBooking} />
+    </div>
   </div>;
   if (thread?.requestType === 'SESSION_BOOKING') return <div className="py-8">
     <Link to="/consultant/consultations" className="text-brand underline">{isVietnamese ? 'Xem lịch và Google Meet trong Lịch tư vấn' : 'View your schedule and Google Meet in Consultations'}</Link>
