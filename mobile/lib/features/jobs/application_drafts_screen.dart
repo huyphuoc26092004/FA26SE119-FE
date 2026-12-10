@@ -34,8 +34,7 @@ class ApplicationDraftsScreen extends ConsumerWidget {
           data: (list) => list.isEmpty
               ? EmptyBox(
                   title: tr('Chưa có thư nào.', 'No letters yet.'),
-                  detail: tr('AI viết email và thư giới thiệu từ CV của bạn, hoặc bạn tự viết rồi nhờ AI nhận xét.',
-                      'AI writes an email and a cover letter from your CV, or write your own and ask AI to review it.'))
+                  detail: tr('Bạn tự viết thư rồi nhờ AI nhận xét.', 'Write your own letter and ask AI to review it.'))
               : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   for (final d in list)
                     Padding(
@@ -73,31 +72,10 @@ class _NewLetterSheet extends ConsumerStatefulWidget {
 class _NewLetterSheetState extends ConsumerState<_NewLetterSheet> {
   late String? _jobId = widget.jobId;
   String? _resumeId;
-  String _language = apiLanguage;
-  bool _busy = false;
-  Object? _error;
 
   void _open(ApplicationDraft draft) {
     Navigator.of(context).pop();
     if (widget.page.mounted) widget.page.push('/applications/edit', extra: draft);
-  }
-
-  Future<void> _generate(String resumeId) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final drafts = await ref.read(repositoryProvider).generateApplicationDrafts(_jobId!, resumeId, _language);
-      ref.invalidate(applicationDraftsProvider);
-      final first = drafts.where((d) => d.isEmail).firstOrNull ?? drafts.firstOrNull;
-      if (!mounted) return;
-      first == null ? Navigator.of(context).pop() : _open(first);
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   @override
@@ -107,22 +85,10 @@ class _NewLetterSheetState extends ConsumerState<_NewLetterSheet> {
       JobField(label: tr('Việc làm', 'Job'), value: _jobId, onChanged: (v) => setState(() => _jobId = v)),
       const SizedBox(height: 16),
       ResumeField(label: 'CV', value: resumeId, onChanged: (v) => setState(() => _resumeId = v)),
-      const SizedBox(height: 16),
-      FieldLabel(tr('Ngôn ngữ của thư', 'Letter language')),
-      Row(children: [
-        Pill(label: 'Tiếng Việt', active: _language == 'vi', onTap: () => setState(() => _language = 'vi')),
-        const SizedBox(width: 8),
-        Pill(label: 'English', active: _language == 'en', onTap: () => setState(() => _language = 'en')),
-      ]),
       const SizedBox(height: 20),
-      if (_error != null) ...[ErrorBox(error: _error!), const SizedBox(height: 16)],
-      if (_busy) ...[AiWaiting(tr('AI đang viết email và thư giới thiệu…', 'AI is writing the email and cover letter…')), const SizedBox(height: 16)],
-      BigButton(label: tr('AI viết giúp', 'Write with AI'), busy: _busy, onPressed: _jobId == null || resumeId == null ? null : () => _generate(resumeId)),
-      const SizedBox(height: 10),
       BigButton(
-        label: tr('Tự viết', 'Write it myself'),
-        tone: ButtonTone.secondary,
-        onPressed: _jobId == null || _busy
+        label: tr('Viết thư', 'Write the letter'),
+        onPressed: _jobId == null
             ? null
             : () => _open(ApplicationDraft(
                 id: 'local-${DateTime.now().microsecondsSinceEpoch}', isEmail: true, subject: '', body: '', jobId: _jobId!, resumeId: resumeId, updatedAt: DateTime.now())),
