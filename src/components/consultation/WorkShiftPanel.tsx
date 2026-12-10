@@ -1,27 +1,15 @@
 import { useRef, useState, useMemo, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  CalendarDays,
-  Coffee,
-  Pencil,
-  Plus,
-  X,
-  Clock,
-  ChevronLeft,
-  ChevronRight,
-  RotateCcw,
-  CheckCircle2,
-  AlertCircle,
-} from 'lucide-react';
+import { Coffee, Pencil, Plus, X, Clock, ChevronLeft, ChevronRight, RotateCcw, CheckCircle2, AlertCircle } from 'lucide-react';
+import { fieldLabel, smallPrimary, textLink, underlineInput } from './ConsultantKit';
 import { listWorkShifts, saveWorkShift, cancelWorkShift, type WorkShift } from '../../services/workShiftService';
 
 const weekdays = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 const labels = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 const shortDays = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
-const field = 'mt-2 block w-full min-w-0 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/10';
-const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-brand px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-800 disabled:opacity-50 cursor-pointer';
-const secondary = 'inline-flex items-center justify-center gap-2 rounded-xl border border-border bg-white px-4 py-2 text-sm text-ink transition-colors hover:bg-slate-50 disabled:opacity-50 cursor-pointer';
+const field = `mt-1 block ${underlineInput}`;
+const primary = smallPrimary;
 
 const vnDate = (value: string) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 const vnTime = (value: string) => new Date(value).toLocaleTimeString('en-GB', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit' });
@@ -261,67 +249,102 @@ export default function WorkShiftPanel({
     setCustomTo('');
   };
 
+  // ── Dữ liệu chỉ phục vụ hiển thị (lịch tháng, ca tiếp theo) ──
+  const shiftsByDay = new Map<string, WorkShift[]>();
+  for (const shift of rawShifts) {
+    const key = vnDate(shift.starts_at);
+    shiftsByDay.set(key, [...(shiftsByDay.get(key) ?? []), shift]);
+  }
+  const firstWeekday = (new Date(Date.UTC(year, monthNumber - 1, 1)).getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const calendarCells: (string | null)[] = [
+    ...Array.from({ length: firstWeekday }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`),
+  ];
+  const pickedDay = customFrom && customFrom === customTo ? customFrom : '';
+  const pickDay = (day: string) => {
+    if (pickedDay === day) {
+      setCustomFrom('');
+      setCustomTo('');
+    } else {
+      setCustomFrom(day);
+      setCustomTo(day);
+    }
+  };
+  const nextShift = rawShifts
+    .filter((s) => !s.cancelled_at && Date.parse(s.ends_at) > nowTs)
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at))[0];
+  const monthTitle = `Tháng ${monthNumber}, ${year}`;
+  const closeForm = () => {
+    setShowAddForm(false);
+    setEditing(null);
+    setValidation('');
+  };
+
+  const stats = [
+    { label: 'Ca trong tháng', value: String(activeCount), detail: cancelledCount > 0 ? `${cancelledCount} ca đã hủy` : 'Không có ca bị hủy' },
+    { label: 'Sắp tới', value: String(upcomingCount), detail: 'Chưa đến giờ bắt đầu' },
+    { label: 'Đã bắt đầu', value: String(startedCount), detail: 'Đang diễn ra hoặc đã qua' },
+    { label: 'Giờ làm', value: `${totalWorkingHours}h`, detail: 'Đã trừ giờ nghỉ trưa' },
+  ];
+
   return (
-    <section className={`min-w-0 ${flat ? 'space-y-6' : 'space-y-5 rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-xs'}`}>
-      {/* ── Tiêu đề & Chọn tháng ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+    <section className={`min-w-0 ${flat ? 'space-y-10' : 'space-y-[clamp(2.5rem,5vw,3.5rem)]'}`}>
+      {/* ── Chọn tháng ── */}
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-ink">
+          <p className="text-[13px] text-slate-600">
             {readOnly ? 'Ca làm việc được phân công' : flat ? 'Lịch ca trong tháng' : 'Phân công ca làm việc'}
-          </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Giờ Việt Nam (UTC+7) · Định dạng 24 giờ · Nghỉ 15 phút giữa các slot tư vấn.
           </p>
-        </div>
-
-        {/* Điều hướng tháng */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => changeMonth(-1)}
-            className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
-            title="Tháng trước"
-            aria-label="Tháng trước"
-          >
-            <ChevronLeft size={16} />
-          </button>
-
-          <input
-            type="month"
-            required
-            value={month}
-            onChange={(e) => {
-              if (e.target.value) {
-                setMonth(e.target.value);
-                setEditing(null);
-                setValidation('');
-                setMessage('');
-              }
-            }}
-            className="h-9 cursor-pointer rounded-xl border border-slate-200 bg-slate-50/80 px-3 text-center text-sm font-medium text-ink outline-none transition-colors hover:border-slate-300 focus:border-brand focus:bg-white"
-            aria-label="Tháng xem lịch"
-          />
-
-          <button
-            type="button"
-            onClick={() => changeMonth(1)}
-            className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 text-slate-600 transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
-            title="Tháng sau"
-            aria-label="Tháng sau"
-          >
-            <ChevronRight size={16} />
-          </button>
-
-          {month !== today.slice(0, 7) && (
+          <div className="mt-1 flex items-center gap-1">
             <button
               type="button"
-              onClick={goToCurrentMonth}
-              className="rounded-xl border border-brand/30 bg-brand/5 px-3 py-1.5 text-xs font-medium text-brand transition-colors hover:bg-brand/10 cursor-pointer"
+              onClick={() => changeMonth(-1)}
+              className="-ml-2 grid h-9 w-9 place-items-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
+              title="Tháng trước"
+              aria-label="Tháng trước"
             >
-              Hôm nay
+              <ChevronLeft size={18} />
+            </button>
+            <h2 className="min-w-[10ch] text-center text-[clamp(1.375rem,2.2vw,1.75rem)] font-normal tracking-[-0.01em] text-ink tabular-nums">
+              {monthTitle}
+            </h2>
+            <button
+              type="button"
+              onClick={() => changeMonth(1)}
+              className="grid h-9 w-9 place-items-center rounded-full text-slate-600 transition-colors hover:bg-slate-100 hover:text-ink cursor-pointer"
+              title="Tháng sau"
+              aria-label="Tháng sau"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <label className="flex items-baseline gap-2 text-[13px] text-slate-600">
+            Chọn tháng
+            <input
+              type="month"
+              required
+              value={month}
+              onChange={(e) => {
+                if (e.target.value) {
+                  setMonth(e.target.value);
+                  setEditing(null);
+                  setValidation('');
+                  setMessage('');
+                }
+              }}
+              className="cursor-pointer border-0 border-b border-slate-300 bg-transparent px-0 py-1 text-sm text-ink outline-none focus:border-brand"
+              aria-label="Tháng xem lịch"
+            />
+          </label>
+          {month !== today.slice(0, 7) && (
+            <button type="button" onClick={goToCurrentMonth} className={`${textLink} text-brand hover:text-ink`}>
+              Về tháng này
             </button>
           )}
-
           {!readOnly && !showAddForm && (
             <button
               type="button"
@@ -329,51 +352,32 @@ export default function WorkShiftPanel({
                 setEditing(null);
                 setShowAddForm(true);
               }}
-              className="ml-2 inline-flex items-center gap-1.5 rounded-xl bg-brand px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-brand-800 cursor-pointer"
+              className={primary}
             >
-              <Plus size={14} />
-              <span>Thêm ca</span>
+              <Plus size={15} />
+              Thêm ca
             </button>
           )}
         </div>
       </div>
 
-      {/* ── Thống kê tóm tắt dạng dải ngang gọn gàng (Không dùng thẻ card) ── */}
-      <div className="flex flex-wrap items-center gap-2.5 text-xs">
-        <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-700">
-          <CalendarDays size={14} className="text-slate-500" />
-          <span>
-            Tổng số: <strong className="font-semibold text-ink">{activeCount}</strong> ca
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-emerald-800">
-          <span>
-            Sắp tới: <strong className="font-semibold text-emerald-700">{upcomingCount}</strong>
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-sky-800">
-          <span>
-            Đã bắt đầu: <strong className="font-semibold text-sky-700">{startedCount}</strong>
-          </span>
-        </div>
-
-        {cancelledCount > 0 && (
-          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-100 px-3 py-1.5 text-slate-600">
-            <span>
-              Đã hủy: <strong className="font-semibold">{cancelledCount}</strong>
-            </span>
+      {/* ── Số liệu trong tháng ── */}
+      <dl className="grid grid-cols-2 border-y border-t-ink border-b-border lg:grid-cols-4">
+        {stats.map((stat, index) => (
+          <div
+            key={stat.label}
+            className={`py-5 sm:py-6 ${index % 2 === 1 ? 'border-l border-border pl-[clamp(1rem,3vw,2.5rem)]' : ''} ${
+              index >= 2 ? 'border-t border-border lg:border-t-0' : ''
+            } ${index === 2 ? 'lg:border-l lg:pl-[clamp(1rem,3vw,2.5rem)]' : ''}`}
+          >
+            <dt className="text-[13px] text-slate-600">{stat.label}</dt>
+            <dd className="mt-2 text-[clamp(2rem,3.4vw,2.75rem)] font-normal leading-none tracking-[-0.02em] text-ink tabular-nums">
+              {stat.value}
+            </dd>
+            <dd className="mt-2.5 text-[13px] text-slate-600">{stat.detail}</dd>
           </div>
-        )}
-
-        <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-slate-700">
-          <Clock size={13} className="text-slate-500" />
-          <span>
-            Tổng giờ làm: <strong className="font-semibold text-brand">{totalWorkingHours}h</strong>
-          </span>
-        </div>
-      </div>
+        ))}
+      </dl>
 
       {/* Datalist giờ 24h */}
       <datalist id="work-shift-time-options">
@@ -383,58 +387,29 @@ export default function WorkShiftPanel({
         })}
       </datalist>
 
-      {/* ── Form phân công ca làm việc (Chỉ hiển thị khi Manager bấm "Thêm ca" hoặc "Sửa") ── */}
+      {/* ── Form phân công ca làm việc (Manager) ── */}
       {!readOnly && showAddForm && (
-        <form
-          ref={formRef}
-          key={(editing?.id || 'new') + month}
-          onSubmit={submit}
-          className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5"
-        >
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-              {editing ? <Pencil size={15} className="text-brand" /> : <Plus size={15} className="text-brand" />}
+        <form ref={formRef} key={(editing?.id || 'new') + month} onSubmit={submit} className="space-y-6">
+          <div className="flex items-baseline justify-between gap-4 border-b border-ink pb-3">
+            <h3 className="flex items-center gap-2 text-[clamp(1.25rem,2vw,1.5rem)] font-normal text-ink">
               {editing ? 'Chỉnh sửa ca làm việc' : 'Thêm ca làm việc mới'}
             </h3>
-            <button
-              type="button"
-              onClick={() => {
-                setShowAddForm(false);
-                setEditing(null);
-                setValidation('');
-              }}
-              className="text-slate-400 hover:text-ink cursor-pointer"
-              title="Đóng form"
-            >
-              <X size={16} />
+            <button type="button" onClick={closeForm} className="text-slate-500 hover:text-ink cursor-pointer" title="Đóng form">
+              <X size={18} />
             </button>
           </div>
 
-          <fieldset disabled={mutation.isPending} className="space-y-4 disabled:opacity-60">
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <label className="text-xs text-slate-700 font-medium">
+          <fieldset disabled={mutation.isPending} className="space-y-6 disabled:opacity-60">
+            <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 xl:grid-cols-4">
+              <label className={fieldLabel}>
                 {editing ? 'Ngày làm việc' : 'Có hiệu lực từ ngày'}
-                <input
-                  name="from"
-                  type="date"
-                  min={today}
-                  required
-                  defaultValue={editing ? vnDate(editing.starts_at) : defaultDate}
-                  className={field}
-                />
+                <input name="from" type="date" min={today} required defaultValue={editing ? vnDate(editing.starts_at) : defaultDate} className={field} />
               </label>
-              <label className="text-xs text-slate-700 font-medium">
+              <label className={fieldLabel}>
                 {editing ? 'Đến ngày' : 'Có hiệu lực đến ngày'}
-                <input
-                  name="to"
-                  type="date"
-                  min={today}
-                  required
-                  defaultValue={editing ? vnDate(editing.starts_at) : defaultUntil}
-                  className={field}
-                />
+                <input name="to" type="date" min={today} required defaultValue={editing ? vnDate(editing.starts_at) : defaultUntil} className={field} />
               </label>
-              <label className="text-xs text-slate-700 font-medium">
+              <label className={fieldLabel}>
                 Bắt đầu ca
                 <input
                   name="start"
@@ -449,7 +424,7 @@ export default function WorkShiftPanel({
                   className={field}
                 />
               </label>
-              <label className="text-xs text-slate-700 font-medium">
+              <label className={fieldLabel}>
                 Kết thúc ca
                 <input
                   name="end"
@@ -464,55 +439,41 @@ export default function WorkShiftPanel({
                   className={field}
                 />
               </label>
+              <label className={fieldLabel}>
+                Bắt đầu nghỉ trưa <span className="text-slate-400">(tùy chọn)</span>
+                <input
+                  name="lunchStart"
+                  type="text"
+                  list="work-shift-time-options"
+                  pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                  maxLength={5}
+                  placeholder="HH:mm"
+                  defaultValue={editing?.lunch_starts_at ? vnTime(editing.lunch_starts_at) : ''}
+                  className={field}
+                />
+              </label>
+              <label className={fieldLabel}>
+                Kết thúc nghỉ trưa
+                <input
+                  name="lunchEnd"
+                  type="text"
+                  list="work-shift-time-options"
+                  pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+                  maxLength={5}
+                  placeholder="HH:mm"
+                  defaultValue={editing?.lunch_ends_at ? vnTime(editing.lunch_ends_at) : ''}
+                  className={field}
+                />
+              </label>
             </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-              <h4 className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                <Coffee size={14} className="text-amber-600" />
-                Nghỉ trưa <span className="font-normal text-slate-400">(tùy chọn)</span>
-              </h4>
-              <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
-                <label className="text-xs text-slate-600">
-                  Bắt đầu nghỉ
-                  <input
-                    name="lunchStart"
-                    type="text"
-                    list="work-shift-time-options"
-                    pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-                    maxLength={5}
-                    placeholder="HH:mm"
-                    defaultValue={editing?.lunch_starts_at ? vnTime(editing.lunch_starts_at) : ''}
-                    className={field}
-                  />
-                </label>
-                <label className="text-xs text-slate-600">
-                  Kết thúc nghỉ
-                  <input
-                    name="lunchEnd"
-                    type="text"
-                    list="work-shift-time-options"
-                    pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
-                    maxLength={5}
-                    placeholder="HH:mm"
-                    defaultValue={editing?.lunch_ends_at ? vnTime(editing.lunch_ends_at) : ''}
-                    className={field}
-                  />
-                </label>
-              </div>
-              <p className="mt-2 text-[11px] text-slate-500">
-                Bỏ trống cả hai ô nếu không có nghỉ trưa. Slot trùng khoảng nghỉ sẽ không mở đặt lịch.
-              </p>
-            </div>
+            <p className="text-xs text-slate-500">Bỏ trống cả hai ô nghỉ trưa nếu không có nghỉ. Slot trùng khoảng nghỉ sẽ không mở đặt lịch.</p>
 
             {!editing && (
               <div>
-                <span className="block text-xs font-semibold text-ink">Ngày làm việc trong tuần</span>
-                <div className="mt-2 flex flex-wrap gap-1.5">
+                <span className="block text-[13px] text-slate-600">Ngày làm việc trong tuần</span>
+                <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
                   {weekdays.map((day, index) => (
-                    <label
-                      key={day}
-                      className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 hover:border-brand"
-                    >
+                    <label key={day} className="flex cursor-pointer items-center gap-2 text-sm text-ink">
                       <input type="checkbox" name="weekdays" value={day} defaultChecked={index < 5} className="accent-brand" />
                       {labels[index]}
                     </label>
@@ -521,19 +482,11 @@ export default function WorkShiftPanel({
               </div>
             )}
 
-            <div className="flex items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-5">
               <button type="submit" className={primary}>
                 {mutation.isPending ? 'Đang lưu…' : editing ? 'Lưu thay đổi' : 'Phân công ca'}
               </button>
-              <button
-                type="button"
-                className={secondary}
-                onClick={() => {
-                  setShowAddForm(false);
-                  setEditing(null);
-                  setValidation('');
-                }}
-              >
+              <button type="button" className={`${textLink} text-slate-600 hover:text-ink`} onClick={closeForm}>
                 Đóng
               </button>
             </div>
@@ -542,33 +495,38 @@ export default function WorkShiftPanel({
       )}
 
       {(validation || mutation.error) && (
-        <div role="alert" className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs text-danger border border-red-200">
+        <p role="alert" className="flex items-center gap-2 border-l-2 border-danger py-1 pl-3 text-sm text-danger">
           <AlertCircle size={15} className="shrink-0" />
-          <span>{validation || mutation.error?.message}</span>
-        </div>
+          {validation || mutation.error?.message}
+        </p>
       )}
 
       {message && (
-        <div role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800 border border-emerald-200">
-          <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
-          <span>{message}</span>
-        </div>
+        <p role="status" className="flex items-center gap-2 border-l-2 border-brand py-1 pl-3 text-sm text-brand">
+          <CheckCircle2 size={15} className="shrink-0" />
+          {message}
+        </p>
       )}
 
-      {/* ── BỘ LỌC THỜI GIAN (Time Filter Bar) ── */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
-        {/* Hàng 1: Nút lọc nhanh theo mốc thời gian */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1 text-xs">
-            <span className="mr-1.5 font-medium text-slate-500">Lọc nhanh:</span>
+      <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[minmax(0,1fr)_19rem]">
+        {/* ── 01 Danh sách ca ── */}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-slate-400 pb-3">
+            <h3 className="text-[clamp(1.375rem,2vw,1.625rem)] font-normal tracking-[-0.02em] text-ink">Lịch ca</h3>
+            <p role="status" className="text-[13px] text-slate-500">
+              Hiển thị {filteredShifts.length} / {rawShifts.length} ca
+            </p>
+          </div>
+
+          <div role="tablist" aria-label="Lọc nhanh" className="-mx-1 flex gap-x-6 overflow-x-auto border-b border-border px-1 [scrollbar-width:none]">
             {(
               [
-                { value: 'ALL', label: 'Tất cả' },
-                { value: 'upcoming', label: `Sắp tới (${upcomingCount})` },
-                { value: 'today', label: 'Hôm nay' },
-                { value: 'this-week', label: 'Tuần này' },
-                { value: 'started', label: `Đã bắt đầu (${startedCount})` },
-                { value: 'cancelled', label: `Đã hủy (${cancelledCount})` },
+                { value: 'ALL', label: 'Tất cả', count: undefined },
+                { value: 'upcoming', label: 'Sắp tới', count: upcomingCount },
+                { value: 'today', label: 'Hôm nay', count: undefined },
+                { value: 'this-week', label: 'Tuần này', count: undefined },
+                { value: 'started', label: 'Đã bắt đầu', count: startedCount },
+                { value: 'cancelled', label: 'Đã hủy', count: cancelledCount },
               ] as const
             ).map((preset) => {
               const active = timePreset === preset.value;
@@ -576,40 +534,27 @@ export default function WorkShiftPanel({
                 <button
                   key={preset.value}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setTimePreset(preset.value)}
-                  className={`rounded-full px-3 py-1 transition-colors cursor-pointer text-xs ${
-                    active
-                      ? 'bg-ink font-medium text-white'
-                      : 'bg-white text-slate-600 hover:bg-slate-200/80 hover:text-ink border border-slate-200'
+                  className={`-mb-px flex shrink-0 items-baseline gap-1.5 whitespace-nowrap border-b-2 py-3 text-[15px] transition-colors cursor-pointer ${
+                    active ? 'border-brand text-brand' : 'border-transparent text-slate-600 hover:text-ink'
                   }`}
                 >
                   {preset.label}
+                  {preset.count !== undefined && <span className="text-xs tabular-nums text-slate-400">{preset.count}</span>}
                 </button>
               );
             })}
           </div>
 
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="inline-flex items-center gap-1 text-xs text-danger hover:text-red-800 cursor-pointer"
-            >
-              <RotateCcw size={12} />
-              <span>Xoá lọc</span>
-            </button>
-          )}
-        </div>
-
-        {/* Hàng 2: Lọc chi tiết theo Thứ và Khoảng ngày */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/70 pt-2.5 text-xs text-slate-600">
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="flex items-center gap-1.5">
-              <span className="text-slate-500">Thứ:</span>
+          <div className="flex flex-wrap items-end gap-x-8 gap-y-3 border-b border-border py-4 text-[13px] text-slate-600">
+            <label className="flex items-baseline gap-2">
+              Thứ
               <select
                 value={weekdayFilter}
                 onChange={(e) => setWeekdayFilter(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-ink outline-none focus:border-brand"
+                className="cursor-pointer border-0 border-b border-slate-300 bg-transparent px-0 py-1 text-sm text-ink outline-none focus:border-brand"
               >
                 <option value="ALL">Tất cả các thứ</option>
                 {weekdays.map((day, i) => (
@@ -619,239 +564,254 @@ export default function WorkShiftPanel({
                 ))}
               </select>
             </label>
-
-            <div className="flex items-center gap-1.5">
-              <span className="text-slate-500">Khoảng ngày:</span>
+            <div className="flex items-baseline gap-2">
+              Từ
               <input
                 type="date"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-xs text-ink outline-none focus:border-brand"
+                className="border-0 border-b border-slate-300 bg-transparent px-0 py-1 text-sm text-ink outline-none focus:border-brand"
                 aria-label="Từ ngày"
               />
-              <span className="text-slate-400">—</span>
+              <span>đến</span>
               <input
                 type="date"
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-xs text-ink outline-none focus:border-brand"
+                className="border-0 border-b border-slate-300 bg-transparent px-0 py-1 text-sm text-ink outline-none focus:border-brand"
                 aria-label="Đến ngày"
               />
             </div>
+            {hasActiveFilters && (
+              <button type="button" onClick={resetFilters} className={`${textLink} ml-auto text-slate-600 hover:text-danger`}>
+                <RotateCcw size={12} />
+                Xoá lọc
+              </button>
+            )}
           </div>
 
-          <span className="text-slate-500">
-            Hiển thị <strong className="text-ink">{filteredShifts.length}</strong> / {rawShifts.length} ca
-          </span>
-        </div>
-      </div>
+          {/* Xác nhận hủy ca (Manager) */}
+          {cancelShift && (
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border border-l-2 border-l-danger py-4 pl-4">
+              <div className="text-sm">
+                <p className="font-medium text-ink">Xác nhận hủy ca làm việc?</p>
+                <p className="mt-1 text-slate-600">
+                  {parseShiftDate(cancelShift.starts_at).weekday}, {parseShiftDate(cancelShift.starts_at).dateStr} ({vnTime(cancelShift.starts_at)} –{' '}
+                  {vnTime(cancelShift.ends_at)}). Các slot của ca này sẽ ngừng nhận đặt lịch.
+                </p>
+              </div>
+              <div className="flex items-center gap-5">
+                <button
+                  type="button"
+                  disabled={mutation.isPending}
+                  onClick={() => mutation.mutate(() => cancelWorkShift(cancelShift.id))}
+                  className="inline-flex min-h-9 items-center rounded-full bg-danger px-4 text-[13px] font-medium text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+                >
+                  Hủy ca này
+                </button>
+                <button type="button" disabled={mutation.isPending} onClick={() => setCancelShift(null)} className={`${textLink} text-slate-600 hover:text-ink`}>
+                  Giữ ca
+                </button>
+              </div>
+            </div>
+          )}
 
-      {/* Hộp xác nhận hủy ca (nếu đang bấm hủy một ca) */}
-      {cancelShift && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
-          <div>
-            <span className="font-semibold">Xác nhận hủy ca làm việc?</span>
-            <p className="mt-0.5 text-amber-800">
-              {parseShiftDate(cancelShift.starts_at).weekday}, {parseShiftDate(cancelShift.starts_at).dateStr} (
-              {vnTime(cancelShift.starts_at)} – {vnTime(cancelShift.ends_at)}). Các slot của ca này sẽ ngừng nhận đặt lịch.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={mutation.isPending}
-              onClick={() => mutation.mutate(() => cancelWorkShift(cancelShift.id))}
-              className="rounded-lg bg-danger px-3 py-1.5 font-medium text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
-            >
-              Hủy ca này
-            </button>
-            <button
-              type="button"
-              disabled={mutation.isPending}
-              onClick={() => setCancelShift(null)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-700 hover:bg-slate-50 cursor-pointer"
-            >
-              Giữ ca
-            </button>
-          </div>
-        </div>
-      )}
+          {query.isPending && <p className="py-8 text-sm text-slate-500">Đang tải lịch làm việc…</p>}
 
-      {/* ── TRẠNG THÁI TẢI / LỖI / TRỐNG ── */}
-      {query.isPending && (
-        <div className="py-10 text-center text-xs text-slate-500">
-          <CalendarDays size={28} className="mx-auto mb-2 text-slate-300 animate-pulse" />
-          <p>Đang tải lịch làm việc…</p>
-        </div>
-      )}
+          {query.error && (
+            <div role="alert" className="py-8 text-sm text-danger">
+              <p>{query.error.message}</p>
+              <button type="button" className={`${textLink} mt-3 text-danger`} onClick={() => void query.refetch()}>
+                Tải lại lịch
+              </button>
+            </div>
+          )}
 
-      {query.error && (
-        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-danger">
-          <p>{query.error.message}</p>
-          <button type="button" className="mt-2 font-medium underline cursor-pointer" onClick={() => void query.refetch()}>
-            Tải lại lịch
-          </button>
-        </div>
-      )}
+          {!query.isPending && !query.error && rawShifts.length === 0 && (
+            <div className="border-b border-border py-10">
+              <p className="text-[17px] text-ink">Chưa có ca làm việc nào trong tháng này.</p>
+              <p className="mt-1.5 text-sm text-slate-600">
+                {readOnly ? 'Vui lòng liên hệ Quản lý để được phân công ca làm việc.' : 'Sử dụng nút "Thêm ca" phía trên để tạo ca.'}
+              </p>
+            </div>
+          )}
 
-      {!query.isPending && !query.error && rawShifts.length === 0 && (
-        <div className="py-12 text-center">
-          <div className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-slate-50 text-slate-400">
-            <CalendarDays size={26} aria-hidden="true" />
-          </div>
-          <p className="mt-3 text-sm font-medium text-ink">Chưa có ca làm việc nào trong tháng này.</p>
-          <p className="mt-1 text-xs text-slate-500">
-            {readOnly ? 'Vui lòng liên hệ Quản lý để được phân công ca làm việc.' : 'Sử dụng nút "Thêm ca" phía trên để tạo ca.'}
-          </p>
-        </div>
-      )}
+          {!query.isPending && !query.error && rawShifts.length > 0 && filteredShifts.length === 0 && (
+            <div className="border-b border-border py-10">
+              <p className="text-[17px] text-ink">Không có ca làm việc nào phù hợp với bộ lọc.</p>
+              <button type="button" onClick={resetFilters} className={`${textLink} mt-3 text-brand hover:text-ink`}>
+                <RotateCcw size={12} />
+                Xoá điều kiện lọc
+              </button>
+            </div>
+          )}
 
-      {!query.isPending && !query.error && rawShifts.length > 0 && filteredShifts.length === 0 && (
-        <div className="py-10 text-center text-xs text-slate-600">
-          <p className="font-medium text-ink">Không có ca làm việc nào phù hợp với bộ lọc.</p>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="mt-2.5 inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 hover:border-ink cursor-pointer"
-          >
-            <RotateCcw size={12} />
-            <span>Xoá điều kiện lọc</span>
-          </button>
-        </div>
-      )}
-
-      {/* ── BẢNG LỊCH CA LÀM VIỆC (GIAO DIỆN BẢNG CHUẨN, KHÔNG DÙNG CARD) ── */}
-      {!query.isPending && filteredShifts.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full min-w-[700px] text-left text-[13px]">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[12px] font-medium text-slate-600">
-              <tr>
-                <th className="py-3 pl-4 pr-3">Thứ / Ngày</th>
-                <th className="py-3 px-3">Khung giờ làm việc</th>
-                <th className="py-3 px-3">Thời lượng</th>
-                <th className="py-3 px-3">Nghỉ trưa</th>
-                <th className="py-3 px-3">Trạng thái</th>
-                {!readOnly && <th className="py-3 pl-3 pr-4 text-right">Thao tác</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
+          {!query.isPending && filteredShifts.length > 0 && (
+            <ul className="divide-y divide-border border-b border-border">
               {filteredShifts.map((shift) => {
                 const dateInfo = parseShiftDate(shift.starts_at);
                 const started = Date.parse(shift.starts_at) <= Date.now();
                 const duration = getShiftDuration(shift.starts_at, shift.ends_at, shift.lunch_starts_at, shift.lunch_ends_at);
+                const isToday = vnDate(shift.starts_at) === today;
+                const tone = shift.cancelled_at
+                  ? { dot: 'bg-slate-400', text: 'text-slate-500' }
+                  : started
+                    ? { dot: 'bg-sky-600', text: 'text-sky-700' }
+                    : { dot: 'bg-brand', text: 'text-brand' };
 
                 return (
-                  <tr
+                  <li
                     key={shift.id}
-                    className={`transition-colors hover:bg-slate-50/90 ${
-                      shift.cancelled_at ? 'bg-slate-50/50 opacity-60' : ''
+                    className={`grid grid-cols-[4.75rem_minmax(0,1fr)] items-center gap-x-5 gap-y-2 py-4 sm:grid-cols-[8.5rem_minmax(0,1fr)_auto] sm:gap-x-8 ${
+                      shift.cancelled_at ? 'opacity-60' : ''
                     }`}
                   >
-                    {/* Cột Thứ / Ngày */}
-                    <td className="py-3 pl-4 pr-3">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs font-semibold ${
-                            dateInfo.isWeekend
-                              ? 'bg-amber-100/70 text-amber-900 border border-amber-200/80'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}
-                        >
-                          {dateInfo.shortDay}
-                        </span>
-                        <div>
-                          <span className="font-medium text-ink">{dateInfo.weekday}</span>
-                          <span className="ml-2 font-mono text-[12px] text-slate-500">{dateInfo.dateStr}</span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Cột Khung giờ */}
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-1.5 font-semibold text-brand">
-                        <Clock size={14} className="text-brand/70 shrink-0" />
-                        <span>
-                          {vnTime(shift.starts_at)} – {vnTime(shift.ends_at)}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* Cột Thời lượng */}
-                    <td className="py-3 px-3 text-slate-600">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[12px] font-medium text-slate-700">
-                        {duration}
-                      </span>
-                    </td>
-
-                    {/* Cột Nghỉ trưa */}
-                    <td className="py-3 px-3">
-                      {shift.lunch_starts_at ? (
-                        <div className="flex items-center gap-1.5 text-slate-700">
-                          <Coffee size={13} className="text-amber-600 shrink-0" />
-                          <span>
-                            {vnTime(shift.lunch_starts_at)} – {vnTime(shift.lunch_ends_at!)}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400">—</span>
-                      )}
-                    </td>
-
-                    {/* Cột Trạng thái */}
-                    <td className="py-3 px-3">
-                      <span
-                        className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium tracking-tight ${
-                          shift.cancelled_at
-                            ? 'bg-slate-100 text-slate-600 border border-slate-200'
-                            : started
-                            ? 'bg-sky-50 text-sky-700 border border-sky-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}
+                    <div>
+                      <p className={`text-[13px] capitalize ${dateInfo.isWeekend ? 'text-amber-700' : 'text-slate-500'}`}>
+                        {dateInfo.weekday}
+                        {isToday && <span className="ml-1.5 normal-case text-brand">· Hôm nay</span>}
+                      </p>
+                      <time
+                        dateTime={shift.starts_at}
+                        className="mt-0.5 block text-[clamp(1.375rem,1.8vw,1.625rem)] font-light leading-tight tracking-[-0.02em] text-ink tabular-nums"
                       >
-                        {shift.cancelled_at ? 'Đã hủy' : started ? 'Đã bắt đầu' : 'Đã phân công'}
-                      </span>
-                    </td>
+                        {dateInfo.dayNum}/{dateInfo.monthNum}
+                      </time>
+                    </div>
 
-                    {/* Cột Thao tác (Manager) */}
-                    {!readOnly && (
-                      <td className="py-3 pl-3 pr-4 text-right">
-                        {!shift.cancelled_at && !started ? (
-                          <div className="flex items-center justify-end gap-2 text-xs">
-                            <button
-                              type="button"
-                              onClick={() => handleStartEdit(shift)}
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-slate-600 transition-colors hover:bg-slate-100 hover:text-brand cursor-pointer"
-                              title="Chỉnh sửa ca"
-                            >
-                              <Pencil size={12} />
-                              <span>Sửa</span>
-                            </button>
-                            <span className="text-slate-200">|</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCancelShift(shift);
-                                setMessage('');
-                              }}
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-danger transition-colors hover:bg-red-50 hover:text-red-800 cursor-pointer"
-                              title="Hủy ca"
-                            >
-                              <X size={12} />
-                              <span>Hủy</span>
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-slate-300">—</span>
-                        )}
-                      </td>
-                    )}
-                  </tr>
+                    <div className="min-w-0">
+                      <p className={`text-lg text-ink tabular-nums ${shift.cancelled_at ? 'line-through decoration-slate-400' : ''}`}>
+                        {vnTime(shift.starts_at)} – {vnTime(shift.ends_at)}
+                      </p>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
+                        <span>Thời lượng {duration}</span>
+                        <span aria-hidden="true" className="hidden text-slate-300 sm:inline">|</span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Coffee size={13} className="text-slate-400" aria-hidden="true" />
+                          {shift.lunch_starts_at ? `Nghỉ trưa ${vnTime(shift.lunch_starts_at)} – ${vnTime(shift.lunch_ends_at!)}` : 'Không nghỉ trưa'}
+                        </span>
+                      </p>
+                    </div>
+
+                    <div className="col-start-2 flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-start-auto sm:justify-end">
+                      <p className={`flex items-center gap-2 text-[13px] font-medium ${tone.text}`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} aria-hidden="true" />
+                        {shift.cancelled_at ? 'Đã hủy' : started ? 'Đã bắt đầu' : 'Đã phân công'}
+                      </p>
+                      {!readOnly && !shift.cancelled_at && !started && (
+                        <span className="flex items-center gap-4">
+                          <button type="button" onClick={() => handleStartEdit(shift)} className={`${textLink} text-ink`} title="Chỉnh sửa ca">
+                            <Pencil size={12} />
+                            Sửa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelShift(shift);
+                              setMessage('');
+                            }}
+                            className={`${textLink} text-danger hover:text-red-800`}
+                            title="Hủy ca"
+                          >
+                            Hủy
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                  </li>
                 );
               })}
-            </tbody>
-          </table>
+            </ul>
+          )}
         </div>
-      )}
+
+        {/* ── Cột phải: ca tiếp theo + lịch tháng ── */}
+        <aside className="order-first space-y-10 lg:order-none lg:sticky lg:top-6 lg:self-start">
+          <section>
+            <p className="border-b border-slate-400 pb-3 text-[15px] font-medium text-ink">Ca tiếp theo</p>
+            {nextShift ? (
+              <div className="py-4">
+                <p className="text-[13px] capitalize text-slate-500">{parseShiftDate(nextShift.starts_at).weekday}</p>
+                <p className="mt-0.5 text-[clamp(1.75rem,2.4vw,2.125rem)] font-light leading-tight tracking-[-0.02em] text-ink tabular-nums">
+                  {parseShiftDate(nextShift.starts_at).dateStr}
+                </p>
+                <p className="mt-1.5 text-[15px] text-brand tabular-nums">
+                  {vnTime(nextShift.starts_at)} – {vnTime(nextShift.ends_at)}
+                  <span className="text-slate-500"> · {getShiftDuration(nextShift.starts_at, nextShift.ends_at, nextShift.lunch_starts_at, nextShift.lunch_ends_at)}</span>
+                </p>
+              </div>
+            ) : (
+              <p className="py-4 text-sm text-slate-500">Không còn ca nào trong tháng đang xem.</p>
+            )}
+          </section>
+
+          <section>
+            <div className="flex items-baseline justify-between border-b border-slate-400 pb-3">
+              <p className="text-[15px] font-medium text-ink">Lịch tháng</p>
+              {pickedDay && (
+                <button type="button" onClick={() => pickDay(pickedDay)} className="text-[12px] text-slate-500 underline underline-offset-4 hover:text-ink">
+                  Bỏ chọn ngày
+                </button>
+              )}
+            </div>
+            <div className="mt-3 grid grid-cols-7 text-center text-[11px] text-slate-500">
+              {shortDays.map((d) => (
+                <span key={d} className="py-1">
+                  {d}
+                </span>
+              ))}
+            </div>
+            <div className="grid grid-cols-7 text-center text-[13px]">
+              {calendarCells.map((day, index) => {
+                if (!day) return <span key={`empty-${index}`} />;
+                const dayShifts = shiftsByDay.get(day) ?? [];
+                const has = dayShifts.some((s) => !s.cancelled_at);
+                const cancelledOnly = !has && dayShifts.length > 0;
+                const selected = pickedDay === day;
+                const isToday = day === today;
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    disabled={dayShifts.length === 0}
+                    onClick={() => pickDay(day)}
+                    aria-pressed={selected}
+                    title={dayShifts.length ? `${dayShifts.length} ca` : undefined}
+                    className="group flex flex-col items-center gap-0.5 py-1.5 disabled:cursor-default cursor-pointer"
+                  >
+                    <span
+                      className={`grid h-8 w-8 place-items-center rounded-full tabular-nums transition-colors ${
+                        selected
+                          ? 'bg-brand text-white'
+                          : isToday
+                            ? 'bg-ink text-white'
+                            : has
+                              ? 'text-ink group-hover:bg-slate-100'
+                              : 'text-slate-400'
+                      }`}
+                    >
+                      {Number(day.slice(8))}
+                    </span>
+                    <span
+                      className={`h-1 w-1 rounded-full ${has ? 'bg-brand' : cancelledOnly ? 'bg-slate-300' : 'bg-transparent'}`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-xs leading-5 text-slate-500">Chấm xanh là ngày có ca. Chọn một ngày để xem riêng các ca của ngày đó.</p>
+          </section>
+
+          <section className="border-t border-border pt-4 text-[13px] leading-6 text-slate-600">
+            <p className="flex items-center gap-2 text-ink">
+              <Clock size={14} aria-hidden="true" />
+              Giờ Việt Nam (UTC+7), định dạng 24 giờ
+            </p>
+            <p className="mt-1">Nghỉ 15 phút giữa các slot tư vấn.</p>
+          </section>
+        </aside>
+      </div>
     </section>
   );
 }
