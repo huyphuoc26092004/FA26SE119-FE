@@ -833,19 +833,29 @@ export default function SkillAssessmentPage() {
               )}
             </div>
 
-            {!pastedMode && job ? (
-              <p className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] leading-6 text-slate-600">
-                <span>{[job.company, job.location].filter(Boolean).join(' · ')}</span>
-                <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={`${textLink} text-[13px] text-ink`}>
-                  {jdOpen ? c.hideJd : c.readJd}
+            <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              {!pastedMode && job ? (
+                <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] leading-6 text-slate-600">
+                  <span>{[job.company, job.location].filter(Boolean).join(' · ')}</span>
+                  <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={`${textLink} text-[13px] text-ink`}>
+                    {jdOpen ? c.hideJd : c.readJd}
+                  </button>
+                  <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} text-[13px] text-ink`}>
+                    {c.viewJob}
+                  </Link>
+                </p>
+              ) : !hasAssessmentTarget ? (
+                <p className="text-[13px] text-slate-500">{targetHint}</p>
+              ) : <span />}
+              {/* Nút bắt đầu ngay ở mục 01 (cả hai chế độ); khi chưa đủ điều kiện thì hiện ở trạng thái tắt. */}
+              {headAction ?? (
+                <button type="button" disabled className={`${primaryButton} shrink-0`}>
+                  {startingTest ? <Loader2 size={15} className="animate-spin" aria-hidden="true" /> : null}
+                  {lc.testStartLong}
+                  <ArrowRight size={15} aria-hidden="true" />
                 </button>
-                <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} text-[13px] text-ink`}>
-                  {c.viewJob}
-                </Link>
-              </p>
-            ) : !hasAssessmentTarget ? (
-              <p className="mt-4 text-[13px] text-slate-500">{targetHint}</p>
-            ) : null}
+              )}
+            </div>
 
             {!pastedMode && jdOpen && job && (
               <div className="mt-5 border-t border-border">
