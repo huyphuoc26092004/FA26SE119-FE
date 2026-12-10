@@ -354,15 +354,14 @@
 /* Thanh độ phù hợp chạy từ trái sang khi tin hiện ra. */
 .jd-bar { transform-origin: left; animation: jd-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--jd-delay, 0ms) + 250ms); }
 
-/* Thẻ chế độ: biểu tượng nhích nhẹ khi rê chuột, thẻ đang chọn nổi lên một chút. */
-.jd-mode { transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.25s ease; }
-.jd-mode[aria-selected='true'] { box-shadow: 0 8px 24px -16px rgb(31 95 76 / 55%); }
-.jd-mode .jd-mode-icon { transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); }
+/* Tab chế độ: gạch chân xanh chạy từ trái sang, mũi tên nhích khi rê chuột. */
+.jd-tab .jd-tab-line { transform-origin: left; transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.jd-tab .jd-tab-arrow { opacity: 0; transform: translate3d(-6px, 0, 0); transition: opacity 0.25s ease, transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.jd-tab[aria-selected='true'] .jd-tab-arrow { opacity: 1; transform: none; }
 @media (hover: hover) {
-  .jd-mode:hover { transform: translate3d(0, -2px, 0); }
-  .jd-mode:hover .jd-mode-icon { transform: translate3d(2px, -2px, 0) rotate(-6deg); }
+  .jd-tab:hover .jd-tab-arrow { opacity: 1; transform: none; }
 }
-.jd-mode:active { transform: scale(0.99); }
+.jd-tab:focus-visible { outline: 2px solid rgb(31 95 76 / 45%); outline-offset: 4px; }
 
 /* Nút Lưu: biểu tượng bật nảy khi vừa lưu. */
 @keyframes jd-pop {
@@ -378,8 +377,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .jd-rise, .jd-item, .jd-bar, .jd-pop, .animate-fade-in { animation: none; }
-  .jd-item:hover, .jd-mode:hover, .jd-mode:active { transform: none; }
-  .jd-mode:hover .jd-mode-icon { transform: none; }
+  .jd-item:hover { transform: none; }
+  .jd-tab .jd-tab-line, .jd-tab .jd-tab-arrow { transition: none; }
 }
 
 /* ---- Tag trạng thái và thời gian: viên thuốc nền nhạt + chấm màu, dùng chung toàn hệ thống ----

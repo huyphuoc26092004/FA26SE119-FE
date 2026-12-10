@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, type CSSProperties } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowRight, Bookmark, Check, ChevronDown, List, RotateCcw, Search, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
 import {
   getJobs,
   getSavedJobIds,
@@ -373,8 +373,8 @@ export default function JobsPage() {
   }, [facetBase]);
 
   const modes = [
-    { key: 'all', label: 'Tất cả việc làm', description: 'Khám phá các cơ hội việc làm và tìm kiếm theo nhu cầu của bạn.', Icon: List },
-    { key: 'recommended', label: 'Việc làm phù hợp với bạn', description: 'So khớp vị trí và kỹ năng để đề xuất tối đa 10 việc làm.', Icon: Sparkles },
+    { key: 'all', label: 'Tất cả việc làm', description: 'Khám phá các cơ hội việc làm và tìm kiếm theo nhu cầu của bạn.' },
+    { key: 'recommended', label: 'Việc làm phù hợp với bạn', description: 'So khớp vị trí và kỹ năng để đề xuất tối đa 10 việc làm.' },
   ] as const;
   const tabs = [
     { key: 'saved', label: `${t('jobs.savedJobsTab')} (${savedIds.length})` },
@@ -517,26 +517,54 @@ export default function JobsPage() {
 
         </header>
 
-        <div role="tablist" aria-label="Khám phá việc làm" className="mb-8 grid gap-3 sm:grid-cols-2">
-          {modes.map(({ key, label, description, Icon }, modeIndex) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === key}
-              onClick={() => selectTab(key)}
-              style={jdDelay(220 + modeIndex * 90)}
-              className={`jd-rise jd-mode flex items-start gap-3 rounded-xl border p-4 text-left sm:p-5 ${
-                activeTab === key ? 'border-brand bg-brand/5' : 'border-ink/15 hover:border-brand/60'
-              }`}
-            >
-              <Icon size={20} className="jd-mode-icon mt-0.5 shrink-0 text-brand" aria-hidden="true" />
-              <span>
-                <span className="block font-medium text-ink">{label}</span>
-                <span className="mt-1 block text-sm leading-6 text-slate-600">{description}</span>
-              </span>
-            </button>
-          ))}
+        <div role="tablist" aria-label="Khám phá việc làm" className="mb-10 grid border-b border-ink/15 sm:grid-cols-2">
+          {modes.map(({ key, label, description }, modeIndex) => {
+            const selected = activeTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => selectTab(key)}
+                style={jdDelay(220 + modeIndex * 90)}
+                className={`jd-rise jd-tab group relative flex items-start gap-5 py-6 text-left sm:pr-8 ${
+                  modeIndex > 0 ? 'border-t border-ink/10 sm:border-l sm:border-t-0 sm:pl-8' : ''
+                }`}
+              >
+                <span
+                  className={`mt-1.5 text-sm font-medium tabular-nums transition-colors ${
+                    selected ? 'text-brand' : 'text-slate-400 group-hover:text-slate-600'
+                  }`}
+                >
+                  {String(modeIndex + 1).padStart(2, '0')}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span
+                    className={`flex items-center gap-2 text-[clamp(1.25rem,1.6vw,1.625rem)] leading-tight tracking-[-0.01em] transition-colors ${
+                      selected ? 'font-medium text-ink' : 'font-light text-slate-500 group-hover:text-ink'
+                    }`}
+                  >
+                    {label}
+                    <ArrowRight
+                      size={18}
+                      aria-hidden="true"
+                      className={`jd-tab-arrow shrink-0 ${selected ? 'text-brand' : 'text-slate-400'}`}
+                    />
+                  </span>
+                  <span className={`mt-2 block text-sm leading-6 ${selected ? 'text-slate-600' : 'text-slate-500'}`}>
+                    {description}
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={`jd-tab-line absolute -bottom-px left-0 h-[2px] bg-brand ${
+                    modeIndex > 0 ? 'sm:left-8' : ''
+                  } right-0 sm:right-8 ${selected ? 'scale-x-100' : 'scale-x-0'}`}
+                />
+              </button>
+            );
+          })}
         </div>
 
         <div className="space-y-8">
