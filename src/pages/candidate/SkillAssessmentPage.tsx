@@ -729,9 +729,13 @@ export default function SkillAssessmentPage() {
     document.getElementById('step-proficiency')?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  // Luồng: đánh giá kỹ năng JD (+ CV) ở mục 01 trước, rồi mới tạo bài test ở mục 03.
+  const testReady = pastedMode ? analyzed : cvId ? !!fitStored : true;
+  const missingFromCv = fitStored?.fit.skillsAnalysis.filter((s) => s.status !== 'matched').map((s) => s.name) ?? [];
+
   const headAction =
     (pastedMode ? !pastedValid : !job || (!selectedSessionId && testQuery.isPending)) || busyAi ? null : !session ? (
-      <button type="button" onClick={() => startTest.mutate()} className={`${primaryButton} shrink-0`}>
+      <button type="button" onClick={() => startTest.mutate()} disabled={!testReady} className={`${primaryButton} shrink-0`}>
         {lc.testStart}
         <ArrowRight size={15} aria-hidden="true" />
       </button>
@@ -1014,7 +1018,17 @@ export default function SkillAssessmentPage() {
             ) : !session ? (
               <>
                 {testInfo}
-                <p className="mt-3 max-w-[44rem] text-[13px] leading-5 text-slate-600">{lc.testNote}</p>
+                {!testReady ? (
+                  <p className="mt-3 border-l-2 border-warning pl-4 text-[13px] leading-6 text-ink">
+                    {lc.testNeedsAnalysis}{' '}
+                    <button type="button" onClick={() => document.getElementById('step-1')?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} text-[13px] text-ink`}>{lc.goStep1}</button>
+                  </p>
+                ) : cvId && !pastedMode && fitStored ? (
+                  <p className="mt-3 max-w-[44rem] text-[13px] leading-6 text-slate-700">
+                    {lc.testFromFit}{missingFromCv.length > 0 && <> {lc.testWeak(missingFromCv.join(', '))}</>}
+                  </p>
+                ) : null}
+                <p className="mt-2 max-w-[44rem] text-[13px] leading-5 text-slate-600">{lc.testNote}</p>
               </>
             ) : session.status === 'in_progress' ? (
               <OpenTest session={session} c={c} />
@@ -1247,6 +1261,10 @@ const layoutCopy = {
       { label: 'Ngưỡng đạt', value: `${SKILL_PASS_SCORE} điểm` },
     ],
     testStart: 'Bắt đầu bài đánh giá',
+    testNeedsAnalysis: 'Bài test được tạo từ kết quả đánh giá kỹ năng JD và CV. Hãy bấm "Đánh giá kỹ năng" ở mục 01 trước.',
+    goStep1: 'Lên mục 01',
+    testFromFit: 'Bài test dùng CV và JD vừa đánh giá ở mục 02.',
+    testWeak: (names: string) => `Kỹ năng CV còn thiếu hoặc mới một phần: ${names}.`,
     analyze: 'Đánh giá kỹ năng',
     reanalyze: 'Đánh giá lại',
     analyzing: 'Đang đánh giá…',
@@ -1292,6 +1310,10 @@ const layoutCopy = {
       { label: 'Pass mark', value: `${SKILL_PASS_SCORE} points` },
     ],
     testStart: 'Start the assessment',
+    testNeedsAnalysis: 'The test is built from the JD and CV skill assessment. Press "Assess skills" in section 01 first.',
+    goStep1: 'Go to section 01',
+    testFromFit: 'The test uses the CV and JD assessed in section 02.',
+    testWeak: (names: string) => `Skills missing or partly shown in your CV: ${names}.`,
     analyze: 'Assess skills',
     reanalyze: 'Assess again',
     analyzing: 'Assessing…',
