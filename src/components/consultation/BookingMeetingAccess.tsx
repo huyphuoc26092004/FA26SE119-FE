@@ -6,7 +6,8 @@ import { bookingCalendarLink, bookingJoinLink, bookingMeetingFailureReason, book
 import { useTranslation } from '../../i18n';
 import { useBookingClock } from './useBookingClock';
 
-export default function BookingMeetingAccess({ booking, showFailureReason = false }: { booking: ConsultationBooking; showFailureReason?: boolean }) {
+/** `compact`: dạng cột hẹp (trang lịch tư vấn của ứng viên), không viền trên, lịch hiển thị dạng liên kết chữ. */
+export default function BookingMeetingAccess({ booking, showFailureReason = false, compact = false }: { booking: ConsultationBooking; showFailureReason?: boolean; compact?: boolean }) {
   const { isVietnamese: vi } = useTranslation();
   const client = useQueryClient();
   const now = useBookingClock();
@@ -49,22 +50,22 @@ export default function BookingMeetingAccess({ booking, showFailureReason = fals
                 ? (vi ? 'Đã đến giờ tư vấn. Tham gia Google Meet; buổi tư vấn kết thúc theo giờ đã đặt.' : 'Your session is now open. Join Google Meet; the session ends at the scheduled time.')
                 : (vi ? 'Google Meet mở khi đến giờ bắt đầu và đóng khi hết khung giờ. Bạn có thể xem lịch đã xác nhận.' : 'Google Meet opens at the scheduled start and closes at the end. You can view the confirmed calendar event.');
   return (
-    <div className="mt-4 space-y-3 border-t border-border pt-4">
-      <p className="text-sm leading-6 text-slate-600" role="status">{message}</p>
+    <div className={compact ? 'space-y-3' : 'mt-4 space-y-3 border-t border-border pt-4'}>
+      <p className={compact ? 'text-[13px] leading-6 text-slate-600' : 'text-sm leading-6 text-slate-600'} role="status">{message}</p>
       {showFailureReason && failed && !cancelled && !ended && !invalid && booking.meeting_error && (
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-800">
           {bookingMeetingFailureReason(booking.meeting_error, vi)}
         </p>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className={compact ? 'flex flex-col items-start gap-2' : 'flex flex-wrap gap-3'}>
         {join && <a href={join} target="_blank" rel="noopener noreferrer"
           className="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm text-white">
           <Video size={16} aria-hidden="true" />{vi ? 'Tham gia Google Meet' : 'Join Google Meet'}
           <ExternalLink size={13} aria-hidden="true" />
         </a>}
         {calendar && <a href={calendar} target="_blank" rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 rounded-full border border-border px-5 py-2.5 text-sm text-ink">
-          <CalendarDays size={16} aria-hidden="true" />{vi ? 'Xem trên Google Calendar' : 'View in Google Calendar'}
+          className={compact ? 'text-[13px] text-ink underline underline-offset-4 hover:text-brand' : 'inline-flex items-center gap-2 rounded-full border border-border px-5 py-2.5 text-sm text-ink'}>
+          {!compact && <CalendarDays size={16} aria-hidden="true" />}{vi ? 'Xem trên Google Calendar' : 'View in Google Calendar'}
         </a>}
         {canRetryBookingMeeting(booking, now) && <button type="button" disabled={retry.isPending}
           className="text-sm text-brand underline underline-offset-4 disabled:opacity-40" onClick={() => retry.mutate()}>

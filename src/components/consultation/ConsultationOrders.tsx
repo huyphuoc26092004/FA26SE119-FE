@@ -12,6 +12,7 @@ import {
   type ConsultationServiceItem,
 } from '../../services/consultationCatalogService';
 
+/** Cột phải trang tư vấn: lượt còn lại, mua thêm lượt và đơn đã mua. */
 export default function ConsultationOrders() {
   const { isVietnamese: vi } = useTranslation();
   const client = useQueryClient();
@@ -29,26 +30,28 @@ export default function ConsultationOrders() {
   const packages = (services.data ?? []).filter(
     (service) => service.delivery_mode === 'LIVE' && service.is_session_pack,
   );
-  const remaining =
-    (orders.data ?? [])
-      .filter(
-        (order) =>
-          order.is_session_pack && order.status === 'PAID',
-      )
-      .reduce((sum, order) => sum + (order.sessions_remaining ?? 0), 0);
+  const remaining = (orders.data ?? [])
+    .filter((order) => order.is_session_pack && order.status === 'PAID')
+    .reduce((sum, order) => sum + (order.sessions_remaining ?? 0), 0);
   const labels: Record<string, string> = vi
     ? {
-      PENDING_PAYMENT: 'Chờ thanh toán',
-      PAID: 'Đã thanh toán',
-      COMPLETED: 'Hoàn tất',
-      CANCELLED: 'Đã hủy',
-    }
+        PENDING_PAYMENT: 'Chờ thanh toán',
+        PAID: 'Đã thanh toán',
+        COMPLETED: 'Hoàn tất',
+        CANCELLED: 'Đã hủy',
+      }
     : {
-      PENDING_PAYMENT: 'Awaiting payment',
-      PAID: 'Paid',
-      COMPLETED: 'Completed',
-      CANCELLED: 'Cancelled',
-    };
+        PENDING_PAYMENT: 'Awaiting payment',
+        PAID: 'Paid',
+        COMPLETED: 'Completed',
+        CANCELLED: 'Cancelled',
+      };
+  const statusTone: Record<string, string> = {
+    PENDING_PAYMENT: 'text-danger',
+    PAID: 'text-brand',
+    COMPLETED: 'text-brand',
+    CANCELLED: 'text-slate-500',
+  };
   const purchase = useMutation({
     mutationFn: async (service: ConsultationServiceItem) => {
       const order = await createConsultationOrder(service.id);
@@ -64,144 +67,134 @@ export default function ConsultationOrders() {
       await client.invalidateQueries({ queryKey: ['consultation-orders'] });
     } catch (e) {
       setError(
-        e instanceof Error
-          ? e.message
-          : vi
-            ? 'Không thể xử lý đơn.'
-            : 'Unable to process the order.',
+        e instanceof Error ? e.message : vi ? 'Không thể xử lý đơn.' : 'Unable to process the order.',
       );
     } finally {
       setBusy('');
     }
   }
+  const locale = vi ? 'vi-VN' : 'en-GB';
+
   return (
-    <section className="space-y-5" aria-labelledby="consultation-packs-title">
-      <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-ink pb-3">
-        <h2 id="consultation-packs-title" className="text-2xl font-normal text-ink">
-          <span className="mr-3 text-xs text-slate-500">01</span>
-          {vi ? 'Lượt tư vấn' : 'Session packs'}
+    <aside className="space-y-9" aria-labelledby="consultation-packs-title">
+      <section className="border-t border-slate-400 pt-3">
+        <h2 id="consultation-packs-title" className="text-xs font-medium uppercase tracking-[0.08em] text-brand">
+          {vi ? 'Lượt tư vấn' : 'Session credits'}
         </h2>
-        <p className="text-sm text-brand">
-          {vi ? 'Còn lại' : 'Available'}: {remaining} {vi ? 'lượt' : 'credits'}
+        <p className="mt-1 flex items-baseline gap-2">
+          <span className="text-[clamp(3.5rem,5vw,4.5rem)] font-light leading-none tracking-[-0.04em] text-brand tabular-nums">
+            {orders.isPending ? '–' : remaining}
+          </span>
+          <span className="text-[15px] text-slate-600">{vi ? 'lượt còn lại' : 'credits left'}</span>
         </p>
-      </div>
-      <p className="text-sm leading-6 text-slate-600">
-        {vi
-          ? 'Mỗi buổi Google Meet dùng 1 lượt và kéo dài tối đa 60 phút. Chọn tư vấn viên và giờ tư vấn; sau khi được tiếp nhận, bạn nhận lời mời Google Calendar.'
-          : 'Each Google Meet session uses one credit and lasts up to 60 minutes. Choose a consultant and time; after acceptance, you receive a Google Calendar invitation.'}
-      </p>
-      {services.isPending && <p className="text-sm">{vi ? 'Đang tải gói…' : 'Loading packs…'}</p>}
-      {(services.error || orders.error || error || purchase.error) && (
-        <p role="alert" className="text-sm text-danger">
-          {error || purchase.error?.message || services.error?.message || orders.error?.message}
+        <p className="mt-3 text-[13px] leading-6 text-slate-600">
+          {vi
+            ? 'Mỗi buổi Google Meet dùng 1 lượt, kéo dài tối đa 60 phút.'
+            : 'Each Google Meet session uses one credit and lasts up to 60 minutes.'}
         </p>
-      )}
-      {services.isSuccess && !packages.length && (
-        <p className="rounded-xl bg-slate-50 p-4 text-sm">
-          {vi ? 'Chưa có lượt tư vấn đang mở bán.' : 'No session packs are currently on sale.'}
-        </p>
-      )}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {packages.map((service) => (
-          <article key={service.id} className="flex flex-col rounded-2xl border border-border p-5">
-            <h3 className="font-medium text-ink">{service.display_name}</h3>
-            <p className="mt-2 text-2xl tracking-tight text-ink">
-              {consultationMoney(service.price)}
-            </p>
-            <p className="mt-1 text-sm text-brand">
-              {service.sessions_count ?? 1} {vi ? 'lượt' : 'sessions'}
-              <span className="mt-1 block text-slate-600">
-                {vi ? 'Mỗi lượt từ 30 đến 60 phút' : 'Each session lasts 30–60 minutes'}
-              </span>
-            </p>
-            <p className="mb-5 mt-3 flex-1 text-sm leading-6 text-slate-600">
-              {service.description}
-            </p>
-            <button
-              onClick={() => purchase.mutate(service)}
-              disabled={purchase.isPending || !!busy}
-              className="w-full rounded-full border border-ink px-4 py-2.5 text-sm font-medium text-ink hover:bg-ink hover:text-white disabled:opacity-40"
-            >
-              {purchase.isPending && purchase.variables?.id === service.id
-                ? vi
-                  ? 'Đang mở thanh toán…'
-                  : 'Opening checkout…'
-                : vi
-                  ? 'Mua gói qua SePay'
-                  : 'Buy with SePay'}
-            </button>
-          </article>
-        ))}
-      </div>
-      <details
-        className="rounded-2xl border border-border p-5"
-        open={orders.data?.some((order) => order.status === 'PENDING_PAYMENT') || undefined}
-      >
-        <summary className="cursor-pointer text-sm font-medium">
-          {vi ? 'Gói đã mua và đơn thanh toán' : 'Purchased packs and payment orders'} (
-          {orders.data?.length ?? 0})
-        </summary>
-        {orders.isPending && (
-          <p className="mt-3 text-sm">{vi ? 'Đang tải đơn…' : 'Loading orders…'}</p>
+      </section>
+
+      <section>
+        <h3 className="text-[15px] font-medium text-ink">{vi ? 'Mua thêm lượt' : 'Buy more credits'}</h3>
+        {services.isPending && <p className="mt-3 text-sm text-slate-500">{vi ? 'Đang tải gói…' : 'Loading packs…'}</p>}
+        {services.isSuccess && !packages.length && (
+          <p className="mt-3 text-sm text-slate-500">
+            {vi ? 'Chưa có lượt tư vấn đang mở bán.' : 'No session packs are currently on sale.'}
+          </p>
         )}
+        <ul className="mt-2 divide-y divide-border border-b border-border">
+          {packages.map((service) => {
+            const opening = purchase.isPending && purchase.variables?.id === service.id;
+            return (
+              <li key={service.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-[15px] font-medium text-ink" title={service.description || undefined}>
+                    {service.display_name}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {service.sessions_count ?? 1} {vi ? 'lượt · 30–60 phút mỗi lượt' : 'credits · 30–60 min each'}
+                  </p>
+                </div>
+                <p className="text-[15px] tabular-nums text-ink">{consultationMoney(service.price)}</p>
+                <button
+                  onClick={() => purchase.mutate(service)}
+                  disabled={purchase.isPending || !!busy}
+                  className="rounded-full border border-slate-300 bg-white px-4 py-2 text-[13px] font-medium text-ink transition-colors hover:border-ink disabled:opacity-40"
+                >
+                  {opening ? (vi ? 'Đang mở…' : 'Opening…') : vi ? 'Mua' : 'Buy'}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="mt-3 text-xs text-slate-500">{vi ? 'Thanh toán qua SePay.' : 'Paid via SePay.'}</p>
+        {(services.error || orders.error || error || purchase.error) && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error || purchase.error?.message || services.error?.message || orders.error?.message}
+          </p>
+        )}
+      </section>
+
+      <section>
+        <h3 className="text-[15px] font-medium text-ink">
+          {vi ? 'Đơn đã mua' : 'Orders'}
+          <span className="font-normal text-slate-500"> · {orders.data?.length ?? 0}</span>
+        </h3>
+        {orders.isPending && <p className="mt-3 text-sm text-slate-500">{vi ? 'Đang tải đơn…' : 'Loading orders…'}</p>}
         {orders.data?.length === 0 && (
           <p className="mt-3 text-sm text-slate-500">
             {vi ? 'Bạn chưa mua lượt tư vấn.' : 'You have not purchased a session pack yet.'}
           </p>
         )}
-        {orders.data?.map((order) => (
-          <div
-            key={order.id}
-            className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"
-          >
-            <div>
-              <p className="text-sm font-medium">
-                {order.service_name} · {consultationMoney(order.amount)}
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                {labels[order.status]} ·{' '}
-                {new Date(order.created_at).toLocaleDateString(vi ? 'vi-VN' : 'en-GB')}
+        <ul className="mt-2 divide-y divide-border border-b border-border">
+          {orders.data?.map((order) => (
+            <li key={order.id} className="flex items-start justify-between gap-3 py-3">
+              <div className="min-w-0">
+                <p className="text-sm text-ink">
+                  {order.service_name} · <span className="tabular-nums">{consultationMoney(order.amount)}</span>
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {new Date(order.created_at).toLocaleDateString(locale)} ·{' '}
+                  <span className={statusTone[order.status] ?? 'text-slate-500'}>{labels[order.status] ?? order.status}</span>
+                </p>
+                {order.thread_id && (
+                  <Link
+                    className="mt-1 inline-block text-xs text-brand underline underline-offset-4"
+                    to={'/candidate/consultations/' + order.thread_id}
+                  >
+                    {vi ? 'Xem yêu cầu trước đây' : 'View previous request'}
+                  </Link>
+                )}
+              </div>
+              <div className="flex shrink-0 gap-3 text-[13px]">
+                {order.status === 'PENDING_PAYMENT' && (
+                  <>
+                    <button
+                      disabled={!!busy || purchase.isPending}
+                      onClick={() => void act(order.id, () => payConsultationOrder(order.payment_order_id))}
+                      className="text-brand underline underline-offset-4 disabled:opacity-40"
+                    >
+                      {vi ? 'Thanh toán' : 'Pay'}
+                    </button>
+                    <button
+                      disabled={!!busy || purchase.isPending}
+                      onClick={() => void act(order.id, () => cancelConsultationOrder(order.id))}
+                      className="text-slate-500 underline underline-offset-4 disabled:opacity-40"
+                    >
+                      {vi ? 'Hủy' : 'Cancel'}
+                    </button>
+                  </>
+                )}
                 {order.is_session_pack && order.status === 'PAID' && (
-                  <span className="ml-2 text-brand">
-                    {order.sessions_remaining ?? 0}/{order.sessions_total ?? 1}{' '}
-                    {vi ? 'lượt còn lại' : 'credits remaining'}
+                  <span className="tabular-nums text-brand">
+                    {order.sessions_remaining ?? 0}/{order.sessions_total ?? 1} {vi ? 'lượt' : 'left'}
                   </span>
                 )}
-              </p>
-            </div>
-            <div className="flex gap-4 text-sm">
-              {order.status === 'PENDING_PAYMENT' && (
-                <>
-                  <button
-                    disabled={!!busy || purchase.isPending}
-                    onClick={() =>
-                      void act(order.id, () => payConsultationOrder(order.payment_order_id))
-                    }
-                    className="text-brand underline underline-offset-4 disabled:opacity-40"
-                  >
-                    {vi ? 'Tiếp tục thanh toán' : 'Resume payment'}
-                  </button>
-                  <button
-                    disabled={!!busy || purchase.isPending}
-                    onClick={() => void act(order.id, () => cancelConsultationOrder(order.id))}
-                    className="text-slate-500 disabled:opacity-40"
-                  >
-                    {vi ? 'Hủy đơn' : 'Cancel order'}
-                  </button>
-                </>
-              )}
-              {order.thread_id && (
-                <Link
-                  className="text-brand underline underline-offset-4"
-                  to={'/candidate/consultations/' + order.thread_id}
-                >
-                  {vi ? 'Xem yêu cầu trước đây' : 'View previous request'}
-                </Link>
-              )}
-            </div>
-          </div>
-        ))}
-      </details>
-    </section>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </aside>
   );
 }
