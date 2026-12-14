@@ -33,6 +33,7 @@ const copy = {
     lastName: 'Họ',
     position: 'Chức danh mong muốn',
     positionPh: 'Software Engineer',
+    positionHelp: 'Chức danh này hiển thị trên CV và được dùng khi chọn CV này làm nguồn gợi ý việc làm. Hãy nhập tên vị trí cụ thể, ví dụ “Frontend Developer”. Chức danh quá chung hoặc lệch với hướng ứng tuyển có thể làm gợi ý kém phù hợp.',
     phone: 'Điện thoại',
     email: 'Email',
     more: 'Thông tin thêm',
@@ -48,6 +49,7 @@ const copy = {
     lastName: 'Last name',
     position: 'Desired job title',
     positionPh: 'Software Engineer',
+    positionHelp: 'This title appears on your CV and is used when this CV is selected for job recommendations. Enter a specific title, such as “Frontend Developer”. A broad or unrelated title may lead to less relevant suggestions.',
     phone: 'Phone',
     email: 'Email',
     more: 'More details',
@@ -83,27 +85,35 @@ export function splitLocation(location = '') {
   return { address: '', city: parts[0] ?? '', country: '' };
 }
 
-function Field({ label, value, onChange, placeholder, type = 'text', className = '', error }: {
+function Field({ label, value, onChange, placeholder, type = 'text', className = '', error, help, readOnly }: {
   label: string;
   value: string;
-  onChange: (v: string) => void;
+  onChange?: (v: string) => void;
+  readOnly?: boolean;
   placeholder?: string;
   type?: string;
   className?: string;
   error?: string;
+  help?: string;
 }) {
-  const errorId = useId();
+  const descriptionId = useId();
   return (
     <label className={`block ${className}`}>
       <span className="text-[13px] text-slate-500">{label}</span>
-      <input type={type} aria-invalid={!!error} aria-describedby={error ? errorId : undefined} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} className={inputClass} />
-      {error && <span id={errorId} className="block text-xs text-danger">{error}</span>}
+      <input type={type} aria-invalid={!!error} aria-describedby={error || help ? descriptionId : undefined} value={value} placeholder={placeholder} readOnly={readOnly} onChange={onChange && ((e) => onChange(e.target.value))} className={inputClass} />
+      {(error || help) && (
+        <span id={descriptionId} className={error ? 'block text-xs text-danger' : 'mt-2 block text-sm text-slate-600'}>
+          {error || help}
+        </span>
+      )}
     </label>
   );
 }
 
 /** Bước Liên hệ theo bố cục mẫu: Tên/Họ, chức danh, điện thoại có mã vùng, email; phần "Thông tin thêm" thu gọn. */
-export function ContactFields({ cv, lang, onChange }: { cv: Partial<Resume>; lang: 'vi' | 'en'; onChange: (patch: Partial<Resume>) => void }) {
+export function ContactFields({ cv, lang, onChange, lockIdentity = false, profileOnly = false }: {
+  cv: Partial<Resume>; lang: 'vi' | 'en'; onChange: (patch: Partial<Resume>) => void; lockIdentity?: boolean; profileOnly?: boolean;
+}) {
   const t = copy[lang];
   const phoneErrorId = useId();
   const invalidPhone = phoneError(cv.phone, lang);
@@ -132,29 +142,58 @@ export function ContactFields({ cv, lang, onChange }: { cv: Partial<Resume>; lan
 
   return (
     <div className="grid gap-6 sm:grid-cols-2">
-      <Field label={t.firstName} value={name.first} onChange={(v) => setNamePart({ first: v })} />
-      <Field label={t.lastName} value={name.last} onChange={(v) => setNamePart({ last: v })} />
-      <Field className="sm:col-span-2" label={t.position} value={cv.position ?? ''} placeholder={t.positionPh} onChange={(v) => onChange({ position: v })} />
-      <label className="block">
-        <span className="text-[13px] text-slate-500">{t.phone}</span>
-        <span className="flex items-end gap-3">
-          <select
-            aria-label={lang === 'vi' ? 'Mã vùng' : 'Country code'}
-            value={phone.code}
-            onChange={(e) => setPhonePart({ code: e.target.value })}
-            className="w-20 shrink-0 cursor-pointer border-0 border-b border-slate-300 bg-transparent px-0 py-2 text-[15px] text-ink focus:border-ink focus:outline-none focus:ring-0"
-          >
-            {[...new Set([phone.code, ...DIAL_CODES])].map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
-          <input type="tel" aria-invalid={!!invalidPhone} aria-describedby={invalidPhone ? phoneErrorId : undefined} autoComplete="tel-national" value={phone.number} placeholder="0372 093 877" onChange={(e) => setPhonePart({ number: e.target.value })} className={inputClass} />
-        </span>
-        {invalidPhone && <span id={phoneErrorId} className="block text-xs text-danger">{invalidPhone}</span>}
-      </label>
-      <Field label={t.email} type="email" error={emailError(cv.email, lang)} value={cv.email ?? ''} onChange={(v) => onChange({ email: v })} />
+      {lockIdentity ? (
+        <>
+          <Field label={lang === 'vi' ? 'Họ và tên' : 'Full name'} value={cv.fullName ?? ''} readOnly />
+          <Field label={lang === 'vi' ? 'Ngày sinh' : 'Date of birth'} value={cv.dob ?? ''} readOnly />
+          <Field label={t.phone} value={cv.phone ?? ''} readOnly />
+          <Field label={t.email} value={cv.email ?? ''} readOnly />
+        </>
+      ) : (
+        <>
+          <Field label={t.firstName} value={name.first} onChange={(v) => setNamePart({ first: v })} />
+          <Field label={t.lastName} value={name.last} onChange={(v) => setNamePart({ last: v })} />
+          <label className="block">
+            <span className="text-[13px] text-slate-500">{t.phone}</span>
+            <span className="flex items-end gap-3">
+              <select
+                aria-label={lang === 'vi' ? 'Mã vùng' : 'Country code'}
+                value={phone.code}
+                onChange={(e) => setPhonePart({ code: e.target.value })}
+                className="w-20 shrink-0 cursor-pointer border-0 border-b border-slate-300 bg-transparent px-0 py-2 text-[15px] text-ink focus:border-ink focus:outline-none focus:ring-0"
+              >
+                {[...new Set([phone.code, ...DIAL_CODES])].map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+              <input type="tel" aria-invalid={!!invalidPhone} aria-describedby={invalidPhone ? phoneErrorId : undefined} autoComplete="tel-national" value={phone.number} placeholder="0372 093 877" onChange={(e) => setPhonePart({ number: e.target.value })} className={inputClass} />
+            </span>
+            {invalidPhone && <span id={phoneErrorId} className="block text-xs text-danger">{invalidPhone}</span>}
+          </label>
+          <Field label={t.email} type="email" error={emailError(cv.email, lang)} value={cv.email ?? ''} onChange={(v) => onChange({ email: v })} />
+        </>
+      )}
+      {profileOnly ? (
+        <Field
+          className="sm:col-span-2"
+          label={lang === 'vi' ? 'Vị trí ứng tuyển' : 'Target position'}
+          value={cv.position ?? ''}
+          placeholder={lang === 'vi' ? 'JD chưa nêu vị trí' : 'No title specified in the JD'}
+          help={lang === 'vi' ? 'Lấy từ mô tả công việc (JD) đã chọn.' : 'Taken from the selected job description.'}
+          readOnly
+        />
+      ) : (
+        <Field
+          className="sm:col-span-2"
+          label={t.position}
+          value={cv.position ?? ''}
+          placeholder={t.positionPh}
+          help={t.positionHelp}
+          onChange={(v) => onChange({ position: v })}
+        />
+      )}
 
       <button
         type="button"

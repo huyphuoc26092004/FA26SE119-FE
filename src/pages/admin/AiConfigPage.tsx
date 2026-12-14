@@ -335,6 +335,15 @@ export default function AiConfigPage() {
                             : 'Hướng dẫn mặc định của hệ thống'}
                         </p>
                         <FeaturePolicy feature={feature} />
+                        {feature.featureCode === 'CV_JD_ANALYSIS' && runtimeQuery.data && (
+                          <button
+                            type="button"
+                            className={brandLink}
+                            onClick={() => setEditConfig({ type: 'CHAT', locked: true })}
+                          >
+                            Cài số mẫu CV gợi ý · {runtimeQuery.data.chat.configuration.cvTemplateCount ?? 3} mẫu
+                          </button>
+                        )}
                         {feature.featureCode === 'ASSESSMENT_GENERATE' && runtimeQuery.data && (
                           <button type="button" className={brandLink} onClick={openAssessmentConfig}>
                             Cài số câu hỏi · {runtimeQuery.data.assessment.configuration.questionCount ?? 10} câu
@@ -428,6 +437,9 @@ export default function AiConfigPage() {
           assessmentQuestionCount={runtimeQuery.data
             ? runtimeQuery.data.assessment.configuration.questionCount ?? 10 : undefined}
           onEditAssessmentConfig={openAssessmentConfig}
+          cvTemplateCount={runtimeQuery.data
+            ? runtimeQuery.data.chat.configuration.cvTemplateCount ?? 3 : undefined}
+          onEditCvTemplateCount={() => setEditConfig({ type: 'CHAT', locked: true })}
           onClose={() => setEditPrompt(null)}
           onSaved={() => {
             refreshSettings();
@@ -483,6 +495,7 @@ function ModelParameters({ model }: { model: AiRuntimeModelConfiguration }) {
     model.configuration.numPredict != null &&
       `Đầu ra ${model.configuration.numPredict.toLocaleString('vi-VN')} token`,
     model.configType === 'ASSESSMENT' && `${model.configuration.questionCount ?? 10} câu mỗi bài`,
+    model.configType === 'CHAT' && `Tối đa ${model.configuration.cvTemplateCount ?? 3} mẫu CV theo JD`,
   ].filter(Boolean);
   return values.length > 0 ? (
     <p className="mt-2 text-xs leading-6 text-slate-500">{values.join(' · ')}</p>
@@ -496,6 +509,7 @@ function configForm(model: AiRuntimeModelConfiguration) {
     modelName: model.modelName,
     temperature: String(model.configuration.temperature ?? 0.2),
     questionCount: String(model.configuration.questionCount ?? 10),
+    cvTemplateCount: String(model.configuration.cvTemplateCount ?? 3),
     numPredict: String(
       model.configuration.numPredict ?? (model.configType === 'ASSESSMENT' ? 12000 : 2000),
     ),
@@ -533,6 +547,9 @@ function ConfigModal({
         throw new Error('Nhiệt độ phải từ 0 đến 2.');
       if (!Number.isInteger(numPredict) || numPredict < 256 || numPredict > 16000)
         throw new Error('Giới hạn đầu ra phải từ 256 đến 16.000 token.');
+      const cvTemplateCount = Number(form.cvTemplateCount);
+      if (form.configType === 'CHAT' && (!Number.isInteger(cvTemplateCount) || cvTemplateCount < 1 || cvTemplateCount > 20))
+        throw new Error('Số mẫu CV gợi ý phải là số nguyên từ 1 đến 20.');
       const questionCount = Number(form.questionCount);
       if (form.configType === 'ASSESSMENT' && (!Number.isInteger(questionCount) || questionCount < 2 || questionCount > 20))
         throw new Error('Số câu hỏi phải là số nguyên từ 2 đến 20.');
@@ -543,7 +560,7 @@ function ConfigModal({
         configuration: {
           temperature,
           numPredict,
-          ...(form.configType === 'ASSESSMENT' ? { questionCount } : {}),
+          ...(form.configType === 'ASSESSMENT' ? { questionCount } : { cvTemplateCount }),
         },
       });
     },
@@ -640,6 +657,21 @@ function ConfigModal({
           <p className="mt-2 text-xs text-slate-500">Áp dụng cho bài tạo mới. Mỗi câu cộng 90 giây vào thời gian làm bài.</p>
         </label>
       )}
+      {form.configType === 'CHAT' && (
+        <label className="mt-4 block">
+          <span className={fieldLabel}>Số mẫu CV gợi ý theo JD tối đa</span>
+          <input
+            type="number"
+            min={1}
+            max={20}
+            step={1}
+            className={underlineInput}
+            value={form.cvTemplateCount}
+            onChange={(event) => setForm({ ...form, cvTemplateCount: event.target.value })}
+          />
+          <p className="mt-2 text-xs text-slate-500">Áp dụng khi phân tích JD. Số mẫu hiển thị phụ thuộc vào số mẫu đủ điều kiện.</p>
+        </label>
+      )}
       <p className="mt-4 text-xs leading-6 text-slate-500">
         Model cần được nhà cung cấp đang sử dụng hỗ trợ. Giới hạn riêng của từng chức năng được hiển
         thị trong tab Prompt.
@@ -659,6 +691,8 @@ function PromptModal({
   suspended,
   assessmentQuestionCount,
   onEditAssessmentConfig,
+  cvTemplateCount,
+  onEditCvTemplateCount,
   onClose,
   onSaved,
 }: {
@@ -667,6 +701,8 @@ function PromptModal({
   suspended: boolean;
   assessmentQuestionCount?: number;
   onEditAssessmentConfig: () => void;
+  cvTemplateCount?: number;
+  onEditCvTemplateCount: () => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -748,6 +784,21 @@ function PromptModal({
           <div className="sm:col-span-2 text-sm leading-7 text-slate-600">
             <p>{feature.description}</p>
             <FeaturePolicy feature={feature} />
+            {feature.featureCode === 'CV_JD_ANALYSIS' && (
+              <div className="mt-3 rounded-control border border-border p-3">
+                <p className="font-medium text-ink">
+                  Số mẫu CV gợi ý tối đa{cvTemplateCount != null ? ` · ${cvTemplateCount} mẫu` : ''}
+                </p>
+                <button
+                  type="button"
+                  className={brandLink}
+                  disabled={cvTemplateCount == null || save.isPending}
+                  onClick={onEditCvTemplateCount}
+                >
+                  Cài số mẫu CV gợi ý
+                </button>
+              </div>
+            )}
             {feature.featureCode === 'ASSESSMENT_GENERATE' && (
               <div className="mt-3 rounded-control border border-border p-3">
                 <p className="font-medium text-ink">

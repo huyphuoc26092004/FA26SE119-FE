@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Check, Plus, Save, X } from 'lucide-react';
 import { getCandidateProfile, updateCandidateProfile, getResumes } from '../../services/candidateService';
 import type { CandidateProfile, SkillItem } from '../../types/domain';
-import { Button, ErrorState, Input, Loading } from '../../components/ui';
+import { Button, ErrorState, Input, Loading, LockedValue } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 
 interface ProfilePageProps {
@@ -54,7 +54,8 @@ const copy = {
     links: 'Liên kết',
     headline: 'Tiêu đề hồ sơ',
     location: 'Địa điểm',
-    email: 'Email',
+    email: 'Email đăng nhập',
+    dateOfBirth: 'Ngày tháng năm sinh',
     bio: 'Giới thiệu',
     bioEmpty: 'Chưa cập nhật tiểu sử bản thân.',
     level: 'Cấp bậc',
@@ -94,7 +95,8 @@ const copy = {
     links: 'Links',
     headline: 'Headline',
     location: 'Location',
-    email: 'Email',
+    email: 'Sign-in email',
+    dateOfBirth: 'Date of birth',
     bio: 'About',
     bioEmpty: 'No bio yet.',
     level: 'Level',
@@ -249,6 +251,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     onSuccess: (updated) => {
       queryClient.setQueryData(['profile'], updated);
       queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['me'] });
       setIsEditing(false);
       setSaveSuccessMsg(t('profile.updateSuccess'));
       setTimeout(() => setSaveSuccessMsg(null), 5000);
@@ -570,7 +573,10 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
           {/* 01 Personal info */}
           <section id="profile-personal" className="scroll-mt-6">
             <SectionHead index="01" title={t('profile.tabPersonal')} action={editLink('personal')} />
-            <Row label={t('profile.fullName')}>{profile.name}</Row>
+            <Row label={t('profile.fullName')}>{profile.name || '—'}</Row>
+            <Row label={c.dateOfBirth}>
+              {profile.dateOfBirth ? profile.dateOfBirth.split('-').reverse().join('/') : '—'}
+            </Row>
             <Row label={c.headline}>{profile.headline}</Row>
             <Row label={c.location}>{profile.location}</Row>
             <Row label={c.email}>
@@ -749,15 +755,18 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
             {/* 01 Personal info */}
             <section id="profile-edit-personal" className="scroll-mt-6">
               <SectionHead index="01" title={t('profile.tabPersonal')} note={c.personalNote} />
-              <Row label={`${t('profile.fullName')} *`} htmlFor="pf-name">
-                <Input
-                  id="pf-name"
-                  required
-                  value={formData.name ?? profile.name}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
-                  placeholder={t('profile.fullName')}
-                />
-              </Row>
+              {profile.name.trim() ? (
+                <Row label={t('profile.fullName')}><LockedValue>{profile.name}</LockedValue></Row>
+              ) : (
+                <Row label={`${t('profile.fullName')} *`} htmlFor="pf-name">
+                  <Input
+                    id="pf-name"
+                    required
+                    value={formData.name ?? ''}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
+                  />
+                </Row>
+              )}
               <Row label={`${c.headline} *`} htmlFor="pf-headline">
                 <Input
                   id="pf-headline"
@@ -767,16 +776,21 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                   placeholder={t('profile.headlinePlaceholder')}
                 />
               </Row>
-              <Row label={`${c.email} *`} htmlFor="pf-email">
-                <Input
-                  id="pf-email"
-                  type="email"
-                  required
-                  value={formData.email ?? profile.email ?? ''}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
-                  placeholder="name@example.com"
-                />
-              </Row>
+              <Row label={c.email}><LockedValue>{profile.email || '—'}</LockedValue></Row>
+              {profile.dateOfBirth ? (
+                <Row label={c.dateOfBirth}>
+                  <LockedValue>{profile.dateOfBirth.split('-').reverse().join('/')}</LockedValue>
+                </Row>
+              ) : (
+                <Row label={c.dateOfBirth} htmlFor="pf-dob">
+                  <Input
+                    id="pf-dob"
+                    type="date"
+                    value={formData.dateOfBirth ?? ''}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
+                  />
+                </Row>
+              )}
               <Row label={t('profile.phoneLabel')} htmlFor="pf-phone">
                 <Input
                   id="pf-phone"

@@ -7,6 +7,7 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../widgets/kit.dart';
 import '../../widgets/skills_field.dart';
+import '../auth/auth_controller.dart';
 
 /// Same values as the web profile form; the backend stores them as text.
 const _levels = [
@@ -47,6 +48,7 @@ class _FormState extends ConsumerState<_Form> {
   late final _salary = TextEditingController(text: p.expectedSalary == null ? '' : groupDigits(p.expectedSalary!));
   late final _goal = TextEditingController(text: p.careerGoal);
   late final _bio = TextEditingController(text: p.bio);
+  late String? _dateOfBirth = p.dateOfBirth;
   late String _level = p.experienceLevel;
   late String _type = p.employmentType;
   late String _currency = p.salaryCurrency;
@@ -70,16 +72,31 @@ class _FormState extends ConsumerState<_Form> {
     if (value != null) setState(() => onPicked(value));
   }
 
+  Future<void> _pickBirthDate() async {
+    final now = DateTime.now();
+    final selected = await showDatePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(now.year, now.month, now.day - 1),
+      initialDate: DateTime(now.year - 18),
+    );
+    if (selected != null && mounted) {
+      setState(() => _dateOfBirth = selected.toIso8601String().split('T').first);
+    }
+  }
+
   Future<void> _save() async {
     setState(() => _busy = true);
     try {
       final digits = _salary.text.replaceAll(RegExp(r'\D'), '');
       final amount = digits.isEmpty ? null : num.parse(digits);
       await ref.read(repositoryProvider).saveCareerProfile(
-            name: _name.text, headline: _headline.text, phone: _phone.text, bio: _bio.text, location: _location.text,
+            name: _name.text, dateOfBirth: _dateOfBirth, headline: _headline.text, phone: _phone.text, bio: _bio.text, location: _location.text,
             targetPosition: _target.text, experienceLevel: _level, employmentType: _type,
             expectedSalary: amount == 0 ? null : amount, salaryCurrency: _currency, careerGoal: _goal.text, skills: _skills,
           );
+      await ref.read(authProvider.notifier).reloadUser();
+      if (!mounted) return;
       ref.invalidate(careerProfileProvider);
       ref.invalidate(alignmentProvider);
       forgetMatches(ref);
@@ -141,7 +158,13 @@ class _FormState extends ConsumerState<_Form> {
           ),
           LabeledField(label: tr('Mục tiêu nghề nghiệp', 'Career goal'), controller: _goal, minLines: 2, maxLines: 5),
           SectionTitle(tr('Thông tin cá nhân', 'About you')),
-          LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name),
+          if (p.name.trim().isEmpty)
+            LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name)
+          else
+            PickField(label: tr('Họ và tên', 'Full name'), value: p.name, onTap: null),
+          PickField(label: tr('Email đăng nhập', 'Sign-in email'), value: p.email, onTap: null),
+          PickField(label: tr('Ngày tháng năm sinh', 'Date of birth'), value: _dateOfBirth,
+            onTap: p.dateOfBirth == null ? _pickBirthDate : null),
           LabeledField(
             label: tr('Công việc hiện tại', 'Current job'),
             controller: _headline,

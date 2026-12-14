@@ -106,7 +106,64 @@ export interface RenderOptions {
   lang?: 'vi' | 'en';
   /** Chữ mờ hiện ở ô họ tên khi người dùng chưa nhập. */
   namePlaceholder?: string;
+  /**
+   * Bản nháp để ứng viên điền: ô và mục còn trống hiện chữ gợi ý mờ (placeholder)
+   * thay vì bị ẩn. Bản xem cuối / bản in thì để false để ẩn chỗ trống.
+   */
+  placeholders?: boolean;
 }
+
+/** Chữ gợi ý cho từng ô trong mẫu khi ứng viên chưa điền. */
+export const PLACEHOLDER_TEXT = {
+  vi: {
+    fullName: 'Họ và tên',
+    headline: 'Vị trí ứng tuyển',
+    dob: 'dd/mm/yyyy',
+    photo: 'Ảnh 3x4',
+    contact: ['Email', 'Số điện thoại', 'Địa chỉ'],
+    summary: 'Giới thiệu ngắn về bản thân, kinh nghiệm nổi bật và mục tiêu nghề nghiệp phù hợp với vị trí ứng tuyển.',
+    experience: { title: 'Vị trí công việc', subtitle: 'Tên công ty • Địa điểm', period: 'MM/YYYY – MM/YYYY', text: 'Mô tả công việc, trách nhiệm và thành tích đo lường được (con số, kết quả).' },
+    education: { title: 'Chuyên ngành – Bằng cấp', subtitle: 'Tên trường', period: 'YYYY – YYYY', text: 'GPA, thành tích học tập (nếu có)' },
+    skills: ['Kỹ năng 1', 'Kỹ năng 2', 'Kỹ năng 3', 'Kỹ năng 4'],
+    projects: { title: 'Tên dự án', subtitle: 'Vai trò • Công nghệ sử dụng', text: 'Mục tiêu dự án, phần bạn phụ trách và kết quả đạt được.' },
+    certifications: { title: 'Tên chứng chỉ / giải thưởng', subtitle: 'Đơn vị cấp', period: 'YYYY' },
+  },
+  en: {
+    fullName: 'Full name',
+    headline: 'Target position',
+    dob: 'dd/mm/yyyy',
+    photo: 'Photo',
+    contact: ['Email', 'Phone', 'Address'],
+    summary: 'A short introduction: your strongest experience and career goal for the role you are applying to.',
+    experience: { title: 'Job title', subtitle: 'Company • Location', period: 'MM/YYYY – MM/YYYY', text: 'Responsibilities and measurable achievements (numbers, results).' },
+    education: { title: 'Major – Degree', subtitle: 'School name', period: 'YYYY – YYYY', text: 'GPA, academic achievements (optional)' },
+    skills: ['Skill 1', 'Skill 2', 'Skill 3', 'Skill 4'],
+    projects: { title: 'Project name', subtitle: 'Role • Tech stack', text: 'Project goal, your part and the result.' },
+    certifications: { title: 'Certificate / award', subtitle: 'Issuer', period: 'YYYY' },
+  },
+} as const;
+
+/** Lớp CSS đánh dấu chỗ trống trong bản nháp (chữ xám, nghiêng nhẹ). */
+const PH_CLASS = 'cv-placeholder';
+const PH_STYLE = `.${PH_CLASS}, .${PH_CLASS} * { color: #94a3b8 !important; border-color: #cbd5e1 !important; font-style: italic; }`;
+
+/** "2004-09-26" → "26/09/2004"; chuỗi khác giữ nguyên. */
+export function formatDob(value?: string) {
+  const text = value?.trim() ?? '';
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  return iso ? `${iso[3]}/${iso[2]}/${iso[1]}` : text;
+}
+
+/** Ảnh trong hồ sơ được lưu dưới dạng JPEG nhúng, cùng giới hạn với bản xuất PDF. */
+export const isSafePhoto = (value?: string) =>
+  !!value && value.length <= 250_000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(value);
+
+const photoImg = (src: string) =>
+  `<img src="${src}" alt="" style="display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit;">`;
+
+/** Ô ảnh trống trong bản nháp: khung xám có hình người và chữ "Ảnh 3x4". */
+const photoPlaceholder = (label: string) =>
+  `<span class="${PH_CLASS}" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 100%; height: 100%; font-size: 10px; font-weight: 500; text-align: center; background: #f1f5f9; border-radius: inherit;">${icon('summary', '40%')}<span>${escapeHtml(label)}</span></span>`;
 
 /**
  * Điền dữ liệu CV người dùng đang nhập vào HTML của mẫu (các ô `data-cv-field` /
@@ -121,21 +178,25 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
       : { present: 'Hiện tại', languages: 'Ngoại ngữ', gpa: 'GPA', awards: 'Giải thưởng' };
 
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const draft = options.placeholders ?? false;
+  const ph = PLACEHOLDER_TEXT[lang];
 
-  const setField = (key: string, value: string | undefined, placeholder?: string) => {
-    doc.querySelectorAll(`[data-cv-field="${key}"]`).forEach((el) => {
+  const setField = (selector: string, value: string | undefined, placeholder?: string) => {
+    doc.querySelectorAll(selector).forEach((el) => {
+      el.classList.remove(PH_CLASS);
       if (hasText(value)) {
         el.textContent = value!.trim();
       } else if (placeholder) {
         el.textContent = placeholder;
-        (el as HTMLElement).style.opacity = '0.25';
+        el.classList.add(PH_CLASS);
       } else {
         el.remove();
       }
     });
   };
 
-  const fillSection = (key: string, content: string) => {
+  const fillSection = (key: string, filled: string, placeholder: string) => {
+    const content = filled.trim() ? filled : draft ? `<div class="${PH_CLASS}">${placeholder}</div>` : '';
     doc.querySelectorAll(`[data-cv-section="${key}"]`).forEach((el) => {
       if (!content.trim()) {
         removeSlot(el);
@@ -162,11 +223,20 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
     heading.insertAdjacentHTML('afterbegin', `<span style="display: inline-flex; margin-right: 0.45em; vertical-align: -0.1em;">${icon(name, '0.95em')}</span>`);
   };
 
-  setField('fullName', cv.fullName, options.namePlaceholder);
-  setField('headline', cv.position);
+  setField('[data-cv-field="fullName"]', cv.fullName, options.namePlaceholder ?? (draft ? ph.fullName : undefined));
+  setField('[data-cv-field="headline"]', cv.position, draft ? ph.headline : undefined);
+  // Ngày sinh: mẫu đặt ô bằng class `cv-dob`; mẫu không có ô này thì ghi vào dòng liên hệ.
+  const dob = formatDob(cv.dob);
+  const hasDobSlot = doc.querySelector('.cv-dob') !== null;
+  setField('.cv-dob', dob, draft ? ph.dob : undefined);
+  // Dòng "Ngày sinh: …" mất ô giá trị thì bỏ luôn nhãn.
+  doc.querySelectorAll('.cv-dob-row').forEach((row) => {
+    if (!row.querySelector('.cv-dob')) row.remove();
+  });
   // Liên hệ: mỗi mục một icon; dùng inline-flex để mẫu căn giữa vẫn căn giữa.
   const contactItems = (
     [
+      ['calendar', hasDobSlot ? '' : dob],
       ['mail', cv.email],
       ['phone', cv.phone],
       ['location', cv.location],
@@ -176,6 +246,12 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
     ] as [IconName, string | undefined][]
   ).filter(([, v]) => hasText(v));
   doc.querySelectorAll('[data-cv-field="contact"]').forEach((el) => {
+    el.classList.remove(PH_CLASS);
+    if (!contactItems.length && draft) {
+      el.classList.add(PH_CLASS);
+      el.innerHTML = ph.contact.map((label) => `<span style="margin-right: 14px; white-space: nowrap;">${escapeHtml(label)}</span>`).join(' ');
+      return;
+    }
     if (!contactItems.length) {
       el.remove();
       return;
@@ -196,15 +272,41 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
     .slice(-2)
     .map((w) => w[0]?.toUpperCase())
     .join('');
-  doc.querySelectorAll('.cv-avatar').forEach((el) => {
-    el.textContent = initials || 'CV';
+  // Ảnh ứng viên: ô `.cv-photo` (hoặc ô tròn `.cv-avatar` cũ). Có ảnh thì chèn ảnh,
+  // bản nháp hiện khung "Ảnh 3x4", còn lại giữ chữ cái đầu như trước.
+  const photo = isSafePhoto(cv.avatarUrl) ? cv.avatarUrl! : '';
+  const photoSlots = doc.querySelectorAll('.cv-photo, .cv-avatar');
+  photoSlots.forEach((el) => {
+    const box = el as HTMLElement;
+    if (photo) {
+      box.innerHTML = photoImg(photo);
+      box.style.overflow = 'hidden';
+      box.style.padding = '0';
+    } else if (draft) {
+      box.innerHTML = photoPlaceholder(ph.photo);
+      box.style.overflow = 'hidden';
+      box.style.padding = '0';
+    } else if (el.classList.contains('cv-avatar')) {
+      el.textContent = initials || 'CV';
+    } else {
+      el.remove();
+    }
   });
+  // Mẫu HTML cũ vẫn hiển thị ảnh cạnh tên nếu chưa có ô ảnh.
+  if (photo && photoSlots.length === 0 && !doc.body.classList.contains('cvb')) {
+    const anchor = doc.querySelector('[data-cv-field="fullName"]');
+    anchor?.insertAdjacentHTML(
+      'beforebegin',
+      `<img src="${photo}" alt="" style="width:86px;height:86px;object-fit:cover;border-radius:8px;margin-bottom:8px">`,
+    );
+  }
 
   fillSection(
     'summary',
     hasText(cv.summary)
       ? `<p class="cv-entry-text" style="margin: 0; line-height: 1.6; font-size: 13px;">${multiline(cv.summary!)}</p>`
       : '',
+    `<p class="cv-entry-text" style="margin: 0; line-height: 1.6; font-size: 13px;">${escapeHtml(ph.summary)}</p>`,
   );
 
   fillSection(
@@ -221,6 +323,7 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
         }),
       )
       .join(''),
+    entryHtml(ph.experience),
   );
 
   fillSection(
@@ -237,6 +340,7 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
         }),
       )
       .join(''),
+    entryHtml(ph.education),
   );
 
   const skills = [...(cv.skills ?? []), ...(cv.softSkills ?? [])].map((s) => s.trim()).filter(Boolean);
@@ -249,6 +353,7 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
             .map((l) => escapeHtml(l.level ? `${l.name} (${l.level})` : l.name))
             .join(', ')}</p>`
         : ''),
+    pillsHtml([...ph.skills]),
   );
 
   fillSection(
@@ -263,6 +368,7 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
         }),
       )
       .join(''),
+    entryHtml(ph.projects),
   );
 
   fillSection(
@@ -275,6 +381,7 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
         .filter((a) => hasText(a.title))
         .map((a) => entryHtml({ title: a.title, subtitle: a.issuer, period: a.year, text: a.description })),
     ].join(''),
+    entryHtml(ph.certifications),
   );
 
   // Trang trắng cỡ A4; CSS của mẫu vẫn được ưu tiên vì nằm sau.
@@ -285,6 +392,10 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
     html { background: #ffffff; }
     body { min-height: ${A4_HEIGHT_PX}px; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
   `;
+  // Kiểu chữ gợi ý đặt cuối để đè màu của mẫu.
+  const phStyle = doc.createElement('style');
+  phStyle.textContent = PH_STYLE;
+  doc.head.appendChild(phStyle);
   doc.head.insertBefore(style, doc.head.firstChild);
 
   return '<!DOCTYPE html>' + doc.documentElement.outerHTML;

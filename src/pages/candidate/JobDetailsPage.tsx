@@ -277,6 +277,9 @@ export default function JobDetailsPage() {
         </Link>
         {isCandidate && (
           <>
+            <Link to={`/candidate/resumes/ai-builder?jobId=${job.id}`} className={`${textLink} text-ink`}>
+              Tạo CV theo việc làm này
+            </Link>
             <Link to={`/candidate/assistant?jobId=${job.id}`} className={`${textLink} text-ink`}>
               Hỏi trợ lý về việc này
             </Link>

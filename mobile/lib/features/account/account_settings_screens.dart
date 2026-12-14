@@ -19,19 +19,45 @@ class EditProfileScreen extends ConsumerStatefulWidget {
 class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late final _name = TextEditingController(text: ref.read(authProvider).user?.name);
   late final _github = TextEditingController(text: ref.read(authProvider).user?.githubUrl);
+  late final _phone = TextEditingController(text: ref.read(authProvider).user?.phone);
+  late final _contactEmail = TextEditingController(text: ref.read(authProvider).user?.contactEmail);
+  late String? _dateOfBirth = ref.read(authProvider).user?.dateOfBirth;
   bool _busy = false;
 
   @override
   void dispose() {
     _name.dispose();
     _github.dispose();
+    _phone.dispose();
+    _contactEmail.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickBirthDate() async {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final selected = await showDatePicker(
+      context: context,
+      firstDate: DateTime(1900),
+      lastDate: yesterday,
+      initialDate: DateTime.tryParse(_dateOfBirth ?? '') ?? DateTime(now.year - 18),
+    );
+    if (selected != null && mounted) {
+      setState(() => _dateOfBirth = selected.toIso8601String().split('T').first);
+    }
   }
 
   Future<void> _save() async {
     setState(() => _busy = true);
     try {
-      await ref.read(repositoryProvider).updateMe(ref.read(authProvider).user!, fullName: _name.text, githubUrl: _github.text);
+      await ref.read(repositoryProvider).updateMe(
+        ref.read(authProvider).user!,
+        fullName: _name.text,
+        githubUrl: _github.text,
+        dateOfBirth: _dateOfBirth,
+        phone: _phone.text.trim(),
+        contactEmail: _contactEmail.text.trim().isEmpty ? null : _contactEmail.text.trim(),
+      );
       await ref.read(authProvider.notifier).reloadUser();
       if (!mounted) return;
       toast(context, tr('Đã lưu.', 'Saved.'));
@@ -48,8 +74,14 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         title: tr('Thông tin tài khoản', 'Account details'),
         bottom: BigButton(label: tr('Lưu', 'Save'), busy: _busy, onPressed: _name.text.trim().isEmpty ? null : _save),
         children: [
-          LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name, onChanged: (_) => setState(() {})),
-          PickField(label: 'Email', value: ref.watch(authProvider).user?.email, onTap: null),
+          if (ref.watch(authProvider).user?.name.trim().isNotEmpty ?? false)
+            PickField(label: tr('Họ và tên', 'Full name'), value: _name.text, onTap: null)
+          else
+            LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name, onChanged: (_) => setState(() {})),
+          PickField(label: tr('Email đăng nhập', 'Sign-in email'), value: ref.watch(authProvider).user?.email, onTap: null),
+          PickField(label: tr('Ngày sinh', 'Date of birth'), value: _dateOfBirth, onTap: ref.watch(authProvider).user?.dateOfBirth == null ? _pickBirthDate : null),
+          LabeledField(label: tr('Số điện thoại', 'Phone number'), controller: _phone, keyboardType: TextInputType.phone),
+          LabeledField(label: tr('Email liên hệ trên CV', 'CV contact email'), controller: _contactEmail, keyboardType: TextInputType.emailAddress),
           LabeledField(label: 'GitHub', controller: _github, hint: 'https://github.com/…', keyboardType: TextInputType.url),
         ],
       );

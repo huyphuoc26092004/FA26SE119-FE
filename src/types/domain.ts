@@ -15,6 +15,7 @@ export interface SkillItem {
 }
 
 export interface CandidateProfile {
+  dateOfBirth?: string;
   name: string;
   headline: string;
   location: string;
@@ -142,6 +143,7 @@ export interface Resume {
   atsScore: number;
   atsScoreAvailable?: boolean;
   status: 'Draft' | 'Processing' | 'Ready' | 'Needs Review';
+  source?: string;
   isDefault?: boolean;
   /** Mẫu CV (resume_templates.id) dùng để hiển thị. */
   templateId?: string;

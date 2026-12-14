@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { LockedValue } from '../../components/ui';
 import {
   EmptyRow,
   Headline,
@@ -46,10 +47,10 @@ export default function AccountPage() {
   const sessionsQuery = useQuery({ queryKey: ['me', 'sessions'], queryFn: getLoginSessions });
   const account = accountQuery.data;
 
-  const [form, setForm] = useState({ fullName: '', avatarUrl: '', githubUrl: '', preferredLanguage: 'vi' as 'vi' | 'en' });
+  const [form, setForm] = useState({ fullName: '', dateOfBirth: '', phone: '', contactEmail: '', avatarUrl: '', githubUrl: '', preferredLanguage: 'vi' as 'vi' | 'en' });
   useEffect(() => {
     if (account) {
-      setForm({ fullName: account.fullName, avatarUrl: account.avatarUrl, githubUrl: account.githubUrl, preferredLanguage: account.preferredLanguage });
+      setForm({ fullName: account.fullName, dateOfBirth: account.dateOfBirth, phone: account.phone, contactEmail: account.contactEmail, avatarUrl: account.avatarUrl, githubUrl: account.githubUrl, preferredLanguage: account.preferredLanguage });
     }
   }, [account]);
 
@@ -57,6 +58,7 @@ export default function AccountPage() {
     mutationFn: () => updateAccount(form),
     onSuccess: (next) => {
       queryClient.setQueryData(['me'], next);
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
       const current = useAuthStore.getState().user;
       if (current) useAuthStore.setState({ user: { ...current, name: next.fullName } });
       showToast('Đã lưu thông tin cá nhân');
@@ -130,9 +132,35 @@ export default function AccountPage() {
             saveProfile.mutate();
           }}
         >
+          {account?.fullName.trim() ? (
+            <div>
+              <span className={fieldLabel}>Họ và tên</span>
+              <LockedValue>{account.fullName}</LockedValue>
+            </div>
+          ) : (
+            <label className="block">
+              <span className={fieldLabel}>Họ và tên</span>
+              <input required maxLength={255} className={underlineInput} value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+            </label>
+          )}
+          {account?.dateOfBirth ? (
+            <div>
+              <span className={fieldLabel}>Ngày sinh</span>
+              <LockedValue>{account.dateOfBirth.split('-').reverse().join('/')}</LockedValue>
+            </div>
+          ) : (
+            <label className="block">
+              <span className={fieldLabel}>Ngày sinh</span>
+              <input type="date" max={new Date().toLocaleDateString('sv-SE')} className={underlineInput} value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
+            </label>
+          )}
           <label className="block">
-            <span className={fieldLabel}>Họ và tên</span>
-            <input required maxLength={255} className={underlineInput} value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+            <span className={fieldLabel}>Số điện thoại</span>
+            <input type="tel" maxLength={32} className={underlineInput} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+          </label>
+          <label className="block">
+            <span className={fieldLabel}>Email liên hệ trên CV</span>
+            <input type="email" maxLength={255} className={underlineInput} value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} />
           </label>
           <label className="block">
             <span className={fieldLabel}>Ngôn ngữ ưu tiên</span>

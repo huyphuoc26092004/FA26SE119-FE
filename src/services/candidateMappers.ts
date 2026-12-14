@@ -302,12 +302,14 @@ export function toResume(row: ApiRow): Resume {
   return {
     id: str(row.id),
     name: str(row.title),
-    position: str(data.position) || str(experience[0]?.job_title),
+    position: row.source === 'AI_BUILDER' && typeof data.position === 'string'
+      ? data.position : str(data.position) || str(experience[0]?.job_title),
     language: LANGUAGE_NAME[str(row.language)] ?? 'Vietnamese',
     updatedAt: str(row.updated_at || row.created_at),
     atsScore: Math.round(num(row.ats_score)),
     atsScoreAvailable: row.ats_score != null,
     status: RESUME_STATUS[str(row.status)] ?? 'Draft',
+    source: optStr(row.source),
     isDefault: Boolean(row.is_primary),
     templateId: optStr(row.template_id),
     fullName: optStr(data.full_name),
@@ -412,7 +414,7 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
     phone: cv.phone || undefined,
     location: cv.location || undefined,
     summary: cv.summary || undefined,
-    position: cv.position || undefined,
+    position: cv.position,
     frontend_fields: frontendFields,
     experience: (cv.experience ?? []).map((e) => {
       const range = dateRange(e.startDate, e.endDate, e.isCurrent);
@@ -504,12 +506,14 @@ export function toCandidateProfile(row: ApiRow, user?: { name?: string; email?: 
   const expectedSalaryAmount = row.expected_salary == null ? undefined : num(row.expected_salary);
   const salaryCurrency = str(row.salary_currency) || 'VND';
 
+  const personal = obj(row.personal_profile);
   const profile: CandidateProfile = {
-    name: fe.name || user?.name || '',
+    name: str(personal.full_name ?? user?.name ?? fe.name),
+    dateOfBirth: optStr(personal.date_of_birth),
     headline,
     location: str(row.preferred_location),
-    email: user?.email,
-    phone: fe.phone,
+    email: optStr(personal.email ?? user?.email),
+    phone: row.personal_profile ? optStr(personal.phone) : fe.phone,
     bio: fe.bio || optStr(row.profile_summary),
     website: fe.website,
     linkedin: fe.linkedin,

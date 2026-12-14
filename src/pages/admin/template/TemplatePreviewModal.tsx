@@ -20,6 +20,8 @@ import type { ResumeTemplateAdmin } from '../../../types/resumeTemplate';
 import {
   renderTemplateWithSampleData,
 } from '../../../utils/resumeTemplatePreview';
+import { renderTemplateWithResume } from '../../../utils/resumeTemplateRender';
+import { templateKeywordLabels } from '../../../utils/templateMatching';
 import { exportResumeTemplateHtml } from '../../../services/resumeTemplateAdminService';
 
 interface TemplatePreviewModalProps {
@@ -38,14 +40,15 @@ export function TemplatePreviewModal({
   const [previewLanguage, setPreviewLanguage] = useState<'vi' | 'en'>(
     template?.language ?? 'vi'
   );
-  const [viewMode, setViewMode] = useState<'sample' | 'raw'>('sample');
+  const [viewMode, setViewMode] = useState<'sample' | 'blank' | 'raw'>('sample');
   const [zoom, setZoom] = useState<number>(0.85);
 
   const renderedHtml = useMemo(() => {
     if (!template) return '';
-    return viewMode === 'sample'
-      ? renderTemplateWithSampleData(template.html_content, previewLanguage)
-      : template.html_content;
+    if (viewMode === 'sample') return renderTemplateWithSampleData(template.html_content, previewLanguage);
+    // Đúng như ứng viên thấy khi mới chọn mẫu: ô trống kèm chữ gợi ý.
+    if (viewMode === 'blank') return renderTemplateWithResume(template.html_content, {}, { lang: previewLanguage, placeholders: true });
+    return template.html_content;
   }, [template, viewMode, previewLanguage]);
 
   if (!isOpen || !template) return null;
@@ -104,6 +107,12 @@ export function TemplatePreviewModal({
       }
     >
       <div className="space-y-4">
+        {templateKeywordLabels(template?.career_path).length > 0 && (
+          <p className="text-xs leading-6 text-slate-600">
+            <span className="text-slate-500">Từ khoá ngành để gợi ý theo JD: </span>
+            {templateKeywordLabels(template?.career_path).join(' · ')}
+          </p>
+        )}
         {/* Top Controls Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-slate-50 p-2.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -120,6 +129,17 @@ export function TemplatePreviewModal({
             </button>
             <button
               type="button"
+              onClick={() => setViewMode('blank')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                viewMode === 'blank'
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'bg-white text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              <Eye size={13} /> Ô trống cho ứng viên
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode('raw')}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === 'raw'
@@ -130,7 +150,7 @@ export function TemplatePreviewModal({
               <Code size={13} /> Bố cục Slot gốc
             </button>
 
-            {viewMode === 'sample' && (
+            {viewMode !== 'raw' && (
               <div className="ml-2 flex items-center gap-1.5 border-l border-slate-300 pl-3 text-xs text-slate-600">
                 <Globe size={13} className="text-slate-400" />
                 <span>Ngôn ngữ:</span>

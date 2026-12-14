@@ -7,6 +7,9 @@ export interface AccountProfile {
   id: string;
   email: string;
   fullName: string;
+  dateOfBirth: string;
+  phone: string;
+  contactEmail: string;
   avatarUrl: string;
   preferredLanguage: 'vi' | 'en';
   githubUrl: string;
@@ -26,6 +29,9 @@ const toAccount = (row: ApiRow): AccountProfile => ({
   id: str(row.id),
   email: str(row.email),
   fullName: str(row.full_name),
+  dateOfBirth: str(row.date_of_birth),
+  phone: str(row.phone),
+  contactEmail: str(row.contact_email ?? row.email),
   avatarUrl: str(row.avatar_url),
   preferredLanguage: str(row.preferred_language) === 'en' ? 'en' : 'vi',
   githubUrl: str(row.github_url),
@@ -41,9 +47,12 @@ export async function getAccount(): Promise<AccountProfile> {
 }
 
 /** PUT /me cần đủ fullName; các trường khác để trống sẽ bị xoá. */
-export async function updateAccount(input: { fullName: string; avatarUrl?: string; preferredLanguage?: 'vi' | 'en'; githubUrl?: string }): Promise<AccountProfile> {
+export async function updateAccount(input: Pick<AccountProfile, 'fullName' | 'dateOfBirth' | 'phone' | 'contactEmail'> & { avatarUrl?: string; preferredLanguage?: 'vi' | 'en'; githubUrl?: string }): Promise<AccountProfile> {
   const { data } = await apiClient.put<ApiRow>('/me', {
     fullName: input.fullName.trim(),
+    dateOfBirth: input.dateOfBirth || null,
+    phone: input.phone.trim(),
+    contactEmail: input.contactEmail.trim() || null,
     avatarUrl: input.avatarUrl?.trim() || null,
     preferredLanguage: input.preferredLanguage ?? 'vi',
     githubUrl: input.githubUrl?.trim() || null,

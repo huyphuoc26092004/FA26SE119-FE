@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
+import { Lock } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 
 export function Button({
@@ -27,6 +28,19 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
         props.className ?? ''
       }`}
     />
+  );
+}
+
+export function LockedValue({ children }: { children: ReactNode }) {
+  const { isVietnamese } = useTranslation();
+  return (
+    <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+      <span className="break-words text-ink">{children}</span>
+      <span className="inline-flex items-center gap-1.5 text-slate-600">
+        <Lock size={14} aria-hidden="true" />
+        {isVietnamese ? 'Đã khóa' : 'Locked'}
+      </span>
+    </div>
   );
 }
 

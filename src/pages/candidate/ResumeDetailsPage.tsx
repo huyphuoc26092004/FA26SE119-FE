@@ -348,7 +348,7 @@ export default function ResumeDetailsPage() {
                   {/* Name & Target Position */}
                   <div className="text-center mb-6">
                     <h1 className="text-xl sm:text-2xl font-semibold text-white tracking-wide uppercase">
-                      {cv.fullName || 'Huy Phước'}
+                      {cv.fullName || '—'}
                     </h1>
                     <p className="mt-1 text-xs sm:text-sm font-semibold text-rose-100/90 leading-tight">
                       {cv.position || 'Nhân viên thu mua/mua hàng'}
@@ -369,7 +369,7 @@ export default function ResumeDetailsPage() {
                       <span className="grid h-5 w-5 place-items-center text-white/80 shrink-0">
                         <Calendar size={13} />
                       </span>
-                      <span className="font-medium">{cv.dob || '26/09/2004'}</span>
+                      <span className="font-medium">{cv.dob || '—'}</span>
                     </div>
                     {cv.email && (
                       <div className="flex items-center gap-2.5">
@@ -485,12 +485,12 @@ export default function ResumeDetailsPage() {
 
               {/* Right Column: White Background Content Area */}
               <div className="flex-1 p-6 sm:p-8 bg-surface space-y-6">
-                {/* 1. Mục tiêu nghề nghiệp */}
+                {/* 1. Giới thiệu bản thân */}
                 {cv.summary && (
                   <div>
                     <div className="flex items-center gap-3 mb-3 border-b-2 border-[#382329]/20 pb-1">
                       <span className="inline-block rounded-full bg-[#382329] px-4 py-1.5 text-xs font-medium uppercase tracking-wider text-white shadow-2xs">
-                        Mục tiêu nghề nghiệp
+                        Giới thiệu bản thân
                       </span>
                     </div>
                     <p className="text-xs leading-relaxed text-slate-700 text-justify">
@@ -669,7 +669,7 @@ export default function ResumeDetailsPage() {
             {/* CV Header */}
             <div className="border-b-2 border-slate-900 pb-6 mb-6">
               <h1 className="text-3xl font-normal tracking-[-0.02em] text-ink md:text-[2.5rem] md:leading-tight">
-                {cv.fullName || 'Alex Morgan'}
+                {cv.fullName || '—'}
               </h1>
               <p className="mt-1 text-base font-semibold text-brand-700">
                 {cv.position}
@@ -692,6 +692,12 @@ export default function ResumeDetailsPage() {
                   <span className="flex items-center gap-1">
                     <Phone size={13} className="text-slate-400" />
                     {cv.phone}
+                  </span>
+                )}
+                {cv.dob && (
+                  <span className="flex items-center gap-1">
+                    <Calendar size={13} className="text-slate-400" />
+                    {cv.dob}
                   </span>
                 )}
                 {cv.website && (

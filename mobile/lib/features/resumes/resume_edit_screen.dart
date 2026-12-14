@@ -25,29 +25,34 @@ class ResumeEditScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = resumeId;
+    final user = ref.watch(authProvider).user;
     if (id == null) {
-      final user = ref.read(authProvider).user;
       final profile = ref.watch(careerProfileProvider);
       // Start from the career profile so nothing has to be typed twice.
       if (profile.isLoading && !profile.hasValue) return DetailPage(title: tr('CV mới', 'New CV'), children: const [Skeleton()]);
       final p = profile.value;
       return _Editor(
+        profile: user,
         cv: Resume(
-          name: 'CV mới', language: apiLanguage, fullName: p?.name ?? user?.name ?? '', email: user?.email ?? '', phone: p?.phone ?? '',
+          name: 'CV mới', language: apiLanguage,
           location: p?.location ?? '', position: p?.targetPosition ?? '', summary: p?.bio ?? '', skills: p?.skills ?? const [], github: user?.githubUrl ?? '',
           templateId: templateId,
         ),
       );
     }
     final value = ref.watch(resumeProvider(id));
-    if (value.hasValue) return _Editor(cv: value.requireValue);
+    if (value.hasValue) {
+      final cv = value.requireValue;
+      return _Editor(cv: cv, profile: cv.source == 'MANUAL' ? user : null);
+    }
     return DetailPage(title: tr('Sửa CV', 'Edit CV'), children: [AsyncView(value: value, onRetry: () => ref.invalidate(resumeProvider(id)), data: (_) => const SizedBox.shrink())]);
   }
 }
 
 class _Editor extends ConsumerStatefulWidget {
-  const _Editor({required this.cv});
+  const _Editor({required this.cv, this.profile});
   final Resume cv;
+  final AppUser? profile;
   @override
   ConsumerState<_Editor> createState() => _EditorState();
 }
@@ -91,9 +96,12 @@ class _EditorState extends ConsumerState<_Editor> {
 
   String _t(String key) => _c[key]!.text;
 
+  bool get _lockIdentity => cv.id.isEmpty || cv.source == 'MANUAL' || cv.source == 'UPLOAD';
+
   Resume get _value => Resume(
         id: cv.id, name: _t('name'), status: cv.status, isPrimary: cv.isPrimary, language: _language, templateId: _templateId, structured: cv.structured,
-        position: _t('position'), fullName: _t('fullName'), email: _t('email'), phone: _t('phone'), location: _t('location'), summary: _t('summary'),
+        position: _t('position'), fullName: widget.profile?.name ?? _t('fullName'), email: widget.profile?.contactEmail ?? _t('email'),
+        phone: widget.profile?.phone ?? _t('phone'), dob: widget.profile?.dateOfBirth ?? cv.dob, location: _t('location'), summary: _t('summary'),
         website: _t('website'), linkedin: _t('linkedin'), github: _t('github'), skills: _skills, experience: _experience, education: _education,
         projects: _projects, certifications: _certifications, softSkills: cv.softSkills, languages: cv.languages,
       );
@@ -261,10 +269,30 @@ class _EditorState extends ConsumerState<_Editor> {
             ]),
           ]),
           SectionTitle(tr('Thông tin liên hệ', 'Contact')),
-          _field('fullName', tr('Họ và tên', 'Full name')),
-          _field('position', tr('Vị trí ứng tuyển', 'Target position'), hint: 'Backend Developer'),
-          _field('email', 'Email', type: TextInputType.emailAddress),
-          _field('phone', tr('Số điện thoại', 'Phone'), type: TextInputType.phone),
+          if (_lockIdentity) ...[
+            PickField(label: tr('Họ và tên', 'Full name'), value: widget.profile?.name ?? cv.fullName, onTap: null),
+            PickField(label: tr('Ngày sinh', 'Date of birth'), value: widget.profile?.dateOfBirth ?? cv.dob, onTap: null),
+            PickField(label: tr('Số điện thoại', 'Phone'), value: widget.profile?.phone ?? cv.phone, onTap: null),
+            PickField(label: 'Email', value: widget.profile?.contactEmail ?? cv.email, onTap: null),
+            if (cv.source != 'UPLOAD')
+              TextButton(
+                onPressed: () => context.push('/account/profile'),
+                child: Text(tr('Cập nhật trong hồ sơ cá nhân', 'Update your personal profile')),
+              ),
+          ] else ...[
+            _field('fullName', tr('Họ và tên', 'Full name')),
+            _field('email', 'Email', type: TextInputType.emailAddress),
+            _field('phone', tr('Số điện thoại', 'Phone'), type: TextInputType.phone),
+          ],
+          LabeledField(
+            label: tr('Vị trí ứng tuyển', 'Target position'),
+            controller: _c['position'],
+            hint: 'Frontend Developer',
+            helper: tr(
+              'Chức danh này hiển thị trên CV và được dùng khi chọn CV này làm nguồn gợi ý việc làm. Hãy nhập tên vị trí cụ thể, ví dụ “Frontend Developer”. Chức danh quá chung hoặc lệch với hướng ứng tuyển có thể làm gợi ý kém phù hợp.',
+              'This title appears on your CV and is used when this CV is selected for job recommendations. Enter a specific title, such as “Frontend Developer”. A broad or unrelated title may lead to less relevant suggestions.',
+            ),
+          ),
           _field('location', tr('Địa chỉ', 'Location')),
           _field('linkedin', 'LinkedIn', type: TextInputType.url),
           _field('github', 'GitHub', type: TextInputType.url),

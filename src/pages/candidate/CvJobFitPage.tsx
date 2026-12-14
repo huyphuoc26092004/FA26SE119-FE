@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect } from 'react';
 import axios from 'axios';
 import { useSearchParams, Link} from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, Loader2, X } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, FileText, Loader2, X } from 'lucide-react';
 import { getResumes, getJobs, getJobById, getCvJobFitAnalysis } from '../../services/candidateService';
 import {
   JOB_ACTIVITY_QUERY_KEY,
@@ -35,7 +35,12 @@ const copy = {
     grade: (g: string) => `Hạng ${g}`,
     missingPoints: (n: number) => `Còn thiếu ${n} điểm`,
     reachedTarget: 'Đã đạt mức nên có',
-    missingKeywords: 'Kỹ năng theo JD chưa thấy trong CV:',
+    analysisSources: 'Nguồn phân tích ATS',
+    sourceCv: 'CV được phân tích',
+    sourceJob: 'Mô tả công việc (JD)',
+    analysisNote: 'Kết quả ATS đối chiếu yêu cầu trong mô tả công việc với minh chứng trong CV đã chọn.',
+    missingKeywords: 'Yêu cầu chưa tìm thấy minh chứng trong CV',
+    scoreVerdict: 'Nhận xét tổng quan',
     gapsNoteA: 'Sửa CV với những gì bạn đã có. Kỹ năng chưa có thì đánh giá và học ở trang',
     noGaps: 'Không có mục nào cần sửa gấp.',
     skillGapRequired: 'JD yêu cầu bắt buộc, CV chưa nhắc đến',
@@ -162,7 +167,12 @@ const copy = {
     grade: (g: string) => `Grade ${g}`,
     missingPoints: (n: number) => `${n} points short`,
     reachedTarget: 'Target reached',
-    missingKeywords: 'JD skills not found in the CV:',
+    analysisSources: 'ATS analysis sources',
+    sourceCv: 'CV analyzed',
+    sourceJob: 'Job description',
+    analysisNote: 'The ATS analysis compares the job description requirements with evidence in the selected CV.',
+    missingKeywords: 'Requirements without evidence in the CV',
+    scoreVerdict: 'Overall assessment',
     gapsNoteA: 'Fix your CV with what you already have. Assess and learn missing skills on',
     noGaps: 'Nothing urgent to fix.',
     skillGapRequired: 'Required by the JD, not in your CV',
@@ -832,14 +842,50 @@ export default function CvJobFitPage() {
                 )}
               </ul>
             </div>
-            <div className="mt-6 max-w-[48rem] space-y-2 text-[13px] leading-6 text-slate-700">
-              {missingNames.length > 0 && (
-                <p>
-                  <span className="text-ink">{c.missingKeywords}</span> {missingNames.join(', ')}.
-                </p>
+            <aside className="mt-6 rounded-2xl border border-border bg-surface">
+              <div className="border-b border-border px-4 py-4 sm:px-6">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <FileText size={16} className="shrink-0 text-brand" aria-hidden="true" />
+                  {c.analysisSources}
+                </h3>
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-x-8">
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-600">{c.sourceCv}</dt>
+                    <dd className="mt-0.5 break-words text-sm font-medium text-ink">{fitResult.cvName || currentCv?.name || '—'}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-xs text-slate-600">{c.sourceJob}</dt>
+                    <dd className="mt-0.5 break-words text-sm font-medium text-ink">
+                      {[fitResult.jobTitle || currentJob?.title, fitResult.company || currentJob?.company].filter(Boolean).join(' · ') || '—'}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-3 text-sm leading-6 text-slate-600">{c.analysisNote}</p>
+              </div>
+              {(missingNames.length > 0 || fitResult.verdict) && (
+                <div className="space-y-5 p-4 sm:p-6">
+                  {missingNames.length > 0 && (
+                    <div>
+                      <h3 className="text-sm font-semibold text-ink">{c.missingKeywords}</h3>
+                      <ul className="mt-2 divide-y divide-border">
+                        {missingNames.map((item, index) => (
+                          <li key={index} className="flex items-baseline gap-3 py-2 text-sm leading-6 text-slate-700">
+                            <span className="h-1.5 w-1.5 shrink-0 self-start rounded-full bg-brand mt-2.5" aria-hidden="true" />
+                            <span className="min-w-0 break-words">{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {fitResult.verdict && (
+                    <div className="rounded-xl border-l-2 border-brand bg-brand/5 px-4 py-3">
+                      <h3 className="text-sm font-semibold text-ink">{c.scoreVerdict}</h3>
+                      <p className="mt-1 break-words text-sm leading-6 text-slate-700">{fitResult.verdict}</p>
+                    </div>
+                  )}
+                </div>
               )}
-              {fitResult.verdict && <p>{fitResult.verdict}</p>}
-            </div>
+            </aside>
           </section>
 
           {/* 02 Điểm mạnh */}
