@@ -324,6 +324,12 @@ export function validateTemplateHtml(html: string): {
   if (!html.includes('data-cv-field="contact"')) {
     warnings.push('Chưa có vị trí thông tin liên hệ: data-cv-field="contact".');
   }
+  if (!/class="[^"]*\b(cv-photo|cv-avatar)\b/.test(html)) {
+    warnings.push('Chưa có ô ảnh ứng viên: class="cv-photo". Ảnh sẽ tự đặt cạnh họ tên nếu ứng viên có ảnh.');
+  }
+  if (!/class="[^"]*\bcv-dob\b/.test(html)) {
+    warnings.push('Chưa có ô ngày sinh: class="cv-dob". Ngày sinh sẽ ghi chung vào dòng liên hệ.');
+  }
 
   return {
     isValid: errors.length === 0,

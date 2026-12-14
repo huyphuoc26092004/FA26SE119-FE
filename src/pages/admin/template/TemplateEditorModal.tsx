@@ -28,6 +28,8 @@ import {
 } from '../../../utils/resumeTemplatePreview';
 import { SEED_TEMPLATES, getTemplateTierOptions, templateTierCodes } from '../../../services/resumeTemplateAdminService';
 import { CV_TEMPLATE_LIBRARY } from '../../../services/cvTemplateLibrary';
+import { renderTemplateWithResume } from '../../../utils/resumeTemplateRender';
+import { templateKeywordLabels } from '../../../utils/templateMatching';
 
 /** Mẫu dựng sẵn để chọn làm điểm bắt đầu: bộ mẫu theo ngành trước, rồi các mẫu cũ. */
 const PRESETS = [...CV_TEMPLATE_LIBRARY, ...SEED_TEMPLATES];
@@ -171,14 +173,18 @@ export function TemplateEditorModal({
   // Tab & Preview states
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
   const [previewLanguage, setPreviewLanguage] = useState<'vi' | 'en'>(language);
+  const [previewData, setPreviewData] = useState<'sample' | 'blank'>('sample');
 
   // Real-time validation
   const validation = useMemo(() => validateTemplateHtml(htmlContent), [htmlContent]);
 
   // Rendered preview HTML
   const renderedPreview = useMemo(
-    () => renderTemplateWithSampleData(htmlContent, previewLanguage),
-    [htmlContent, previewLanguage]
+    () =>
+      previewData === 'sample'
+        ? renderTemplateWithSampleData(htmlContent, previewLanguage)
+        : renderTemplateWithResume(htmlContent, {}, { lang: previewLanguage, placeholders: true }),
+    [htmlContent, previewLanguage, previewData]
   );
 
   if (!isOpen) return null;
@@ -307,9 +313,16 @@ export function TemplateEditorModal({
               type="text"
               value={careerPath}
               onChange={(e) => setCareerPath(e.target.value)}
-              placeholder="VD: CNTT, Kinh doanh, Quản trị..."
+              maxLength={150}
+              placeholder="VD: Kế toán, Kiểm toán, Accountant, Finance"
               className={underlineInput}
             />
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">
+              Từ khoá ngành, cách nhau bằng dấu phẩy. Hệ thống so các từ này với chức danh, kỹ năng và mô tả của JD để gợi ý mẫu cho ứng viên.
+              {templateKeywordLabels(careerPath).length > 0 && (
+                <span className="block text-slate-700">Từ khoá: {templateKeywordLabels(careerPath).join(' · ')}</span>
+              )}
+            </p>
           </div>
 
           <div>
@@ -462,7 +475,16 @@ export function TemplateEditorModal({
           <div className="flex items-center gap-3">
             {activeTab === 'preview' && (
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-500">Dữ liệu mẫu:</span>
+                <select
+                  aria-label="Kiểu xem trước"
+                  value={previewData}
+                  onChange={(e) => setPreviewData(e.target.value as 'sample' | 'blank')}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-800"
+                >
+                  <option value="sample">Dữ liệu ứng viên mẫu</option>
+                  <option value="blank">Ô trống cho ứng viên</option>
+                </select>
+                <span className="text-slate-500">Ngôn ngữ:</span>
                 <select
                   value={previewLanguage}
                   onChange={(e) => setPreviewLanguage(e.target.value as 'vi' | 'en')}

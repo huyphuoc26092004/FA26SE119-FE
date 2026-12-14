@@ -18,6 +18,10 @@ export function templateKeywords(template: { careerPath?: string; name?: string 
   return [...new Set(words)];
 }
 
+/** Từ khoá ngành giữ nguyên dấu, để hiển thị cho quản trị viên. */
+export const templateKeywordLabels = (careerPath?: string | null) =>
+  [...new Set((careerPath ?? '').split(/[,/;:|()·•]+|\s+-\s+/).map((w) => w.trim()).filter((w) => w.length >= 2))];
+
 const contains = (text: string, phrase: string) =>
   new RegExp(`(^|[^a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(text);
 
