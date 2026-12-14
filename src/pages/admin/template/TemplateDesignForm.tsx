@@ -172,12 +172,6 @@ export function TemplateDesignForm({
           {design.sections.map((s, i) => (
             <li
               key={s.key}
-              draggable
-              onDragStart={(e) => {
-                setDragIndex(i);
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', s.key);
-              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
@@ -197,7 +191,19 @@ export function TemplateDesignForm({
                 dragIndex === i ? 'bg-slate-100' : ''
               } ${overIndex === i && dragIndex !== null && dragIndex !== i ? 'bg-brand-50 shadow-[inset_0_2px_0_0_var(--color-brand,#256b42)]' : ''}`}
             >
-              <span className="shrink-0 cursor-grab text-slate-400 active:cursor-grabbing" title="Kéo để đổi thứ tự" aria-hidden="true">
+              <span
+                draggable
+                onDragStart={(e) => {
+                  setDragIndex(i);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', s.key);
+                  const row = e.currentTarget.closest('li');
+                  if (row) e.dataTransfer.setDragImage(row, 12, 12);
+                }}
+                className="shrink-0 cursor-grab text-slate-400 active:cursor-grabbing"
+                title="Kéo để đổi thứ tự"
+                aria-hidden="true"
+              >
                 <GripVertical size={14} />
               </span>
               <input
