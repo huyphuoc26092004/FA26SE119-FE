@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getResumeTemplates, type CvTemplate } from '../../services/candidateService';
+import { getJobById, getJobs, getResumeTemplates, type CvTemplate } from '../../services/candidateService';
+import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivityService';
+import { JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
+import { rankTemplatesForJob } from '../../utils/templateMatching';
 import { ErrorState, Loading } from '../../components/ui';
 import { ResumePaper } from '../../components/resume/ResumePaper';
-import { renderTemplateWithSampleData } from '../../utils/resumeTemplatePreview';
+import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
 import { useTranslation } from '../../i18n';
 
 // Short page-only strings that have no i18n key yet.
@@ -25,6 +28,13 @@ const copy = {
     blank: 'Bắt đầu với mẫu đầu tiên',
     empty: 'Chưa có mẫu CV nào đang bật.',
     error: 'Không tải được danh sách mẫu CV.',
+    jdLabel: 'Tạo CV theo việc làm',
+    jdHint: 'Chọn tin tuyển dụng bạn muốn ứng tuyển, các mẫu hợp ngành nghề của JD sẽ được xếp lên đầu và chức danh được điền sẵn.',
+    jdClear: 'Bỏ chọn',
+    jdMatches: (n: number) => `${n} mẫu phù hợp với JD`,
+    jdNone: 'Chưa có mẫu dành riêng cho ngành này, các mẫu dưới đây vẫn dùng chung được.',
+    jdBadge: 'Phù hợp JD',
+    jdLoading: 'Đang tải việc làm…',
   },
   en: {
     back: 'My CVs',
@@ -41,6 +51,13 @@ const copy = {
     blank: 'Start with the first template',
     empty: 'No templates are enabled yet.',
     error: 'Could not load CV templates.',
+    jdLabel: 'Build a CV for a job',
+    jdHint: 'Pick the job posting you are applying to: templates that fit its field move to the top and the job title is prefilled.',
+    jdClear: 'Clear',
+    jdMatches: (n: number) => `${n} template${n === 1 ? '' : 's'} fit this JD`,
+    jdNone: 'No template is made for this field yet; the general ones below still work.',
+    jdBadge: 'Fits JD',
+    jdLoading: 'Loading jobs…',
   },
 };
 
@@ -54,6 +71,19 @@ export default function ResumeTemplatePickerPage() {
   const c = copy[isVietnamese ? 'vi' : 'en'];
   const navigate = useNavigate();
   const [filter, setFilter] = useState<LangFilter>('all');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const jobId = searchParams.get('jobId') ?? '';
+  const selectJob = (id: string) => setSearchParams(id ? { jobId: id } : {}, { replace: true });
+
+  const jobsQuery = useQuery({ queryKey: ['jobs'], queryFn: () => getJobs(), staleTime: 5 * 60_000 });
+  const { data: activity } = useQuery({ queryKey: JOB_ACTIVITY_QUERY_KEY, queryFn: getJobActivity });
+  // Việc mở từ trang chi tiết có thể không nằm trong 100 tin đầu: lấy riêng.
+  const jobQuery = useQuery({ queryKey: ['job', jobId], queryFn: () => getJobById(jobId), enabled: Boolean(jobId), staleTime: 5 * 60_000 });
+  const job = jobQuery.data ?? jobsQuery.data?.find((j) => j.id === jobId);
+  const pickerJobs = useMemo(() => {
+    const list = jobsQuery.data ?? [];
+    return job && !list.some((j) => j.id === job.id) ? [job, ...list] : list;
+  }, [jobsQuery.data, job]);
 
   const { data: templates = [], isLoading, error } = useQuery({
     queryKey: ['resume-templates'],
@@ -62,11 +92,13 @@ export default function ResumeTemplatePickerPage() {
   });
 
   const shown = useMemo(
-    () => (filter === 'all' ? templates : templates.filter((t) => t.language === filter)),
-    [templates, filter],
+    () => rankTemplatesForJob(filter === 'all' ? templates : templates.filter((t) => t.language === filter), job),
+    [templates, filter, job],
   );
+  const matchCount = shown.filter((s) => s.score > 0).length;
 
-  const open = (template: CvTemplate) => navigate(`/candidate/resumes/create/${template.id}`);
+  const open = (template: CvTemplate) =>
+    navigate(`/candidate/resumes/create/${template.id}${job ? `?jobId=${encodeURIComponent(job.id)}` : ''}`);
 
   if (isLoading) return <Loading />;
   if (error) return <ErrorState message={c.error} />;
@@ -99,6 +131,29 @@ export default function ResumeTemplatePickerPage() {
         </p>
       </header>
 
+      <section className="mt-[clamp(2rem,4vw,3rem)] grid gap-x-10 gap-y-4 border-t border-border pt-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,28rem)] lg:items-end">
+        <div>
+          <p className="text-[15px] font-medium text-ink">{c.jdLabel}</p>
+          <p className="mt-1 text-sm leading-6 text-slate-600">{c.jdHint}</p>
+        </div>
+        <div className="flex items-end gap-4">
+          <div className="min-w-0 flex-1">
+            {jobsQuery.isPending ? (
+              <p className="py-2 text-sm text-slate-500">{c.jdLoading}</p>
+            ) : (
+              <JobPicker jobs={pickerJobs} selectedId={jobId} activity={activity} onSelect={selectJob} c={jobPickerCopy[isVietnamese ? 'vi' : 'en']} label={c.jdLabel} />
+            )}
+          </div>
+          {jobId && (
+            <button type="button" onClick={() => selectJob('')} className="inline-flex shrink-0 cursor-pointer items-center gap-1 pb-2.5 text-sm text-slate-500 hover:text-ink">
+              <X size={14} aria-hidden="true" />
+              {c.jdClear}
+            </button>
+          )}
+        </div>
+        {job && <p className="text-sm text-brand lg:col-span-2">{matchCount ? c.jdMatches(matchCount) : c.jdNone}</p>}
+      </section>
+
       <div className="mt-[clamp(2rem,4vw,3rem)] flex flex-wrap items-end justify-between gap-4 border-b border-border">
         <div role="tablist" className="flex gap-6">
           {filters.map((f) => (
@@ -123,7 +178,7 @@ export default function ResumeTemplatePickerPage() {
         <p className="mt-10 text-[15px] text-slate-600">{c.empty}</p>
       ) : (
         <ul className="mt-8 grid gap-x-[clamp(1.25rem,2.5vw,2rem)] gap-y-10 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {shown.map((template, index) => (
+          {shown.map(({ template, score }, index) => (
             <li key={template.id}>
               <button
                 type="button"
@@ -131,10 +186,13 @@ export default function ResumeTemplatePickerPage() {
                 className="group block w-full cursor-pointer text-left"
                 aria-label={`${c.use}: ${template.name}`}
               >
-                <div className="relative overflow-hidden border border-border bg-white transition-colors group-hover:border-ink">
+                <div className={`relative overflow-hidden border bg-white transition-colors group-hover:border-ink ${job && score > 0 ? 'border-brand' : 'border-border'}`}>
+                  {job && score > 0 && (
+                    <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{c.jdBadge}</span>
+                  )}
                   <div className="aspect-[210/297] overflow-hidden">
                     <ResumePaper
-                      html={renderTemplateWithSampleData(template.htmlContent, template.language)}
+                      html={renderTemplateWithResume(template.htmlContent, {}, { lang: template.language, placeholders: true })}
                       title={template.name}
                     />
                   </div>

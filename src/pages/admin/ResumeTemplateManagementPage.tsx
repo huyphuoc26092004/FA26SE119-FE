@@ -28,6 +28,7 @@ import {
 import { renderTemplateWithSampleData } from '../../utils/resumeTemplatePreview';
 
 import { TemplateEditorModal } from './template/TemplateEditorModal';
+import { CV_TEMPLATE_LIBRARY } from '../../services/cvTemplateLibrary';
 import { TemplateImportModal } from './template/TemplateImportModal';
 import { TemplatePreviewModal } from './template/TemplatePreviewModal';
 
@@ -109,6 +110,30 @@ export default function ResumeTemplateManagementPage() {
     onError: (err: unknown) => {
       alert('Lỗi tạo mẫu CV: ' + (err instanceof Error ? err.message : String(err)));
     },
+  });
+
+  // Thêm bộ mẫu theo ngành (có ảnh, ngày sinh, từ khoá ngành để gợi ý theo JD); bỏ qua mẫu đã có cùng tên.
+  const missingLibrary = CV_TEMPLATE_LIBRARY.filter(
+    (lib) => !templates.some((t) => t.name.trim().toLowerCase() === lib.name.trim().toLowerCase()),
+  );
+  const libraryMutation = useMutation({
+    mutationFn: async () => {
+      for (const lib of missingLibrary) {
+        await createAdminResumeTemplate({
+          name: lib.name,
+          careerPath: lib.career_path,
+          language: lib.language,
+          description: lib.description,
+          active: true,
+          trialEnabled: lib.is_trial_enabled,
+          htmlContent: lib.html_content,
+        });
+      }
+      return missingLibrary.length;
+    },
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] }),
+    onSuccess: (n) => showToast(`Đã thêm ${n} mẫu CV theo ngành.`),
+    onError: (err: unknown) => showToast('Chưa thêm được bộ mẫu: ' + (err instanceof Error ? err.message : String(err))),
   });
 
   const updateMutation = useMutation({
@@ -268,6 +293,17 @@ export default function ResumeTemplateManagementPage() {
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 lg:flex-nowrap">
+          {!isLoading && missingLibrary.length > 0 && (
+            <button
+              type="button"
+              onClick={() => libraryMutation.mutate()}
+              disabled={libraryMutation.isPending}
+              title="Thêm các mẫu dựng sẵn cho từng ngành (IT, dữ liệu, thiết kế, kinh doanh, kế toán – nhân sự, fresher), có ô ảnh và ngày sinh"
+              className={`${textLink} text-ink disabled:opacity-50`}
+            >
+              {libraryMutation.isPending ? 'Đang thêm…' : `Thêm bộ mẫu theo ngành (${missingLibrary.length})`}
+            </button>
+          )}
           <button type="button" onClick={() => setIsImportOpen(true)} className={`${textLink} text-ink`}>
             Nhập từ tài liệu
           </button>

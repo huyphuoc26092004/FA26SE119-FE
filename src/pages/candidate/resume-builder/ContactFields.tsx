@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { z } from 'zod';
 import type { Resume } from '../../../types/domain';
+import { PhotoField } from './PhotoField';
 
 const inputClass =
   'w-full border-0 border-b border-slate-300 bg-transparent px-0 py-2 text-[15px] text-ink placeholder:text-slate-400 focus:border-ink focus:outline-none focus:ring-0';
@@ -31,6 +32,7 @@ const copy = {
   vi: {
     firstName: 'Tên',
     lastName: 'Họ',
+    dob: 'Ngày sinh',
     position: 'Chức danh mong muốn',
     positionPh: 'Software Engineer',
     phone: 'Điện thoại',
@@ -46,6 +48,7 @@ const copy = {
   en: {
     firstName: 'First name',
     lastName: 'Last name',
+    dob: 'Date of birth',
     position: 'Desired job title',
     positionPh: 'Software Engineer',
     phone: 'Phone',
@@ -59,6 +62,18 @@ const copy = {
     countryPh: 'Vietnam',
   },
 };
+
+/** Ngày sinh hợp lệ: không ở tương lai và ứng viên từ 15 đến 80 tuổi. */
+export function dobError(value: string | undefined, lang: 'vi' | 'en') {
+  const text = value?.trim();
+  if (!text) return;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const year = match ? Number(match[1]) : NaN;
+  const now = new Date().getFullYear();
+  if (!match || Number.isNaN(Date.parse(text)) || year > now - 15 || year < now - 80) {
+    return lang === 'vi' ? 'Nhập ngày sinh hợp lệ (từ 15 đến 80 tuổi).' : 'Enter a valid date of birth (age 15 to 80).';
+  }
+}
 
 /** "Nguyễn Minh Quang" → họ "Nguyễn Minh", tên "Quang" (từ cuối là tên). */
 export function splitName(fullName = '') {
@@ -132,9 +147,13 @@ export function ContactFields({ cv, lang, onChange }: { cv: Partial<Resume>; lan
 
   return (
     <div className="grid gap-6 sm:grid-cols-2">
-      <Field label={t.firstName} value={name.first} onChange={(v) => setNamePart({ first: v })} />
+      <div className="sm:col-span-2">
+        <PhotoField value={cv.avatarUrl} lang={lang} onChange={(v) => onChange({ avatarUrl: v })} />
+      </div>
       <Field label={t.lastName} value={name.last} onChange={(v) => setNamePart({ last: v })} />
-      <Field className="sm:col-span-2" label={t.position} value={cv.position ?? ''} placeholder={t.positionPh} onChange={(v) => onChange({ position: v })} />
+      <Field label={t.firstName} value={name.first} onChange={(v) => setNamePart({ first: v })} />
+      <Field label={t.dob} type="date" error={dobError(cv.dob, lang)} value={cv.dob ?? ''} onChange={(v) => onChange({ dob: v })} />
+      <Field label={t.position} value={cv.position ?? ''} placeholder={t.positionPh} onChange={(v) => onChange({ position: v })} />
       <label className="block">
         <span className="text-[13px] text-slate-500">{t.phone}</span>
         <span className="flex items-end gap-3">
