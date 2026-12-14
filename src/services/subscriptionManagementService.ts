@@ -233,6 +233,7 @@ export interface AiRuntimeModelConfiguration {
     temperature?: number;
     numPredict?: number;
     questionCount?: number;
+    cvTemplateCount?: number;
   };
   source: 'ENVIRONMENT' | 'DATABASE';
   version?: number | null;

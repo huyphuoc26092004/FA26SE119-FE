@@ -29,6 +29,9 @@ export type JobPickerCopy = typeof jobPickerCopy.vi;
 export const lineField =
   'flex h-11 w-full min-w-0 cursor-pointer items-center justify-between gap-3 border-0 border-b border-slate-400 bg-transparent py-2 text-left text-[15px] text-ink outline-none transition-colors hover:border-ink focus-visible:border-ink';
 
+export const boxedPicker =
+  '[&_button[aria-haspopup]]:rounded-lg [&_button[aria-haspopup]]:border [&_button[aria-haspopup]]:border-border [&_button[aria-haspopup]]:bg-white [&_button[aria-haspopup]]:px-4 [&_button[aria-haspopup]]:text-[14px] [&_button[aria-haspopup]:hover]:border-slate-400';
+
 /** Bộ chọn công việc có ô tìm kiếm; việc đã ứng tuyển và đã lưu đứng đầu danh sách. */
 export function JobPicker({
   jobs,

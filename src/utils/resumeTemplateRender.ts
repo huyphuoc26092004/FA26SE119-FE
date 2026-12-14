@@ -154,8 +154,9 @@ export function formatDob(value?: string) {
   return iso ? `${iso[3]}/${iso[2]}/${iso[1]}` : text;
 }
 
-/** Chỉ nhận ảnh nhúng dạng data URL (JPEG/PNG/WebP) để không tải gì từ ngoài vào trang CV. */
-export const isSafePhoto = (value?: string) => !!value && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+/** Ảnh trong hồ sơ được lưu dưới dạng JPEG nhúng, cùng giới hạn với bản xuất PDF. */
+export const isSafePhoto = (value?: string) =>
+  !!value && value.length <= 250_000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(value);
 
 const photoImg = (src: string) =>
   `<img src="${src}" alt="" style="display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit;">`;
@@ -291,12 +292,12 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
       el.remove();
     }
   });
-  // Mẫu chưa có ô ảnh mà ứng viên có ảnh: đặt ảnh 3x4 bên phải phần đầu CV.
-  if (photo && photoSlots.length === 0) {
+  // Mẫu HTML cũ vẫn hiển thị ảnh cạnh tên nếu chưa có ô ảnh.
+  if (photo && photoSlots.length === 0 && !doc.body.classList.contains('cvb')) {
     const anchor = doc.querySelector('[data-cv-field="fullName"]');
-    anchor?.parentElement?.insertAdjacentHTML(
-      'afterbegin',
-      `<div class="cv-photo-auto" style="float: right; width: 92px; height: 122px; margin: 0 0 8px 16px; border-radius: 4px; overflow: hidden;">${photoImg(photo)}</div>`,
+    anchor?.insertAdjacentHTML(
+      'beforebegin',
+      `<img src="${photo}" alt="" style="width:86px;height:86px;object-fit:cover;border-radius:8px;margin-bottom:8px">`,
     );
   }
 

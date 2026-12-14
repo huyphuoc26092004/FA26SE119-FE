@@ -22,8 +22,11 @@ class CandidateRepository {
   // ---- Account ----
 
   /// PUT /me replaces every field, so the values to keep are sent again.
-  Future<void> updateMe(AppUser user, {String? fullName, String? githubUrl, String? language}) => api.put('/me', data: {
+  Future<void> updateMe(AppUser user, {String? fullName, String? githubUrl, String? language, String? dateOfBirth, String? phone, String? contactEmail}) => api.put('/me', data: {
         'fullName': fullName?.trim() ?? user.name,
+        'dateOfBirth': ?dateOfBirth,
+        'phone': ?phone,
+        'contactEmail': ?contactEmail,
         'githubUrl': githubUrl == null ? user.githubUrl : (githubUrl.trim().isEmpty ? null : githubUrl.trim()),
         'avatarUrl': user.avatarUrl,
         'preferredLanguage': language ?? user.preferredLanguage ?? 'vi',
@@ -47,6 +50,7 @@ class CandidateRepository {
   /// PUT replaces the whole profile, so the edits are merged into the latest row.
   Future<void> saveCareerProfile({
     required String name,
+    String? dateOfBirth,
     required String headline,
     required String phone,
     required String bio,
@@ -63,7 +67,7 @@ class CandidateRepository {
     await api.put('/me/career-profile', data: careerProfileBody(
       asMap(rowBody),
       asList(catalogBody).map(SkillOption.fromJson).toList(),
-      name: name, headline: headline, phone: phone, bio: bio, location: location, targetPosition: targetPosition,
+      name: name, dateOfBirth: dateOfBirth, headline: headline, phone: phone, bio: bio, location: location, targetPosition: targetPosition,
       experienceLevel: experienceLevel, employmentType: employmentType, expectedSalary: expectedSalary,
       salaryCurrency: salaryCurrency, careerGoal: careerGoal, skills: skills,
     ));
@@ -537,6 +541,7 @@ Json careerProfileBody(
   Json row,
   List<SkillOption> catalog, {
   required String name,
+  String? dateOfBirth,
   required String headline,
   required String phone,
   required String bio,
@@ -558,6 +563,9 @@ Json careerProfileBody(
   final stored = {for (final s in maps(row, ['skills'])) str(s, ['skill_id']): s};
   final levels = {for (final s in maps(frontend, ['detailedSkills'])) str(s, ['name'])?.toLowerCase(): str(s, ['level'])?.toUpperCase()};
   return {
+    'fullName': text(name),
+    'dateOfBirth': dateOfBirth,
+    'phone': phone.trim(),
     'currentJobTitle': text(parts.first) ?? str(row, ['current_job_title']),
     'currentCompany': (parts.length > 1 ? text(parts[1]) : null) ?? str(row, ['current_company']),
     'targetJobTitle': text(targetPosition),

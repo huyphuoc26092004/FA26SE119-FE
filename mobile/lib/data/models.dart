@@ -7,10 +7,11 @@ import '../core/json.dart';
 // ---- Account ----
 
 class AppUser {
-  AppUser({required this.id, required this.email, required this.name, required this.role, this.avatarUrl, this.githubUrl, this.preferredLanguage, this.authProvider});
+  AppUser({required this.id, required this.email, required this.name, required this.role, this.avatarUrl, this.githubUrl, this.preferredLanguage, this.authProvider, this.dateOfBirth, this.phone, this.contactEmail});
   final String id;
   final String email;
   final String name;
+  final String? dateOfBirth, phone, contactEmail;
   final String role; // CANDIDATE, CAREER_CONSULTANT, MANAGER, ADMIN
   final String? avatarUrl;
   final String? githubUrl;
@@ -24,6 +25,9 @@ class AppUser {
     return AppUser(
       id: str(j, ['id']) ?? '',
       email: email,
+      dateOfBirth: str(j, ['date_of_birth']),
+      phone: str(j, ['phone']),
+      contactEmail: str(j, ['contact_email']) ?? email,
       name: str(j, ['full_name', 'fullName']) ?? email.split('@').first,
       role: (str(j, ['role']) ?? '').toUpperCase().replaceFirst('ROLE_', ''),
       avatarUrl: str(j, ['avatar_url', 'avatarUrl']),
@@ -66,6 +70,8 @@ class CareerProfile {
     required this.headline,
     required this.location,
     required this.phone,
+    required this.dateOfBirth,
+    required this.email,
     required this.bio,
     required this.targetPosition,
     required this.experienceLevel,
@@ -82,6 +88,7 @@ class CareerProfile {
   final String headline;
   final String location;
   final String phone;
+  final String? dateOfBirth, email;
   final String bio;
   final String targetPosition;
   final String experienceLevel;
@@ -93,14 +100,17 @@ class CareerProfile {
 
   factory CareerProfile.fromJson(Json row, {String userName = ''}) {
     final fe = asMap(asMap(row['preferences_json'])['frontend']);
+    final personal = asMap(row['personal_profile']);
     final years = number(row, ['years_experience']);
     return CareerProfile._(
       raw: row,
-      name: str(fe, ['name']) ?? userName,
+      name: str(personal, ['full_name']) ?? (personal.isNotEmpty ? '' : (str(fe, ['name']) ?? userName)),
+      dateOfBirth: str(personal, ['date_of_birth']),
+      email: str(personal, ['email']),
       headline: str(fe, ['headline']) ??
           [str(row, ['current_job_title']), str(row, ['current_company'])].whereType<String>().join(' · '),
       location: str(row, ['preferred_location']) ?? '',
-      phone: str(fe, ['phone']) ?? '',
+      phone: str(personal.isEmpty ? fe : personal, ['phone']) ?? '',
       bio: str(fe, ['bio']) ?? str(row, ['profile_summary']) ?? '',
       targetPosition: str(row, ['target_job_title']) ?? '',
       experienceLevel: str(fe, ['experienceLevel']) ?? (years == null ? '' : '${trimNumber(years)} năm kinh nghiệm'),
@@ -604,7 +614,7 @@ String? _blank(String v) => v.trim().isEmpty ? null : v.trim();
 class Resume {
   Resume({
     this.id = '', this.name = '', this.status = 'DRAFT', this.isPrimary = false, this.language = 'vi', this.templateId,
-    this.updatedAt, this.atsScore, this.position = '', this.fullName = '', this.email = '', this.phone = '', this.location = '',
+    this.updatedAt, this.atsScore, this.position = '', this.fullName = '', this.email = '', this.phone = '', this.dob = '', this.location = '',
     this.summary = '', this.website = '', this.linkedin = '', this.github = '', this.skills = const [],
     this.experience = const [], this.education = const [], this.projects = const [], this.certifications = const [],
     this.softSkills = const [], this.languages = const [], this.structured = const {}, this.source,
@@ -629,6 +639,7 @@ class Resume {
       fullName: str(data, ['full_name']) ?? '',
       email: str(data, ['email']) ?? '',
       phone: str(data, ['phone']) ?? '',
+      dob: str(fe, ['dob']) ?? '',
       location: str(data, ['location']) ?? '',
       summary: str(data, ['summary']) ?? '',
       website: str(fe, ['website']) ?? '',
@@ -656,7 +667,7 @@ class Resume {
   final String? templateId;
   final DateTime? updatedAt;
   final int? atsScore;
-  final String position, fullName, email, phone, location, summary, website, linkedin, github;
+  final String position, fullName, email, phone, dob, location, summary, website, linkedin, github;
   final List<String> skills;
   final List<CvExperience> experience;
   final List<CvEducation> education;
@@ -676,7 +687,7 @@ class Resume {
   Json toWriteJson() {
     final oldSkills = {for (final s in maps(structured, ['skills'])) str(s, ['name']): s};
     final fe = {...asMap(structured['frontend_fields'])};
-    for (final (key, value) in [('website', website), ('linkedin', linkedin), ('github', github)]) {
+    for (final (key, value) in [('website', website), ('linkedin', linkedin), ('github', github), ('dob', dob)]) {
       value.trim().isEmpty ? fe.remove(key) : fe[key] = value.trim();
     }
     return {

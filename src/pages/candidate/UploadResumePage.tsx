@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { simulateAiCvExtraction, updateResume } from '../../services/candidateService';
+import { ResumePhotoField } from './resume-builder/ResumePhotoField';
 import { authErrorMessage } from '../../services/authService';
 import type { Resume, WorkExperience } from '../../types/domain';
 import { useTranslation } from '../../i18n';
@@ -64,8 +65,8 @@ const copy = {
     sectionGeneral: 'Thông tin chung & liên hệ',
     cvName: 'Tên bản CV *',
     targetRole: 'Vị trí ứng tuyển mục tiêu *',
-    fullName: 'Họ và tên *',
-    email: 'Email *',
+    fullName: 'Họ và tên',
+    email: 'Email',
     phone: 'Số điện thoại',
     location: 'Địa điểm / thành phố',
     summary: 'Tóm tắt chuyên môn (Professional Summary)',
@@ -138,8 +139,8 @@ const copy = {
     sectionGeneral: 'General & contact details',
     cvName: 'CV name *',
     targetRole: 'Target position *',
-    fullName: 'Full name *',
-    email: 'Email *',
+    fullName: 'Full name',
+    email: 'Email',
     phone: 'Phone',
     location: 'Location / city',
     summary: 'Professional summary',
@@ -252,6 +253,7 @@ export default function UploadResumePage() {
   const [extractedData, setExtractedData] = useState<Partial<Resume>>({});
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [newSkillInput, setNewSkillInput] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   // Handle file selection
   const profileQuery = useQuery({ queryKey: ['profile-personal'], queryFn: getProfilePersonal, staleTime: 60_000 });
@@ -305,6 +307,7 @@ export default function UploadResumePage() {
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
+      e.target.value = '';
       handleStartParsing(file);
     }
   };
@@ -333,12 +336,14 @@ export default function UploadResumePage() {
     queryClient.invalidateQueries({ queryKey: ['resumes'] });
     queryClient.invalidateQueries({ queryKey: ['profile-personal'] });
     queryClient.invalidateQueries({ queryKey: ['profile'] });
+    queryClient.invalidateQueries({ queryKey: ['me'] });
     navigate(afterSave === 'template' ? `/candidate/resumes/${saved.id}/edit` : `/candidate/resumes/${saved.id}`);
   },
 });
 
   const handleConfirmAndSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (photoBusy || saveCvMutation.isPending) return;
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     setAfterSave(submitter?.value === 'template' ? 'template' : 'details');
     saveCvMutation.mutate(extractedData);
@@ -482,9 +487,12 @@ export default function UploadResumePage() {
           </div>
 
           {uploadError && (
-            <p role="alert" className="mt-6 whitespace-pre-line text-sm text-red-700">
-              {uploadError}
-            </p>
+            <div className="mt-6">
+              <p role="alert" className="whitespace-pre-line text-sm text-red-700">{uploadError}</p>
+              <Link to="/candidate/account" className={textLink}>
+                {isVietnamese ? 'Xem hồ sơ cá nhân' : 'View personal profile'}
+              </Link>
+            </div>
           )}
         </section>
       )}
@@ -543,7 +551,7 @@ export default function UploadResumePage() {
       {flowState === 'review' && (
         <form onSubmit={handleConfirmAndSave} className="mt-[clamp(1.75rem,3.5vw,2.5rem)]">
           <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
-            <button type="submit" value="details" className={primaryButton} disabled={saveCvMutation.isPending}>
+            <button type="submit" value="details" className={primaryButton} disabled={saveCvMutation.isPending || photoBusy}>
               {saveCvMutation.isPending ? t('resumes.saving') : t('resumes.confirmAndSave')}
               <ArrowRight size={16} aria-hidden="true" />
             </button>
@@ -551,7 +559,7 @@ export default function UploadResumePage() {
               type="submit"
               value="template"
               title={c.convertNote}
-              disabled={saveCvMutation.isPending}
+              disabled={saveCvMutation.isPending || photoBusy}
               className={`${textLink} text-[15px] text-ink disabled:opacity-50`}
             >
               {c.convert}
@@ -559,6 +567,7 @@ export default function UploadResumePage() {
             <button
               type="button"
               onClick={() => setFlowState('upload')}
+              disabled={photoBusy || saveCvMutation.isPending}
               className={`${textLink} text-[15px] text-ink`}
             >
               {c.uploadAnother}
@@ -600,6 +609,16 @@ export default function UploadResumePage() {
                     </ul>
                   </div>
                 )}
+                <div className="mt-6">
+                  <ResumePhotoField
+                    lang={isVietnamese ? 'vi' : 'en'}
+                    photo={extractedData.avatarUrl}
+                    busy={photoBusy}
+                    disabled={saveCvMutation.isPending}
+                    onBusyChange={setPhotoBusy}
+                    onChange={(avatarUrl) => setExtractedData((prev) => ({ ...prev, avatarUrl }))}
+                  />
+                </div>
                 <div className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2">
                   <Field label={c.cvName} htmlFor="up-name">
                     <input
@@ -628,9 +647,7 @@ export default function UploadResumePage() {
                       id="up-fullname"
                       required
                       value={extractedData.fullName || ''}
-                      onChange={(e) =>
-                        setExtractedData((prev) => ({ ...prev, fullName: e.target.value }))
-                      }
+                      readOnly
                       className={lineInput}
                     />
                   </Field>
@@ -649,9 +666,7 @@ export default function UploadResumePage() {
                       type="email"
                       required
                       value={extractedData.email || ''}
-                      onChange={(e) =>
-                        setExtractedData((prev) => ({ ...prev, email: e.target.value }))
-                      }
+                      readOnly
                       placeholder="email@example.com"
                       className={lineInput}
                     />
@@ -660,13 +675,19 @@ export default function UploadResumePage() {
                     <input
                       id="up-phone"
                       value={extractedData.phone || ''}
-                      onChange={(e) =>
-                        setExtractedData((prev) => ({ ...prev, phone: e.target.value }))
-                      }
+                      readOnly
                       placeholder="(+84) 912 345 678"
                       className={lineInput}
                     />
                   </Field>
+                  <Field label={isVietnamese ? 'Ngày sinh' : 'Date of birth'} htmlFor="up-dob">
+                    <input id="up-dob" value={extractedData.dob || ''} readOnly className={lineInput} />
+                  </Field>
+                  <p className="text-sm text-slate-600 sm:col-span-2">
+                    {isVietnamese
+                      ? 'Họ và tên, ngày sinh, số điện thoại và email đã khớp với hồ sơ cá nhân.'
+                      : 'Your full name, date of birth, phone number, and email match your personal profile.'}
+                  </p>
                   <Field label={c.location} htmlFor="up-location">
                     <input
                       id="up-location"
@@ -900,6 +921,11 @@ export default function UploadResumePage() {
           {/* Bottom actions */}
           <div className="mt-[clamp(3rem,6vw,4.5rem)] flex flex-col gap-5 border-t border-ink pt-6 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-slate-600">{c.saveNote}</p>
+            {saveCvMutation.isError && (
+              <p role="alert" className="whitespace-pre-line text-sm text-red-700">
+                {authErrorMessage(saveCvMutation.error, c.uploadFailed)}
+              </p>
+            )}
             <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
               <button
                 type="button"
@@ -908,7 +934,7 @@ export default function UploadResumePage() {
               >
                 {t('resumes.cancel')}
               </button>
-              <button type="submit" className={primaryButton} disabled={saveCvMutation.isPending}>
+              <button type="submit" className={primaryButton} disabled={saveCvMutation.isPending || photoBusy}>
                 {saveCvMutation.isPending ? t('resumes.saving') : t('resumes.confirmAndSave')}
                 <ArrowRight size={16} aria-hidden="true" />
               </button>

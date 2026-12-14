@@ -62,7 +62,10 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
           if (_uploading)
             AiWaiting(tr('AI đang đọc CV của bạn, có thể mất một phút.', 'AI is reading your CV. This can take a minute.'))
           else ...[
-            if (_error != null) ErrorBox(error: _error!),
+            if (_error != null) ...[
+              ErrorBox(error: _error!),
+              TextButton(onPressed: () => context.push('/account/profile'), child: Text(tr('Xem hồ sơ cá nhân', 'View personal profile'))),
+            ],
             BigButton(label: tr('Tải CV lên', 'Upload a CV'), icon: Icons.upload_file_outlined, onPressed: _upload),
             BigButton(label: tr('Tự tạo CV mới', 'Create a new CV'), tone: ButtonTone.secondary, onPressed: () async {
               // Choose how the CV looks first, as on the web, then fill it in.

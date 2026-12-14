@@ -339,7 +339,7 @@ class ResumeContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final contact = [cv.email, cv.phone, cv.location, cv.linkedin, cv.github, cv.website].where((s) => s.isNotEmpty).toList();
+    final contact = [cv.email, cv.phone, cv.dob, cv.location, cv.linkedin, cv.github, cv.website].where((s) => s.isNotEmpty).toList();
     final sections = <Widget>[
       Section(title: cv.fullName.isEmpty ? tr('Thông tin', 'Contact') : cv.fullName, children: [
         if (cv.position.isNotEmpty) BodyText(cv.position, size: 15),

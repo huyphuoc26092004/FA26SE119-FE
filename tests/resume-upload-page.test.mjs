@@ -53,6 +53,7 @@ function mountUpload() {
   };
   const jsx = (type, props, key) => ({ type, props: props ?? {}, key });
   const modules = {
+    './resume-builder/ResumePhotoField': { ResumePhotoField: 'ResumePhotoField' },
     react: hooks,
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
     'react-router-dom': { Link: 'Link', useNavigate: () => () => undefined },

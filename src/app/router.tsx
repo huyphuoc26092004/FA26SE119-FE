@@ -37,6 +37,7 @@ import ProfilePage from '../pages/candidate/ProfilePage';
 import ResumesPage from '../pages/candidate/ResumesPage';
 import ResumeTemplatePickerPage from '../pages/candidate/ResumeTemplatePickerPage';
 import ResumeBuilderPage from '../pages/candidate/ResumeBuilderPage';
+import AiResumeGenerationPage from '../pages/candidate/AiResumeGenerationPage';
 import UploadResumePage from '../pages/candidate/UploadResumePage';
 import ResumeDetailsPage from '../pages/candidate/ResumeDetailsPage';
 import ResumeAnalysisPage from '../pages/candidate/ResumeAnalysisPage';
@@ -150,8 +151,7 @@ export const router = createBrowserRouter([
               { path: 'resumes/create', element: <ResumeTemplatePickerPage /> },
               { path: 'resumes/create/:templateId', element: <ResumeBuilderPage /> },
               { path: 'resumes/upload', element: <UploadResumePage /> },
-              // The AI CV builder was dropped; old links open the template picker.
-              { path: 'resumes/ai-builder', element: <Navigate to="/candidate/resumes/create" replace /> },
+              { path: 'resumes/ai-builder', element: <AiResumeGenerationPage /> },
               { path: 'resumes/analysis', element: <ResumeAnalysisPage /> },
               { path: 'resumes/:resumeId', element: <ResumeDetailsPage /> },
               { path: 'resumes/:resumeId/edit', element: <ResumeBuilderPage /> },

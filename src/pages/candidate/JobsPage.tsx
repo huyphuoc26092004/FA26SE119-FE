@@ -208,7 +208,7 @@ export default function JobsPage() {
     error: recommendationError,
     refetch: refreshRecommendations,
   } = useQuery({
-    queryKey: ['jobRecommendations', userId, recommendationSource, 'RECOMMENDATION_VECTOR_V3', sourceVersion, catalogUpdatedAt],
+    queryKey: ['jobRecommendations', userId, recommendationSource, 'RECOMMENDATION_VECTOR_V4', sourceVersion, catalogUpdatedAt],
     queryFn: () => getRecommendationResult({
       basis: selectedResumeId ? 'SELECTED_CV' : 'CAREER_PROFILE',
       resumeId: selectedResumeId,
@@ -590,7 +590,9 @@ export default function JobsPage() {
             {isRecommended && (
               <div className="mb-5">
                 <h2 className="text-2xl font-medium text-ink">Top 10 công việc phù hợp nhất với bạn</h2>
-                <p className="mt-1 text-sm text-slate-600">Xếp hạng dựa trên vị trí và kỹ năng từ nguồn bạn chọn.</p>
+                <p className="mt-1 text-sm text-slate-600">
+                  Điểm % phản ánh độ tương đồng tổng thể về vị trí và kỹ năng.
+                </p>
               </div>
             )}
             {isRecommended && canRecommend && (
@@ -796,12 +798,6 @@ export default function JobsPage() {
                               <span className="px-1 py-0.5 text-[13px] text-slate-600">+{job.skills.length - 5}</span>
                             )}
                           </div>
-                          {isRecommended && !vectorMatch && !!job.semanticMatch?.matchedSkills.length && (
-                            <p className="mt-2 text-sm text-brand">Phù hợp · {job.semanticMatch.matchedSkills.join(', ')}</p>
-                          )}
-                          {isRecommended && !vectorMatch && !!job.semanticMatch?.missingSkills.length && (
-                            <p className="mt-1 text-sm text-slate-600">Cần bổ sung · {job.semanticMatch.missingSkills.join(', ')}</p>
-                          )}
                           <p className="mt-2.5 text-ink">{job.salary}</p>
                           <p className="mt-1 text-sm text-slate-600 md:text-[0.9375rem]">
                             Nguồn: {externalSource.sourceName}

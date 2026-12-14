@@ -269,6 +269,7 @@ export interface CvTemplate {
   description: string;
   language: 'vi' | 'en';
   htmlContent: string;
+  usageCount: number;
   source: 'api' | 'local';
 }
 
@@ -280,6 +281,7 @@ const toTemplate = (row: ApiRow, source: CvTemplate['source']): CvTemplate => ({
     description: String(row.description ?? ''),
     language: /^en/i.test(String(row.language ?? '')) ? 'en' : 'vi',
     htmlContent: String(row.html_content),
+    usageCount: Number(row.usage_count) || 0,
     source,
   });
 
@@ -295,6 +297,53 @@ export async function getGuestResumeTemplates(): Promise<CvTemplate[]> {
 export async function getResumeTemplates(): Promise<CvTemplate[]> {
   const rows = (await get<ApiRow[]>('/resumes/templates')).filter((row) => typeof row.html_content === 'string' && row.html_content);
   return rows.length ? rows.map((row) => toTemplate(row, 'api')) : getLocalResumeTemplates();
+}
+
+export interface ResumeGeneration {
+  id: string;
+  analysis: ApiRow;
+  language: 'vi' | 'en';
+  jdText: string;
+  resumeId?: string;
+  templates: CvTemplate[];
+}
+
+const toGeneration = (row: ApiRow): ResumeGeneration => ({
+  id: str(row.id),
+  analysis: obj(row.analysis),
+  language: row.language === 'en' ? 'en' : 'vi',
+  jdText: str(row.jd_text),
+  resumeId: optStr(row.resume_id),
+  templates: rows(row.templates).map((template) => toTemplate(template, 'api')),
+});
+
+export async function extractGenerationJd(file: File): Promise<string> {
+  const form = new FormData();
+  form.append('file', file);
+  return str((await apiClient.post<ApiRow>('/resumes/generation/extract', form)).data.jd_text);
+}
+
+export async function analyzeGenerationJd(source: { jobId?: string; jdText?: string; language: 'vi' | 'en' }) {
+  return toGeneration((await apiClient.post<ApiRow>('/resumes/generation', source, { timeout: 600_000 })).data);
+}
+
+export async function selectGenerationTemplate(id: string, templateId: string) {
+  await apiClient.put(`/resumes/generation/${id}/template`, { templateId });
+}
+
+export async function getGeneration(id: string) {
+  return toGeneration(await get(`/resumes/generation/${id}`));
+}
+
+export async function getGenerationCandidate(id: string) {
+  const row = await get(`/resumes/generation/${id}/candidate`);
+  return { cv: toResume(row), missing: texts(row.missing_fields), missingIdentity: texts(row.missing_identity) };
+}
+
+export async function generateTailoredResume(id: string, data: Partial<Resume>, regenerate: boolean) {
+  return toResume((await apiClient.post<ApiRow>(`/resumes/generation/${id}/generate`, {
+    ...toResumeWrite(data), regenerate,
+  }, { timeout: 600_000 })).data);
 }
 
 /** Xác nhận CV để dùng được cho matching, ATS và lộ trình (status READY). */
@@ -328,14 +377,12 @@ export async function setDefaultResume(id: string): Promise<Resume> {
 /** Upload file CV; backend bóc tách và tạo CV ở trạng thái cần kiểm tra (có `id`). */
 export async function simulateAiCvExtraction(file: File, language: 'vi' | 'en' = 'vi'): Promise<Partial<Resume>> {
   const form = new FormData();
-  console.log('Uploading file', file.name, 'language', language);
   form.append('file', file);
   form.append('language', language);
   const res = await apiClient.post<ApiRow>('/resumes/upload', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 600_000,
   });
-  console.log('Uploaded file', file.name, 'response', res.data);
   return toResume(res.data);
 }
 
@@ -363,6 +410,9 @@ export async function updateCandidateProfile(updates: Partial<CandidateProfile>)
   const preferences = obj(row.preferences_json);
 
   const body = {
+    fullName: !current.name.trim() ? next.name.trim() || undefined : undefined,
+    dateOfBirth: !current.dateOfBirth ? next.dateOfBirth || undefined : undefined,
+    phone: updates.phone?.trim(),
     currentJobTitle: currentTitle || optStr(row.current_job_title),
     currentCompany: currentCompany || optStr(row.current_company),
     targetJobTitle: next.targetPosition || undefined,
@@ -377,9 +427,7 @@ export async function updateCandidateProfile(updates: Partial<CandidateProfile>)
     preferences: {
       ...preferences,
       frontend: {
-        name: next.name,
         headline: next.headline,
-        phone: next.phone,
         bio: next.bio,
         website: next.website,
         linkedin: next.linkedin,
