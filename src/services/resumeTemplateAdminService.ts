@@ -696,6 +696,12 @@ export async function toggleResumeTemplateStatus(id: string, active: boolean): P
   return res.data;
 }
 
+/** Chỉ đổi gói được dùng mẫu; nội dung mẫu giữ nguyên. */
+export async function updateResumeTemplatePackages(id: string, allowedTierCodes: string[]): Promise<ResumeTemplateAdmin> {
+  const res = await apiClient.put<ResumeTemplateAdmin>(`/admin/resume-templates/${encodeURIComponent(id)}/packages`, { allowedTierCodes });
+  return res.data;
+}
+
 export async function duplicateResumeTemplate(id: string): Promise<ResumeTemplateAdmin> {
   const original = await getAdminResumeTemplateById(id);
   return createAdminResumeTemplate({

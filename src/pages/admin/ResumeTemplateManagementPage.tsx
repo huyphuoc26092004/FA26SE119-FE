@@ -21,6 +21,7 @@ import {
   createAdminResumeTemplate,
   updateAdminResumeTemplate,
   toggleResumeTemplateStatus,
+  updateResumeTemplatePackages,
   duplicateResumeTemplate,
   exportResumeTemplateHtml,
   templateTierCodes,
@@ -30,6 +31,7 @@ import { renderTemplateWithSampleData } from '../../utils/resumeTemplatePreview'
 import { TemplateEditorModal } from './template/TemplateEditorModal';
 import { CV_TEMPLATE_LIBRARY } from '../../services/cvTemplateLibrary';
 import { TemplateImportModal } from './template/TemplateImportModal';
+import { TemplatePackagesModal } from './template/TemplatePackagesModal';
 import { TemplatePreviewModal } from './template/TemplatePreviewModal';
 
 const PAPER_WIDTH = 794; // A4 ở 96dpi
@@ -88,6 +90,8 @@ export default function ResumeTemplateManagementPage() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [selectedTemplateForPreview, setSelectedTemplateForPreview] =
     useState<ResumeTemplateAdmin | null>(null);
+
+  const [packagesFor, setPackagesFor] = useState<ResumeTemplateAdmin | null>(null);
 
   // --------------------------------------------------------------------------
   // Data Fetching
@@ -159,6 +163,15 @@ export default function ResumeTemplateManagementPage() {
           ? `Đã kích hoạt mẫu "${updated.name}".`
           : `Đã tắt hiển thị mẫu "${updated.name}".`
       );
+    },
+  });
+
+  const packagesMutation = useMutation({
+    mutationFn: ({ id, codes }: { id: string; codes: string[] }) => updateResumeTemplatePackages(id, codes),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] });
+      setPackagesFor(null);
+      showToast(`Đã gán gói ${templateTierCodes(updated).join(', ')} cho mẫu "${updated.name}".`);
     },
   });
 
@@ -268,6 +281,7 @@ export default function ResumeTemplateManagementPage() {
 
   const menuItems = (item: ResumeTemplateAdmin) => [
     { label: item.is_active ? 'Tạm tắt mẫu' : 'Bật mẫu', onClick: () => statusMutation.mutate({ id: item.id, active: !item.is_active }) },
+    { label: 'Gán cho gói', onClick: () => { packagesMutation.reset(); setPackagesFor(item); } },
     { label: 'Nhân bản', onClick: () => duplicateMutation.mutate(item.id) },
     { label: 'Tải tệp HTML', onClick: () => exportResumeTemplateHtml(item) },
   ];
@@ -455,6 +469,7 @@ export default function ResumeTemplateManagementPage() {
                 <th className="py-3 pr-4 font-normal">Tên mẫu</th>
                 <th className="px-4 py-3 font-normal">Ngôn ngữ</th>
                 <th className="px-4 py-3 font-normal">Dùng thử</th>
+                <th className="px-4 py-3 font-normal">Gói</th>
                 <th className="px-4 py-3 font-normal">Trạng thái</th>
                 <th className="px-4 py-3 font-normal">Dung lượng</th>
                 <th className="py-3 pl-4 text-right font-normal">
@@ -473,6 +488,7 @@ export default function ResumeTemplateManagementPage() {
                   </td>
                   <td className="px-4 py-3.5 text-slate-700">{item.language === 'vi' ? 'Tiếng Việt' : 'English'}</td>
                   <td className="px-4 py-3.5 text-slate-700">{item.is_trial_enabled ? 'Có' : <span className="text-slate-400">Không</span>}</td>
+                  <td className="px-4 py-3.5 text-slate-700">{templateTierCodes(item).join(', ')}</td>
                   <td className={`px-4 py-3.5 ${item.is_active ? 'text-brand' : 'text-slate-500'}`}>{item.is_active ? 'Đang bật' : 'Đã tắt'}</td>
                   <td className="px-4 py-3.5 tabular-nums text-slate-500">{(item.html_content.length / 1024).toFixed(1)} KB</td>
                   <td className="py-3.5 pl-4">
@@ -510,6 +526,17 @@ export default function ResumeTemplateManagementPage() {
         onClose={() => setIsImportOpen(false)}
         onApplyDraft={handleApplyImportedDraft}
       />
+
+      {packagesFor && (
+        <TemplatePackagesModal
+          key={packagesFor.id}
+          template={packagesFor}
+          onClose={() => setPackagesFor(null)}
+          onSave={(codes) => packagesMutation.mutate({ id: packagesFor.id, codes })}
+          isSaving={packagesMutation.isPending}
+          error={packagesMutation.error?.message}
+        />
+      )}
 
       {/* Full Preview Modal */}
       <TemplatePreviewModal
