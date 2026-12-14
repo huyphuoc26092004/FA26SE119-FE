@@ -927,12 +927,33 @@ export default function SkillAssessmentPage() {
             {!pastedMode && fitRunning && <Working text={lc.analyzingLong} />}
             {!pastedMode && fitError && <RoadmapBuildError error={fitError} c={c} vi={isVietnamese} />}
             {!pastedMode && fitStored && !fitRunning && (
-              <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b border-border py-4">
-                <p className="text-[15px] text-ink">
-                  {lc.fitSummary(fitMatched, fitStored.fit.skillsAnalysis.length)}
-                  <span className="ml-2 text-[13px] text-slate-500">{lc.fitScore(fitStored.fit.overallScore)} · {formatDay(fitStored.savedAt, isVietnamese)}</span>
-                </p>
-                <Link to={`/candidate/cv-job-fit?jobId=${jobId}&cvId=${cvId}`} className={`${textLink} text-[13px] text-ink`}>{lc.fitDetail}</Link>
+              <div className="border-b border-border py-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+                  <p className="text-[15px] text-ink">
+                    {lc.fitSummary(fitMatched, fitStored.fit.skillsAnalysis.length)}
+                    <span className="ml-2 text-[13px] text-slate-500">{lc.fitScore(fitStored.fit.overallScore)} · {formatDay(fitStored.savedAt, isVietnamese)}</span>
+                  </p>
+                  <Link to={`/candidate/cv-job-fit?jobId=${jobId}&cvId=${cvId}`} className={`${textLink} text-[13px] text-ink`}>{lc.fitDetail}</Link>
+                </div>
+                {/* Kỹ năng ứng viên đã có và còn thiếu, lấy từ kết quả so khớp CV–JD. */}
+                <div className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-2">
+                  <SkillGroup
+                    title={lc.haveTitle}
+                    empty={lc.haveEmpty}
+                    tone="brand"
+                    skills={fitStored.fit.skillsAnalysis.filter((s) => s.status !== 'missing')}
+                    partialLabel={lc.cvStatus.partial}
+                    requiredLabel={lc.requiredTag}
+                  />
+                  <SkillGroup
+                    title={lc.missingTitle}
+                    empty={lc.missingEmpty}
+                    tone="danger"
+                    skills={fitStored.fit.skillsAnalysis.filter((s) => s.status === 'missing')}
+                    partialLabel={lc.cvStatus.partial}
+                    requiredLabel={lc.requiredTag}
+                  />
+                </div>
               </div>
             )}
             {!hasAssessmentTarget ? (
@@ -1200,6 +1221,36 @@ function SkillLevelRow({ name, level, label, meaning, title, cv }: { name: strin
   );
 }
 
+function SkillGroup({ title, empty, tone, skills, partialLabel, requiredLabel }: { title: string; empty: string; tone: 'brand' | 'danger'; skills: CvJobFitResult['skillsAnalysis']; partialLabel: string; requiredLabel: string }) {
+  const sorted = [...skills].sort((a, b) => Number(b.category === 'required') - Number(a.category === 'required'));
+  return (
+    <div className="min-w-0">
+      <p className={`flex items-baseline gap-2 text-[13px] font-medium ${tone === 'brand' ? 'text-brand' : 'text-danger'}`}>
+        <span className={`h-1.5 w-1.5 shrink-0 translate-y-[-1px] rounded-full ${tone === 'brand' ? 'bg-brand' : 'bg-danger'}`} aria-hidden="true" />
+        {title}
+        <span className="tabular-nums text-slate-500">{skills.length}</span>
+      </p>
+      {sorted.length === 0 ? (
+        <p className="mt-2 text-[13px] text-slate-500">{empty}</p>
+      ) : (
+        <ul className="mt-2 flex flex-wrap gap-1.5">
+          {sorted.map((s) => (
+            <li
+              key={s.name}
+              title={s.cvMention}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] ${tone === 'brand' ? 'border-brand/30 bg-brand-50 text-ink' : 'border-danger/30 bg-white text-ink'}`}
+            >
+              {s.name}
+              {s.status === 'partial' && <span className="text-[11px] text-warning">· {partialLabel}</span>}
+              {s.category === 'required' && tone === 'danger' && <span className="text-[11px] text-danger">· {requiredLabel}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 const normSkill = (name: string) => name.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
 
 function cvCell(skill: CvJobFitResult['skillsAnalysis'][number] | undefined, lc: typeof layoutCopy.vi) {
@@ -1278,6 +1329,11 @@ const layoutCopy = {
     fitSummary: (m: number, n: number) => `CV đáp ứng ${m}/${n} kỹ năng JD.`,
     fitScore: (n: number) => `Phù hợp ${n}%`,
     fitDetail: 'Xem chi tiết và gợi ý sửa CV',
+    haveTitle: 'Kỹ năng bạn đã có',
+    missingTitle: 'Kỹ năng còn thiếu',
+    haveEmpty: 'CV chưa thể hiện kỹ năng nào JD yêu cầu.',
+    missingEmpty: 'CV đã có đủ các kỹ năng JD yêu cầu.',
+    requiredTag: 'bắt buộc',
     cvNoneReady: 'Chưa có CV đã xác nhận',
     cvManage: 'Quản lý CV',
     noCvTitle: 'Bạn đang đánh giá không dùng CV',
@@ -1327,6 +1383,11 @@ const layoutCopy = {
     fitSummary: (m: number, n: number) => `Your CV meets ${m}/${n} JD skills.`,
     fitScore: (n: number) => `Fit ${n}%`,
     fitDetail: 'See details and CV fixes',
+    haveTitle: 'Skills you have',
+    missingTitle: 'Skills missing',
+    haveEmpty: 'Your CV does not show any skill the JD asks for yet.',
+    missingEmpty: 'Your CV covers every skill the JD asks for.',
+    requiredTag: 'required',
     cvNoneReady: 'No confirmed CV yet',
     cvManage: 'Manage CVs',
     noCvTitle: 'You are assessing without a CV',
