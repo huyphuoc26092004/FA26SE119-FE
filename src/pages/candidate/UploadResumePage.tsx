@@ -1,12 +1,28 @@
 import { useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { simulateAiCvExtraction, updateResume } from '../../services/candidateService';
 import { authErrorMessage } from '../../services/authService';
 import type { Resume, WorkExperience } from '../../types/domain';
 import { useTranslation } from '../../i18n';
+import {
+  getProfilePersonal,
+  normalizeDob,
+  personalFromCv,
+  samePersonal,
+  savePersonalToProfile,
+  syncPersonalToOtherResumes,
+  type PersonalInfo,
+} from '../../services/cvPersonalInfo';
+import { formatDob } from '../../utils/resumeTemplateRender';
+
+/** Chỉ nhận CV dạng PDF hoặc DOCX (định dạng nhà tuyển dụng nhận phổ biến). */
+const ACCEPTED_CV = /\.(pdf|docx)$/i;
+
+/** Các ô thông tin cá nhân so với hồ sơ khi tải CV lên. */
+const PERSONAL_ROWS = ['fullName', 'dob', 'email', 'phone', 'location'] as const;
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -19,7 +35,19 @@ const copy = {
       'Tải lên file PDF hoặc DOCX. AI tự trích xuất thông tin và chấm điểm ATS, bạn chỉ cần kiểm tra lại.',
     choose: 'Chọn file CV từ máy của bạn',
     dropHint: 'hoặc kéo thả file vào đây',
-    formats: 'PDF, DOCX, TXT hoặc ảnh · tối đa 10 MB',
+    formats: 'Chỉ nhận PDF hoặc DOCX · tối đa 10 MB',
+    wrongFormat: 'Chỉ nhận file CV dạng PDF hoặc DOCX.',
+    dob: 'Ngày sinh',
+    conflictTitle: 'Khác với hồ sơ của bạn',
+    conflictNote: 'Hồ sơ ứng viên là nguồn thông tin cá nhân chung cho mọi CV. Chọn giá trị đúng; khi lưu, hồ sơ và các CV khác sẽ được cập nhật theo để không bị lệch.',
+    conflictCv: 'Trong CV',
+    conflictProfile: 'Trong hồ sơ',
+    useProfile: 'Dùng theo hồ sơ',
+    useAllProfile: 'Dùng tất cả theo hồ sơ',
+    syncNote: 'Khi lưu, họ tên, ngày sinh và liên hệ ở trên được ghi vào hồ sơ và đồng bộ sang các CV khác của bạn.',
+    convert: 'Lưu và chuyển sang mẫu của hệ thống',
+    convertNote: 'Đổ nội dung CV này vào một mẫu của hệ thống (có ô ảnh, ngày sinh) để chỉnh sửa hoặc làm theo JD.',
+    labels: { fullName: 'Họ và tên', dob: 'Ngày sinh', email: 'Email', phone: 'Số điện thoại', location: 'Địa chỉ' },
     browse: 'Duyệt file',
     uploadFailed: 'Không tải lên được CV. Vui lòng thử lại.',
     parsingHeadline: 'Đang đọc CV.',
@@ -81,7 +109,19 @@ const copy = {
       'Upload a PDF or DOCX file. AI extracts the details and scores it for ATS — you only need to review.',
     choose: 'Choose a CV file from your computer',
     dropHint: 'or drag and drop it here',
-    formats: 'PDF, DOCX, TXT or image · up to 10 MB',
+    formats: 'PDF or DOCX only · up to 10 MB',
+    wrongFormat: 'Only PDF or DOCX CV files are accepted.',
+    dob: 'Date of birth',
+    conflictTitle: 'Different from your profile',
+    conflictNote: 'Your profile is the single source of personal details for every CV. Pick the right value; on save, your profile and other CVs are updated so they stay consistent.',
+    conflictCv: 'In this CV',
+    conflictProfile: 'In your profile',
+    useProfile: 'Use profile value',
+    useAllProfile: 'Use all profile values',
+    syncNote: 'On save, the name, birth date and contact details above are written to your profile and synced to your other CVs.',
+    convert: 'Save and switch to a system template',
+    convertNote: 'Pour this CV into a system template (with photo and birth date) to edit it or tailor it to a JD.',
+    labels: { fullName: 'Full name', dob: 'Date of birth', email: 'Email', phone: 'Phone', location: 'Address' },
     browse: 'Browse files',
     uploadFailed: 'Could not upload the CV. Please try again.',
     parsingHeadline: 'Reading your CV.',
@@ -214,7 +254,15 @@ export default function UploadResumePage() {
   const [newSkillInput, setNewSkillInput] = useState('');
 
   // Handle file selection
+  const profileQuery = useQuery({ queryKey: ['profile-personal'], queryFn: getProfilePersonal, staleTime: 60_000 });
+  const profile: PersonalInfo = profileQuery.data ?? {};
+  const [afterSave, setAfterSave] = useState<'details' | 'template'>('details');
+
   const handleStartParsing = async (file: File) => {
+    if (!ACCEPTED_CV.test(file.name)) {
+      setUploadError(c.wrongFormat);
+      return;
+    }
     setSelectedFileName(file.name);
     setSelectedFileSize(file.size);
     setUploadError(null);
@@ -233,7 +281,7 @@ export default function UploadResumePage() {
       clearTimeout(t2);
       clearTimeout(t3);
       clearTimeout(t4);
-      setExtractedData(parsed);
+      setExtractedData({ ...parsed, dob: normalizeDob(parsed.dob) });
       setFlowState('review');
     } catch (error) {
       clearTimeout(t1);
@@ -263,24 +311,48 @@ export default function UploadResumePage() {
 
   // Mutations to save confirmed CV
   const saveCvMutation = useMutation({
-  mutationFn: (data: Partial<Resume>) => {
+  mutationFn: async (data: Partial<Resume>) => {
     if (!data.id) {
       throw new Error('Không tìm thấy ID của CV đã upload');
     }
-
-    return updateResume(data.id, data);
+    const saved = await updateResume(data.id, data);
+    // Hồ sơ là nguồn chung: ghi thông tin cá nhân đã xác nhận rồi đồng bộ các CV khác.
+    const personal = personalFromCv(data);
+    if (!samePersonal(personal, profile)) {
+      try {
+        await savePersonalToProfile(personal);
+        await syncPersonalToOtherResumes(personal, saved.id);
+      } catch {
+        // CV đã lưu; đồng bộ lỗi thì lần mở trình tạo CV sau sẽ đồng bộ lại.
+      }
+    }
+    return saved;
   },
 
   onSuccess: (saved) => {
     queryClient.invalidateQueries({ queryKey: ['resumes'] });
-    navigate(`/candidate/resumes/${saved.id}`);
+    queryClient.invalidateQueries({ queryKey: ['profile-personal'] });
+    queryClient.invalidateQueries({ queryKey: ['profile'] });
+    navigate(afterSave === 'template' ? `/candidate/resumes/${saved.id}/edit` : `/candidate/resumes/${saved.id}`);
   },
 });
 
   const handleConfirmAndSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    setAfterSave(submitter?.value === 'template' ? 'template' : 'details');
     saveCvMutation.mutate(extractedData);
   };
+
+  const fold = (key: (typeof PERSONAL_ROWS)[number], v?: string) =>
+    key === 'dob' ? normalizeDob(v) : (v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const conflicts = PERSONAL_ROWS.filter((key) => {
+    const fromProfile = profile[key];
+    return Boolean(fromProfile?.trim()) && fold(key, fromProfile) !== fold(key, extractedData[key] as string | undefined);
+  });
+  const applyProfileValues = (keys: readonly (typeof PERSONAL_ROWS)[number][]) =>
+    setExtractedData((prev) => ({ ...prev, ...Object.fromEntries(keys.map((k) => [k, profile[k]])) }));
+  const shown = (key: (typeof PERSONAL_ROWS)[number], v?: string) => (key === 'dob' ? formatDob(v) : v) || '—';
 
   // Skill management in review mode
   const handleAddSkill = (skill: string) => {
@@ -397,7 +469,7 @@ export default function UploadResumePage() {
               type="file"
               ref={fileInputRef}
               onChange={handleFileInputChange}
-              accept=".pdf,.docx,.txt,.png,.jpg,.jpeg"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               className="hidden"
             />
             <p className="text-[clamp(1.25rem,2vw,1.5rem)] font-normal tracking-[-0.01em] text-ink">
@@ -471,9 +543,18 @@ export default function UploadResumePage() {
       {flowState === 'review' && (
         <form onSubmit={handleConfirmAndSave} className="mt-[clamp(1.75rem,3.5vw,2.5rem)]">
           <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
-            <button type="submit" className={primaryButton} disabled={saveCvMutation.isPending}>
+            <button type="submit" value="details" className={primaryButton} disabled={saveCvMutation.isPending}>
               {saveCvMutation.isPending ? t('resumes.saving') : t('resumes.confirmAndSave')}
               <ArrowRight size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="submit"
+              value="template"
+              title={c.convertNote}
+              disabled={saveCvMutation.isPending}
+              className={`${textLink} text-[15px] text-ink disabled:opacity-50`}
+            >
+              {c.convert}
             </button>
             <button
               type="button"
@@ -489,7 +570,36 @@ export default function UploadResumePage() {
             <div className="min-w-0 space-y-[clamp(2.5rem,5vw,3.5rem)]">
               {/* General info */}
               <section>
-                <SectionHead index="01" title={c.sectionGeneral} />
+                <SectionHead index="01" title={c.sectionGeneral} note={c.syncNote} />
+                {conflicts.length > 0 && (
+                  <div role="status" className="mt-6 border-l-2 border-brand bg-brand-50/60 px-5 py-4">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+                      <p className="text-[15px] font-medium text-ink">{c.conflictTitle}</p>
+                      <button type="button" onClick={() => applyProfileValues(conflicts)} className={`${textLink} text-brand`}>
+                        {c.useAllProfile}
+                      </button>
+                    </div>
+                    <p className="mt-1 text-[13px] leading-6 text-slate-600">{c.conflictNote}</p>
+                    <ul className="mt-3 divide-y divide-border">
+                      {conflicts.map((key) => (
+                        <li key={key} className="grid gap-x-6 gap-y-1 py-2.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-baseline">
+                          <span className="text-slate-500">{c.labels[key]}</span>
+                          <span className="min-w-0 break-words text-ink">
+                            <span className="text-xs text-slate-500">{c.conflictCv}: </span>
+                            {shown(key, extractedData[key] as string | undefined)}
+                          </span>
+                          <span className="min-w-0 break-words text-ink">
+                            <span className="text-xs text-slate-500">{c.conflictProfile}: </span>
+                            {shown(key, profile[key])}
+                          </span>
+                          <button type="button" onClick={() => applyProfileValues([key])} className={`${textLink} w-fit text-ink`}>
+                            {c.useProfile}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <div className="mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-2">
                   <Field label={c.cvName} htmlFor="up-name">
                     <input
@@ -521,6 +631,15 @@ export default function UploadResumePage() {
                       onChange={(e) =>
                         setExtractedData((prev) => ({ ...prev, fullName: e.target.value }))
                       }
+                      className={lineInput}
+                    />
+                  </Field>
+                  <Field label={c.dob} htmlFor="up-dob">
+                    <input
+                      id="up-dob"
+                      type="date"
+                      value={extractedData.dob || ''}
+                      onChange={(e) => setExtractedData((prev) => ({ ...prev, dob: e.target.value }))}
                       className={lineInput}
                     />
                   </Field>

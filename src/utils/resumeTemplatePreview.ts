@@ -27,6 +27,22 @@ export const TEMPLATE_SLOT_DEFS: TemplateSlotDef[] = [
     snippet: '<p data-cv-field="contact">email@example.com • 0912 345 678 • TP. Hồ Chí Minh</p>',
   },
   {
+    key: 'photo',
+    type: 'field',
+    labelVi: 'Ảnh ứng viên',
+    labelEn: 'Photo',
+    attribute: 'cv-photo',
+    snippet: '<div class="cv-photo" style="width: 96px; height: 128px; border-radius: 4px;"></div>',
+  },
+  {
+    key: 'dob',
+    type: 'field',
+    labelVi: 'Ngày sinh',
+    labelEn: 'Date of birth',
+    attribute: 'cv-dob',
+    snippet: '<p>Ngày sinh: <span class="cv-dob">26/09/2004</span></p>',
+  },
+  {
     key: 'summary',
     type: 'section',
     labelVi: 'Tóm tắt chuyên môn',
@@ -76,7 +92,12 @@ export const TEMPLATE_SLOT_DEFS: TemplateSlotDef[] = [
   },
 ];
 
+/** Hình người minh hoạ cho ô ảnh khi xem mẫu với dữ liệu mẫu. */
+const SAMPLE_PHOTO_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 40" preserveAspectRatio="xMidYMid slice" style="display:block;width:100%;height:100%"><rect width="30" height="40" fill="#cbd5e1"/><circle cx="15" cy="15" r="7" fill="#f8fafc"/><path d="M2 40c0-9 6-14 13-14s13 5 13 14z" fill="#f8fafc"/></svg>';
+
 export const SAMPLE_CV_DATA_VI = {
+  dob: '15/08/1998',
   fullName: 'NGUYỄN VĂN AN',
   headline: 'Senior Full-Stack Engineer / Tech Lead',
   contact: 'an.nguyen@example.com • (84) 912 345 678 • TP. Hồ Chí Minh • linkedin.com/in/an-nguyen',
@@ -158,6 +179,7 @@ export const SAMPLE_CV_DATA_VI = {
 };
 
 export const SAMPLE_CV_DATA_EN = {
+  dob: '08/15/1997',
   fullName: 'ALEXANDER MORGAN',
   headline: 'Senior Full-Stack Engineer / Solutions Architect',
   contact: 'alex.morgan@example.com • +1 (415) 555-0199 • San Francisco, CA • github.com/alexmorgan',
@@ -344,6 +366,15 @@ export function renderTemplateWithSampleData(html: string, lang: 'vi' | 'en' = '
 
     const contactEl = doc.querySelector('[data-cv-field="contact"]');
     if (contactEl) contactEl.textContent = data.contact;
+
+    // Ô ngày sinh và ô ảnh (thêm theo góp ý hội đồng): điền dữ liệu mẫu.
+    doc.querySelectorAll('.cv-dob').forEach((el) => {
+      el.textContent = data.dob;
+    });
+    doc.querySelectorAll('.cv-photo, .cv-avatar').forEach((el) => {
+      (el as HTMLElement).style.overflow = 'hidden';
+      el.innerHTML = SAMPLE_PHOTO_SVG;
+    });
 
     // 2. Fill summary
     fillSection(

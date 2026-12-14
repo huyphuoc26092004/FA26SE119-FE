@@ -8,6 +8,7 @@ import {
   getResumeTemplates,
   getGuestResumeTemplates,
   getLocalResumeTemplates,
+  getJobById,
   updateResume,
   type CvTemplate,
 } from '../../services/candidateService';
@@ -28,7 +29,15 @@ import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
 import { useTranslation } from '../../i18n';
 import { AiSuggest, StepTipsPanel } from './resume-builder/BuilderAssist';
 import { STEP_TIPS, stepChecks, type BuilderStep } from './resume-builder/builderTips';
-import { ContactFields, emailError, phoneError } from './resume-builder/ContactFields';
+import { ContactFields, dobError, emailError, phoneError } from './resume-builder/ContactFields';
+import {
+  applyProfileToCv,
+  getProfilePersonal,
+  personalFromCv,
+  samePersonal,
+  savePersonalToProfile,
+  syncPersonalToOtherResumes,
+} from '../../services/cvPersonalInfo';
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -66,8 +75,13 @@ const copy = {
     untitled: '(Chưa đặt tên)',
     present: 'Hiện tại',
     namePlaceholder: 'Họ và tên',
+    syncedFromProfile: 'Đã cập nhật thông tin cá nhân theo hồ sơ để khớp với các CV khác. Lưu CV để giữ thay đổi.',
+    syncedOthers: (n: number) => (n ? `Đã đồng bộ thông tin cá nhân sang ${n} CV khác.` : ''),
+    syncError: 'Đã lưu CV nhưng chưa đồng bộ được thông tin cá nhân sang hồ sơ / CV khác.',
+    jdSkills: 'Kỹ năng JD yêu cầu, bấm để thêm:',
+    jdFor: (title: string) => `CV cho vị trí: ${title}`,
     steps: {
-      personal: 'Liên hệ',
+      personal: 'Thông tin cá nhân',
       summary: 'Tóm tắt',
       experience: 'Kinh nghiệm',
       education: 'Học vấn',
@@ -77,7 +91,7 @@ const copy = {
       finish: 'Hoàn tất',
     },
     hints: {
-      personal: 'Thêm thông tin liên hệ cập nhật để nhà tuyển dụng và nhà chiêu mộ dễ dàng liên lạc với bạn.',
+      personal: 'Thông tin cá nhân lấy từ hồ sơ của bạn và dùng chung cho mọi CV. Sửa ở đây thì hồ sơ và các CV khác cũng được cập nhật khi lưu, nên họ tên, ngày sinh, ảnh luôn khớp nhau.',
       summary: '2–4 câu tóm tắt bạn là ai, thế mạnh chính và mục tiêu nghề nghiệp.',
       experience: 'Bắt đầu từ công việc gần nhất. Trong ô Mô tả, mỗi dòng là một gạch đầu dòng.',
       education: 'Trường, bằng cấp và chuyên ngành. GPA có thể bỏ trống.',
@@ -172,8 +186,13 @@ const copy = {
     untitled: '(Untitled)',
     present: 'Present',
     namePlaceholder: 'Your name',
+    syncedFromProfile: 'Personal details were updated from your profile to match your other CVs. Save the CV to keep them.',
+    syncedOthers: (n: number) => (n ? `Personal details synced to ${n} other CV${n > 1 ? 's' : ''}.` : ''),
+    syncError: 'The CV was saved, but personal details could not be synced to your profile / other CVs.',
+    jdSkills: 'Skills the JD asks for, click to add:',
+    jdFor: (title: string) => `CV for: ${title}`,
     steps: {
-      personal: 'Contact',
+      personal: 'Personal details',
       summary: 'Summary',
       experience: 'Experience',
       education: 'Education',
@@ -183,7 +202,7 @@ const copy = {
       finish: 'Finish',
     },
     hints: {
-      personal: 'Add up-to-date contact details so employers and recruiters can easily reach you.',
+      personal: 'Personal details come from your profile and are shared by all your CVs. Edits here update your profile and your other CVs when you save, so name, birth date and photo always match.',
       summary: '2–4 sentences on who you are, your main strengths and your goal.',
       experience: 'Start with your latest job. Each line in Description becomes a bullet.',
       education: 'School, degree and major. GPA is optional.',
@@ -358,7 +377,7 @@ function awardYearError(value: string | undefined, lang: 'vi' | 'en') {
 }
 
 function validateCv(cv: Partial<Resume>, lang: 'vi' | 'en') {
-  const contact = emailError(cv.email, lang) || phoneError(cv.phone, lang);
+  const contact = dobError(cv.dob, lang) || emailError(cv.email, lang) || phoneError(cv.phone, lang);
   if (contact) return { step: 'personal' as const, message: contact };
 
   for (const step of ['experience', 'education'] as const) {
@@ -600,8 +619,14 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     enabled: isEdit,
   });
 
+  // Thông tin cá nhân dùng chung (hồ sơ ứng viên) và JD mà CV này nhắm tới (?jobId=).
+  const jobId = guest ? null : searchParams.get('jobId');
+  const profileQuery = useQuery({ queryKey: ['profile-personal'], queryFn: getProfilePersonal, enabled: !guest, staleTime: 60_000 });
+  const jobQuery = useQuery({ queryKey: ['job', jobId], queryFn: () => getJobById(jobId!), enabled: Boolean(jobId), staleTime: 5 * 60_000 });
+  const targetJob = jobQuery.data;
+
   const [cv, setCv] = useState<Partial<Resume> | null>(
-    isEdit ? null : { ...blankCv(isVietnamese ? 'Vietnamese' : 'English'), ...guest?.initialCv },
+    guest ? { ...blankCv(isVietnamese ? 'Vietnamese' : 'English'), ...guest.initialCv } : null,
   );
   const [templateId, setTemplateId] = useState<string | undefined>(routeTemplateId);
   const [step, setStep] = useState(0);
@@ -612,13 +637,26 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
-  // CV có sẵn: nạp một lần khi dữ liệu về.
+  // Nạp CV một lần khi dữ liệu về; thông tin cá nhân luôn lấy theo hồ sơ.
+  const profile = profileQuery.data;
+  const jobReady = !jobId || !jobQuery.isPending;
   useEffect(() => {
-    if (resumeQuery.data && !cv) {
-      setCv({ ...blankCv(resumeQuery.data.language), ...resumeQuery.data });
+    if (cv || guest || !profile || !jobReady) return;
+    if (isEdit) {
+      if (!resumeQuery.data) return;
+      const loaded = { ...blankCv(resumeQuery.data.language), ...resumeQuery.data };
+      const merged = applyProfileToCv(loaded, profile);
+      setCv(merged);
+      if (!samePersonal(personalFromCv(loaded), personalFromCv(merged))) {
+        setDirty(true);
+        setNotice({ tone: 'ok', text: copy[toLanguageCode(merged.language)].syncedFromProfile });
+      }
       if (resumeQuery.data.templateId) setTemplateId((prev) => prev ?? resumeQuery.data!.templateId);
+      return;
     }
-  }, [resumeQuery.data, cv]);
+    const fresh = applyProfileToCv(blankCv(isVietnamese ? 'Vietnamese' : 'English'), profile);
+    setCv(targetJob ? { ...fresh, position: targetJob.title, name: `CV – ${targetJob.title}${targetJob.company ? ` – ${targetJob.company}` : ''}` } : fresh);
+  }, [resumeQuery.data, cv, guest, profile, jobReady, isEdit, targetJob, isVietnamese]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -639,12 +677,13 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
         ? renderTemplateWithResume(template.htmlContent, deferredCv, {
             lang: cvLang,
             namePlaceholder: c.namePlaceholder,
+            placeholders: true,
           })
         : '',
     [template, deferredCv, cvLang, c.namePlaceholder],
   );
 
-  if (templatesQuery.isLoading || (isEdit && resumeQuery.isLoading)) return <Loading />;
+  if (templatesQuery.isLoading || (isEdit && resumeQuery.isLoading) || (!guest && profileQuery.isLoading)) return <Loading />;
   if (templatesQuery.error || resumeQuery.error) return <ErrorState message={c.loadError} />;
   if (!template) return <ErrorState message={c.noTemplates} />;
   if (!cv) return <Loading />;
@@ -708,11 +747,24 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     try {
       const saved = isEdit ? await updateResume(resumeId!, payload) : await createResume(payload);
       setDirty(false);
+      // Thông tin cá nhân đổi so với hồ sơ: ghi vào hồ sơ rồi đồng bộ các CV khác.
+      let syncText = '';
+      const personal = personalFromCv(payload);
+      if (!samePersonal(personal, profile ?? {})) {
+        try {
+          await savePersonalToProfile(personal);
+          syncText = c.syncedOthers(await syncPersonalToOtherResumes(personal, saved.id));
+          queryClient.setQueryData(['profile-personal'], personal);
+          queryClient.invalidateQueries({ queryKey: ['profile'] });
+        } catch {
+          syncText = c.syncError;
+        }
+      }
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
       queryClient.setQueryData(['resume', saved.id], saved);
       if (asDraft) {
         setCv((prev) => ({ ...prev, name }));
-        setNotice({ tone: 'ok', text: c.saved });
+        setNotice({ tone: 'ok', text: [c.saved, syncText].filter(Boolean).join(' ') });
         if (!isEdit) navigate(`/candidate/resumes/${saved.id}/edit`, { replace: true });
       } else {
         if (backTo) queryClient.invalidateQueries({ queryKey: ['cvJobFit'] });
@@ -734,7 +786,12 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const renderStep = (key: StepKey = stepKey): ReactNode => {
     switch (key) {
       case 'personal':
-        return <ContactFields cv={cv} lang={cvLang} onChange={update} />;
+        return (
+          <>
+            {targetJob && <p className="mb-6 text-sm text-brand">{c.jdFor([targetJob.title, targetJob.company].filter(Boolean).join(' – '))}</p>}
+            <ContactFields cv={cv} lang={cvLang} onChange={update} />
+          </>
+        );
       case 'summary':
         return (
           <>
@@ -874,6 +931,26 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
             <div className="mt-1">
               <SkillInput skills={cv.skills ?? []} onChange={(skills) => update({ skills })} placeholder={f.skillPh} addLabel={f.add} />
             </div>
+            {targetJob && targetJob.skills.length > 0 && (
+              <div className="mt-6">
+                <p className="text-[13px] text-slate-500">{c.jdSkills}</p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {targetJob.skills
+                    .filter((s) => !(cv.skills ?? []).some((have) => have.toLowerCase() === s.toLowerCase()))
+                    .map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => update({ skills: [...(cv.skills ?? []), s] })}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-slate-300 px-3 py-1 text-[13px] text-ink transition-colors hover:border-ink"
+                      >
+                        <Plus size={13} aria-hidden="true" />
+                        {s}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
             <p className="mt-10 text-[13px] text-slate-500">{f.languages}</p>
             <ul className="mt-2 border-t border-border">
               {languages.items.map((l) => (

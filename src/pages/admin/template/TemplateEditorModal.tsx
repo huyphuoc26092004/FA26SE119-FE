@@ -27,6 +27,10 @@ import {
   renderTemplateWithSampleData,
 } from '../../../utils/resumeTemplatePreview';
 import { SEED_TEMPLATES, getTemplateTierOptions, templateTierCodes } from '../../../services/resumeTemplateAdminService';
+import { CV_TEMPLATE_LIBRARY } from '../../../services/cvTemplateLibrary';
+
+/** Mẫu dựng sẵn để chọn làm điểm bắt đầu: bộ mẫu theo ngành trước, rồi các mẫu cũ. */
+const PRESETS = [...CV_TEMPLATE_LIBRARY, ...SEED_TEMPLATES];
 
 interface TemplateEditorModalProps {
   template: ResumeTemplateAdmin | null; // null for Create, object for Edit
@@ -181,7 +185,7 @@ export function TemplateEditorModal({
 
   // Preset loader
   const handleApplyPreset = (presetId: string) => {
-    const selected = SEED_TEMPLATES.find((s) => s.id === presetId);
+    const selected = PRESETS.find((s) => s.id === presetId);
     if (!selected) return;
     if (
       htmlContent !== DEFAULT_STARTER_HTML &&
@@ -392,7 +396,7 @@ export function TemplateEditorModal({
                 <option value="" disabled>
                   -- Chọn mẫu dựng sẵn --
                 </option>
-                {SEED_TEMPLATES.map((seed) => (
+                {PRESETS.map((seed) => (
                   <option key={seed.id} value={seed.id}>
                     {seed.name}
                   </option>

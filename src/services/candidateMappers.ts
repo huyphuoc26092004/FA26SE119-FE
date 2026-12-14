@@ -483,6 +483,9 @@ export interface ProfileFrontendFields {
   linkedin?: string;
   github?: string;
   avatar?: string;
+  dob?: string;
+  address?: string;
+  contactEmail?: string;
   experienceLevel?: string;
   careerField?: string;
   preferredLocations?: string[];
@@ -515,6 +518,9 @@ export function toCandidateProfile(row: ApiRow, user?: { name?: string; email?: 
     linkedin: fe.linkedin,
     github: fe.github,
     avatar: fe.avatar,
+    dob: fe.dob,
+    address: fe.address,
+    contactEmail: fe.contactEmail,
     targetPosition: str(row.target_job_title),
     experienceLevel: fe.experienceLevel || years,
     employmentType: optStr(row.employment_type),
