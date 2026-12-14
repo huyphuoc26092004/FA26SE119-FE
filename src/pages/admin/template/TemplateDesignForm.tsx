@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react';
 import { fieldLabel, underlineInput } from '../../../components/admin/AdminKit';
 import {
   ACCENT_SWATCHES,
@@ -62,6 +63,16 @@ export function TemplateDesignForm({
   const set = (patch: Partial<TemplateDesign>) => onChange({ ...design, ...patch });
   const setSection = (index: number, patch: Partial<TemplateDesign['sections'][number]>) =>
     set({ sections: design.sections.map((s, i) => (i === index ? { ...s, ...patch } : s)) });
+  // Kéo thả để sắp xếp mục; mũi tên lên/xuống vẫn dùng được (bàn phím, màn hình cảm ứng).
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+  const moveTo = (from: number, to: number) => {
+    if (from === to) return;
+    const next = [...design.sections];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    set({ sections: next });
+  };
   const move = (index: number, by: -1 | 1) => {
     const next = [...design.sections];
     const target = index + by;
@@ -154,12 +165,47 @@ export function TemplateDesignForm({
       <fieldset>
         <legend className={fieldLabel}>Các mục và thứ tự</legend>
         <p className="mt-1 text-[11px] leading-5 text-slate-500">
-          Bỏ chọn để ẩn mục. Dùng mũi tên để đổi thứ tự, sửa tên mục ngay trong ô.
+          Bỏ chọn để ẩn mục. Kéo biểu tượng ⋮⋮ (hoặc dùng mũi tên) để đổi thứ tự, sửa tên mục ngay trong ô.
           {design.layout === 'sidebar' && ' Đánh dấu "Cột bên" để đưa mục sang cột màu.'}
         </p>
         <ol className="mt-2 divide-y divide-border rounded-lg border border-border bg-white">
           {design.sections.map((s, i) => (
-            <li key={s.key} className={`flex items-center gap-2 px-2.5 py-2 ${s.enabled ? '' : 'opacity-50'}`}>
+            <li
+              key={s.key}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (overIndex !== i) setOverIndex(i);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragIndex !== null) moveTo(dragIndex, i);
+                setDragIndex(null);
+                setOverIndex(null);
+              }}
+              onDragEnd={() => {
+                setDragIndex(null);
+                setOverIndex(null);
+              }}
+              className={`flex items-center gap-2 px-2.5 py-2 transition-colors ${s.enabled ? '' : 'opacity-50'} ${
+                dragIndex === i ? 'bg-slate-100' : ''
+              } ${overIndex === i && dragIndex !== null && dragIndex !== i ? 'bg-brand-50 shadow-[inset_0_2px_0_0_var(--color-brand,#256b42)]' : ''}`}
+            >
+              <span
+                draggable
+                onDragStart={(e) => {
+                  setDragIndex(i);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', s.key);
+                  const row = e.currentTarget.closest('li');
+                  if (row) e.dataTransfer.setDragImage(row, 12, 12);
+                }}
+                className="shrink-0 cursor-grab text-slate-400 active:cursor-grabbing"
+                title="Kéo để đổi thứ tự"
+                aria-hidden="true"
+              >
+                <GripVertical size={14} />
+              </span>
               <input
                 type="checkbox"
                 aria-label={`Hiện mục ${s.title}`}
