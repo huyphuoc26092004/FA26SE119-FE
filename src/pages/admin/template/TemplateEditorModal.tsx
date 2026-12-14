@@ -28,6 +28,10 @@ import {
 } from '../../../utils/resumeTemplatePreview';
 import { SEED_TEMPLATES, getTemplateTierOptions, templateTierCodes } from '../../../services/resumeTemplateAdminService';
 import { CV_TEMPLATE_LIBRARY } from '../../../services/cvTemplateLibrary';
+import { renderTemplateWithResume } from '../../../utils/resumeTemplateRender';
+import { templateKeywordLabels } from '../../../utils/templateMatching';
+import { SECTION_TITLES, defaultDesign, generateTemplateHtml, parseDesign, type TemplateDesign } from '../../../utils/templateDesign';
+import { TemplateDesignForm } from './TemplateDesignForm';
 
 /** Mẫu dựng sẵn để chọn làm điểm bắt đầu: bộ mẫu theo ngành trước, rồi các mẫu cũ. */
 const PRESETS = [...CV_TEMPLATE_LIBRARY, ...SEED_TEMPLATES];
@@ -167,18 +171,30 @@ export function TemplateEditorModal({
   const [htmlContent, setHtmlContent] = useState(
     initialHtmlContent ?? template?.html_content ?? DEFAULT_STARTER_HTML
   );
+  // Mẫu mới và mẫu do trình tạo sinh ra: sửa bằng form. Mẫu nhập từ tài liệu / HTML cũ: chế độ mã.
+  const [design, setDesign] = useState<TemplateDesign | null>(() => {
+    const source = initialHtmlContent ?? template?.html_content;
+    const lang = template?.language ?? 'vi';
+    return source ? parseDesign(source, lang) : defaultDesign(lang);
+  });
+  const mode: 'design' | 'code' = design ? 'design' : 'code';
+  const effectiveHtml = useMemo(() => (design ? generateTemplateHtml(design, language) : htmlContent), [design, language, htmlContent]);
 
   // Tab & Preview states
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
   const [previewLanguage, setPreviewLanguage] = useState<'vi' | 'en'>(language);
+  const [previewData, setPreviewData] = useState<'sample' | 'blank'>('sample');
 
   // Real-time validation
-  const validation = useMemo(() => validateTemplateHtml(htmlContent), [htmlContent]);
+  const validation = useMemo(() => validateTemplateHtml(effectiveHtml), [effectiveHtml]);
 
   // Rendered preview HTML
   const renderedPreview = useMemo(
-    () => renderTemplateWithSampleData(htmlContent, previewLanguage),
-    [htmlContent, previewLanguage]
+    () =>
+      previewData === 'sample'
+        ? renderTemplateWithSampleData(effectiveHtml, previewLanguage)
+        : renderTemplateWithResume(effectiveHtml, {}, { lang: previewLanguage, placeholders: true }),
+    [effectiveHtml, previewLanguage, previewData]
   );
 
   if (!isOpen) return null;
@@ -188,7 +204,6 @@ export function TemplateEditorModal({
     const selected = PRESETS.find((s) => s.id === presetId);
     if (!selected) return;
     if (
-      htmlContent !== DEFAULT_STARTER_HTML &&
       !window.confirm(`Bạn có chắc muốn áp dụng mẫu dựng sẵn "${selected.name}"? Nội dung soạn thảo hiện tại sẽ được thay thế.`)
     ) {
       return;
@@ -199,6 +214,27 @@ export function TemplateEditorModal({
     setLanguage(selected.language);
     setPreviewLanguage(selected.language);
     setHtmlContent(selected.html_content);
+    setDesign(parseDesign(selected.html_content, selected.language));
+  };
+
+  /** Đổi ngôn ngữ: tiêu đề mục đang là mặc định thì đổi theo ngôn ngữ mới. */
+  const changeLanguage = (next: TemplateLanguage) => {
+    if (design) {
+      setDesign({
+        ...design,
+        sections: design.sections.map((sec) =>
+          sec.title === SECTION_TITLES[language][sec.key] ? { ...sec, title: SECTION_TITLES[next][sec.key] } : sec,
+        ),
+      });
+    }
+    setLanguage(next);
+    setPreviewLanguage(next);
+  };
+
+  const switchToDesign = () => {
+    if (window.confirm('Chuyển sang thiết kế bằng form? Bố cục HTML hiện tại sẽ được thay bằng bố cục tạo từ form.')) {
+      setDesign(defaultDesign(language));
+    }
   };
 
   // Insert slot snippet at cursor
@@ -246,14 +282,14 @@ export function TemplateEditorModal({
       description: description.trim(),
       active,
       trialEnabled,
-      htmlContent,
+      htmlContent: effectiveHtml,
       allowedTierCodes: tierCodes,
     });
   };
 
   return (
     <Modal
-      title={isEditing ? `Chỉnh sửa: ${template?.name}` : 'Tạo mới mẫu CV HTML'}
+      title={isEditing ? `Chỉnh sửa: ${template?.name}` : 'Tạo mẫu CV mới'}
       eyebrow="Quản lý thư viện mẫu CV"
       onClose={onClose}
       width="max-w-6xl"
@@ -307,20 +343,23 @@ export function TemplateEditorModal({
               type="text"
               value={careerPath}
               onChange={(e) => setCareerPath(e.target.value)}
-              placeholder="VD: CNTT, Kinh doanh, Quản trị..."
+              maxLength={150}
+              placeholder="VD: Kế toán, Kiểm toán, Accountant, Finance"
               className={underlineInput}
             />
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">
+              Từ khoá ngành, cách nhau bằng dấu phẩy. Hệ thống so các từ này với chức danh, kỹ năng và mô tả của JD để gợi ý mẫu cho ứng viên.
+              {templateKeywordLabels(careerPath).length > 0 && (
+                <span className="block text-slate-700">Từ khoá: {templateKeywordLabels(careerPath).join(' · ')}</span>
+              )}
+            </p>
           </div>
 
           <div>
             <label className={fieldLabel}>Ngôn ngữ mẫu *</label>
             <select
               value={language}
-              onChange={(e) => {
-                const l = e.target.value as TemplateLanguage;
-                setLanguage(l);
-                setPreviewLanguage(l);
-              }}
+              onChange={(e) => changeLanguage(e.target.value as TemplateLanguage)}
               className={underlineSelect}
             >
               <option value="vi">Tiếng Việt (vi)</option>
@@ -369,6 +408,72 @@ export function TemplateEditorModal({
           </fieldset>
         </div>
 
+        {mode === 'design' && design && (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
+            <div>
+              <div className="mb-5 flex flex-wrap items-center gap-2 text-xs">
+                <BookmarkCheck size={14} className="text-brand" />
+                <span className="font-medium text-slate-600">Bắt đầu từ mẫu có sẵn:</span>
+                <select
+                  onChange={(e) => {
+                    if (e.target.value) {
+                      handleApplyPreset(e.target.value);
+                      e.target.value = '';
+                    }
+                  }}
+                  defaultValue=""
+                  className="cursor-pointer rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                >
+                  <option value="" disabled>
+                    -- Chọn mẫu --
+                  </option>
+                  {PRESETS.filter((p) => parseDesign(p.html_content)).map((seed) => (
+                    <option key={seed.id} value={seed.id}>
+                      {seed.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <TemplateDesignForm design={design} lang={language} onChange={setDesign} />
+            </div>
+            <div className="min-w-0">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-slate-600">Xem trước A4, cập nhật ngay khi chỉnh</span>
+                <select
+                  aria-label="Kiểu xem trước"
+                  value={previewData}
+                  onChange={(e) => setPreviewData(e.target.value as 'sample' | 'blank')}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-800"
+                >
+                  <option value="blank">Ô trống cho ứng viên</option>
+                  <option value="sample">Dữ liệu ứng viên mẫu</option>
+                </select>
+              </div>
+              <div className="overflow-hidden rounded-lg border border-slate-300 bg-[#e2e8f0] p-4">
+                <div className="mx-auto shadow-[0_10px_30px_rgba(0,0,0,0.12)]" style={{ width: 794 * 0.62, height: 1123 * 0.62 }}>
+                  <iframe
+                    title="Xem trước mẫu"
+                    srcDoc={renderedPreview}
+                    sandbox="allow-same-origin"
+                    style={{ width: 794, height: 1123, transform: 'scale(0.62)', transformOrigin: 'top left' }}
+                    className="block border-0 bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {mode === 'code' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <span>Mẫu này được nhập từ tài liệu hoặc viết bằng HTML nên chỉ sửa được ở dạng mã. Bạn có thể chuyển sang thiết kế bằng form.</span>
+            <button type="button" onClick={switchToDesign} className="cursor-pointer rounded-full bg-ink px-3 py-1.5 font-medium text-white">
+              Thiết kế lại bằng form
+            </button>
+          </div>
+        )}
+
+        {mode === 'code' && (<>
         {/* Middle: Slot Fast-Insertion Toolbar & Preset Templates */}
         <div className="rounded-xl border border-border bg-white p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
@@ -462,7 +567,16 @@ export function TemplateEditorModal({
           <div className="flex items-center gap-3">
             {activeTab === 'preview' && (
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-500">Dữ liệu mẫu:</span>
+                <select
+                  aria-label="Kiểu xem trước"
+                  value={previewData}
+                  onChange={(e) => setPreviewData(e.target.value as 'sample' | 'blank')}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-xs text-slate-800"
+                >
+                  <option value="sample">Dữ liệu ứng viên mẫu</option>
+                  <option value="blank">Ô trống cho ứng viên</option>
+                </select>
+                <span className="text-slate-500">Ngôn ngữ:</span>
                 <select
                   value={previewLanguage}
                   onChange={(e) => setPreviewLanguage(e.target.value as 'vi' | 'en')}
@@ -589,6 +703,7 @@ export function TemplateEditorModal({
             </div>
           </div>
         )}
+        </>)}
       </form>
     </Modal>
   );
