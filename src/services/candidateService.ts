@@ -310,6 +310,59 @@ export async function createResume(data: Partial<Resume>): Promise<Resume> {
   return data.status === 'Draft' ? created : confirmResume(created.id);
 }
 
+export interface AiResumeInput {
+  /** Ghi chú tự do của ứng viên về kinh nghiệm, dự án, kỹ năng. */
+  notes?: string;
+  careerGoal?: string;
+  targetJob?: Pick<Job, 'title' | 'company' | 'skills'>;
+}
+
+/** Lấy lại các ô ứng viên đã nhập mà AI không trả về (GPA, địa điểm, link…), ghép theo khoá của từng mục. */
+function keepEntered<T extends object>(built: T[] | undefined, own: T[] | undefined, keyOf: (item: T) => string, fields: (keyof T)[]): T[] | undefined {
+  if (!built?.length) return own;
+  const norm = (item: T) => keyOf(item).trim().toLowerCase();
+  return built.map((item) => {
+    const source = own?.find((entry) => norm(entry) === norm(item));
+    const missing = source ? fields.filter((field) => !item[field] && source[field]) : [];
+    return missing.reduce((next, field) => ({ ...next, [field]: source![field] }), item);
+  });
+}
+
+/**
+ * Soạn CV bằng AI; backend tạo luôn một CV mới ở trạng thái cần kiểm tra.
+ * - Các mục gửi ở cấp ngoài, không bọc trong `structured_data`: nếu bọc, model trả kết quả cũng bị bọc và BE báo 502.
+ * - Không gửi ảnh, ngày sinh và thông tin liên hệ: ảnh là data URL rất nặng, còn lại không cần để viết nội dung.
+ * - Ghi chú không gửi qua `raw_content` vì PDF in trường đó khi CV thiếu phần tóm tắt.
+ */
+export async function buildResumeWithAi(cv: Partial<Resume>, input: AiResumeInput): Promise<Resume> {
+  const { structured_data, ...base } = toResumeWrite(cv);
+  const { summary, position, experience, education, projects, certifications, skills } = structured_data as ApiRow;
+  const lists = { experience, education, projects, certifications, skills, languages: cv.languages, awards: cv.awards };
+  const { data } = await apiClient.post<ApiRow>(
+    '/resumes/build',
+    {
+      ...base,
+      summary,
+      position,
+      ...Object.fromEntries(Object.entries(lists).filter(([, list]) => Array.isArray(list) && list.length)),
+      target_job: input.targetJob && { title: input.targetJob.title, company: input.targetJob.company, skills: input.targetJob.skills },
+      career_goal: input.careerGoal || undefined,
+      candidate_notes: input.notes || undefined,
+    },
+    { timeout: 600_000 },
+  );
+  const built = toResume(data);
+  return {
+    ...built,
+    summary: built.summary || cv.summary,
+    experience: keepEntered(built.experience, cv.experience, (e) => `${e.company}|${e.startDate}`, ['location']),
+    education: keepEntered(built.education, cv.education, (e) => e.school, ['gpa']),
+    projects: keepEntered(built.projects, cv.projects, (p) => p.name, ['link', 'role']),
+    certifications: keepEntered(built.certifications, cv.certifications, (x) => x.name, ['link', 'issuer', 'date']),
+    skills: built.skills?.length ? built.skills : cv.skills ?? [],
+  };
+}
+
 /** Sửa CV; backend đưa CV về REVIEW_REQUIRED khi nội dung đổi nên xác nhận lại ngay. */
 export async function updateResume(id: string, updates: Partial<Resume>): Promise<Resume> {
   const updated = toResume(await apiClient.patch<ApiRow>(`/resumes/${id}`, toResumeWrite(updates)).then((res) => res.data));

@@ -147,6 +147,8 @@ export function authErrorMessage(error: unknown, fallback: string): string {
     if (error.response.status === 409 && error.config?.url?.startsWith('/auth/register'))
       return 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.';
     if (data?.errors?.length) return data.errors.join('\n');
+    const lockedTier = /^This CV template is not available in your current subscription package \((.+)\)$/.exec(data?.detail ?? '')?.[1];
+    if (lockedTier) return `Gói ${lockedTier} của bạn chưa dùng được mẫu CV này. Hãy chọn mẫu khác hoặc nâng cấp gói.`;
     if (data?.detail) return knownMessages[data.detail] ?? data.detail;
   }
   return error instanceof Error ? error.message : fallback;

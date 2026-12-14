@@ -1,8 +1,9 @@
-import { useDeferredValue, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Plus, X } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  buildResumeWithAi,
   createResume,
   getResumeById,
   getResumeTemplates,
@@ -28,6 +29,7 @@ import { ResumePaper } from '../../components/resume/ResumePaper';
 import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
 import { useTranslation } from '../../i18n';
 import { AiSuggest, StepTipsPanel } from './resume-builder/BuilderAssist';
+import { AiBuildPanel } from './resume-builder/AiBuildPanel';
 import { STEP_TIPS, stepChecks, type BuilderStep } from './resume-builder/builderTips';
 import { ContactFields, dobError, emailError, phoneError } from './resume-builder/ContactFields';
 import {
@@ -70,6 +72,9 @@ const copy = {
     guestTemplate: 'Đăng ký để dùng thêm mẫu',
     loadError: 'Không tải được CV hoặc mẫu CV.',
     saveError: 'Không lưu được CV.',
+    aiBuilt: 'AI đã soạn xong CV. Kiểm tra lại từng phần rồi bấm Lưu CV.',
+    aiBuildError: 'AI chưa soạn được CV. Vui lòng thử lại.',
+    aiUndo: 'Lấy lại nội dung cũ',
     noTemplates: 'Chưa có mẫu CV nào đang bật. Hãy nhờ quản trị viên bật ít nhất một mẫu.',
     remove: 'Xoá',
     untitled: '(Chưa đặt tên)',
@@ -181,6 +186,9 @@ const copy = {
     guestTemplate: 'Sign up for more templates',
     loadError: 'Could not load the CV or templates.',
     saveError: 'Could not save the CV.',
+    aiBuilt: 'Your AI-written CV is ready. Check each section, then save it.',
+    aiBuildError: 'AI could not write the CV. Please try again.',
+    aiUndo: 'Restore my text',
     noTemplates: 'No CV templates are enabled. Ask an admin to enable at least one.',
     remove: 'Remove',
     untitled: '(Untitled)',
@@ -635,6 +643,16 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const [pageCount, setPageCount] = useState(1);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [building, setBuilding] = useState(false);
+  const [buildError, setBuildError] = useState<string>();
+  const [beforeAi, setBeforeAi] = useState<Partial<Resume> | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   // Nạp CV một lần khi dữ liệu về; thông tin cá nhân luôn lấy theo hồ sơ.
@@ -774,6 +792,54 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
       setNotice({ tone: 'error', text: authErrorMessage(error, c.saveError) });
     } finally {
       setSaving(false);
+    }
+  };
+
+  // AI tạo CV mới trên backend; giữ lại thông tin cá nhân và các mục AI không viết, rồi mở CV đó để kiểm tra.
+  const buildWithAi = async (input: { notes: string; careerGoal: string }) => {
+    if (issue) {
+      goTo(issueStep);
+      setOpenItem(issue.id ?? null);
+      setBuildError(issue.message);
+      return;
+    }
+    const own = cleanCv(cv);
+    const position = own.position?.trim() || targetJob?.title;
+    const name = own.name?.trim() || [position, own.fullName?.trim()].filter(Boolean).join(' – ') || (cvLang === 'en' ? 'New CV' : 'CV mới');
+    const draft: Partial<Resume> = { ...own, name, position, templateId: template.source === 'api' ? template.id : undefined };
+    setBuilding(true);
+    setBuildError(undefined);
+    setNotice(null);
+    try {
+      const built = await buildResumeWithAi(draft, { ...input, targetJob });
+      const merged: Partial<Resume> = {
+        ...draft,
+        id: built.id,
+        position: position || built.position,
+        summary: built.summary,
+        experience: built.experience,
+        education: built.education,
+        projects: built.projects,
+        certifications: built.certifications,
+        skills: built.skills,
+        status: 'Draft',
+      };
+      // Ghi lại phần ghép để rời trang cũng không mất; lỗi thì người dùng vẫn lưu được bằng nút Lưu.
+      const stored = await updateResume(built.id, merged).catch(() => null);
+      queryClient.invalidateQueries({ queryKey: ['resumes'] });
+      queryClient.setQueryData(['resume', built.id], stored ?? built);
+      if (!mounted.current) return;
+      setBeforeAi(cv);
+      setCv(merged);
+      setDirty(!stored);
+      setOpenItem(null);
+      setNotice({ tone: 'ok', text: c.aiBuilt });
+      const query = searchParams.toString();
+      navigate(`/candidate/resumes/${built.id}/edit${query ? `?${query}` : ''}`, { replace: true });
+    } catch (error) {
+      setBuildError(authErrorMessage(error, c.aiBuildError));
+    } finally {
+      setBuilding(false);
     }
   };
 
@@ -1107,15 +1173,38 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
           ) : (
             dirty && <span className="hidden text-sm text-slate-500 sm:inline">{c.unsaved}</span>
           )}
-          <button type="button" onClick={() => save(true)} disabled={saving} className={`${textLink} text-ink`}>
+          {beforeAi && (
+            <button
+              type="button"
+              onClick={() => {
+                update(beforeAi);
+                setBeforeAi(null);
+              }}
+              disabled={saving}
+              className={`${textLink} text-ink`}
+            >
+              {c.aiUndo}
+            </button>
+          )}
+          <button type="button" onClick={() => save(true)} disabled={saving || building} className={`${textLink} text-ink`}>
             {c.saveDraft}
           </button>
-          <button type="button" onClick={() => save(false)} disabled={saving} className={primaryButton}>
+          <button type="button" onClick={() => save(false)} disabled={saving || building} className={primaryButton}>
             {saving ? c.saving : c.save}
           </button>
         </div>
         )}
       </div>
+
+      {!guest && !isEdit && (
+        <AiBuildPanel
+          lang={cvLang}
+          hasFacts={[cv.experience, cv.education, cv.projects, cv.skills].some((list) => list?.length)}
+          building={building}
+          error={buildError}
+          onBuild={buildWithAi}
+        />
+      )}
 
       {/* Mobile switch */}
       <div className="mt-6 flex border-b border-border lg:hidden" role="tablist">
@@ -1133,7 +1222,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
         ))}
       </div>
 
-      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-[clamp(2rem,4vw,4rem)] lg:mt-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div inert={building} className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-[clamp(2rem,4vw,4rem)] lg:mt-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* Form */}
         <section className={mobileView === 'edit' ? '' : 'hidden lg:block'} aria-label={c.edit}>
           <p className="text-sm text-brand">{isEdit ? c.editLabel : c.newLabel}</p>
