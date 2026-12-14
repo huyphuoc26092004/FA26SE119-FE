@@ -31,6 +31,7 @@ const copy = {
   vi: {
     firstName: 'Tên',
     lastName: 'Họ',
+    dob: 'Ngày sinh',
     position: 'Chức danh mong muốn',
     positionPh: 'Software Engineer',
     positionHelp: 'Chức danh này hiển thị trên CV và được dùng khi chọn CV này làm nguồn gợi ý việc làm. Hãy nhập tên vị trí cụ thể, ví dụ “Frontend Developer”. Chức danh quá chung hoặc lệch với hướng ứng tuyển có thể làm gợi ý kém phù hợp.',
@@ -47,6 +48,7 @@ const copy = {
   en: {
     firstName: 'First name',
     lastName: 'Last name',
+    dob: 'Date of birth',
     position: 'Desired job title',
     positionPh: 'Software Engineer',
     positionHelp: 'This title appears on your CV and is used when this CV is selected for job recommendations. Enter a specific title, such as “Frontend Developer”. A broad or unrelated title may lead to less relevant suggestions.',
@@ -61,6 +63,18 @@ const copy = {
     countryPh: 'Vietnam',
   },
 };
+
+/** Ngày sinh hợp lệ: không ở tương lai và ứng viên từ 15 đến 80 tuổi. */
+export function dobError(value: string | undefined, lang: 'vi' | 'en') {
+  const text = value?.trim();
+  if (!text) return;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  const year = match ? Number(match[1]) : NaN;
+  const now = new Date().getFullYear();
+  if (!match || Number.isNaN(Date.parse(text)) || year > now - 15 || year < now - 80) {
+    return lang === 'vi' ? 'Nhập ngày sinh hợp lệ (từ 15 đến 80 tuổi).' : 'Enter a valid date of birth (age 15 to 80).';
+  }
+}
 
 /** "Nguyễn Minh Quang" → họ "Nguyễn Minh", tên "Quang" (từ cuối là tên). */
 export function splitName(fullName = '') {

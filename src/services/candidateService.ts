@@ -15,6 +15,7 @@ import { apiClient } from './apiClient';
 import { authErrorMessage } from './authService';
 import { pending } from './apiPending';
 import { SEED_TEMPLATES } from './resumeTemplateAdminService';
+import { CV_TEMPLATE_LIBRARY } from './cvTemplateLibrary';
 import { getGuestTemplateRows } from './guestService';
 import {
   type ApiRow,
@@ -285,7 +286,7 @@ const toTemplate = (row: ApiRow, source: CvTemplate['source']): CvTemplate => ({
   });
 
 /** Mẫu có sẵn trong FE, dùng khi backend chưa có mẫu nào. */
-export const getLocalResumeTemplates = (): CvTemplate[] => SEED_TEMPLATES.map((t) => toTemplate(t as unknown as ApiRow, 'local'));
+export const getLocalResumeTemplates = (): CvTemplate[] => [...CV_TEMPLATE_LIBRARY, ...SEED_TEMPLATES].map((t) => toTemplate(t as unknown as ApiRow, 'local'));
 
 /** Mẫu cho khách dùng thử: GET /guest/templates (không cần đăng nhập). */
 export async function getGuestResumeTemplates(): Promise<CvTemplate[]> {
@@ -432,6 +433,9 @@ export async function updateCandidateProfile(updates: Partial<CandidateProfile>)
         linkedin: next.linkedin,
         github: next.github,
         avatar: next.avatar,
+        dob: next.dob,
+        address: next.address,
+        contactEmail: next.contactEmail,
         experienceLevel: next.experienceLevel,
         careerField: next.careerField,
         preferredLocations: next.preferredLocations,

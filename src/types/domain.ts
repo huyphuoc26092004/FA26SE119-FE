@@ -26,6 +26,12 @@ export interface CandidateProfile {
   linkedin?: string;
   github?: string;
   avatar?: string;
+  /** Ngày sinh (yyyy-mm-dd), dùng chung cho mọi CV. */
+  dob?: string;
+  /** Địa chỉ liên hệ ghi trên CV (khác nơi muốn làm việc `location`). */
+  address?: string;
+  /** Email liên hệ ghi trên CV; trống thì dùng email tài khoản. */
+  contactEmail?: string;
   targetPosition: string;
   experienceLevel: string;
   employmentType?: string;

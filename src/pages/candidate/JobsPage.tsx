@@ -1,6 +1,6 @@
-import { useEffect, useState, useMemo, type CSSProperties } from 'react';
+import { useEffect, useState, useMemo, type CSSProperties, type MouseEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Bookmark, Check, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
 import {
   getJobs,
@@ -124,6 +124,21 @@ export default function JobsPage() {
   const getJobDetailUrl = (id: string) => isCandidate
     ? `/candidate/jobs/${id}${selectedResumeId ? `?cvId=${encodeURIComponent(selectedResumeId)}` : '?basis=CAREER_PROFILE'}`
     : `/jobs/${id}`;
+  const navigate = useNavigate();
+  // Clicking anywhere on a job row opens its details, except on the row's own
+  // links/buttons or while the user is selecting text.
+  const openJobFromRow = (event: MouseEvent<HTMLElement>, id: string) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('a, button, input, select, textarea, label, [role="button"]')) return;
+    if (window.getSelection()?.toString()) return;
+    const url = getJobDetailUrl(id);
+    if (event.metaKey || event.ctrlKey) {
+      window.open(url, '_blank', 'noopener');
+      return;
+    }
+    navigate(url);
+  };
 
   // Tabs: 'all' | 'recommended' | 'saved' | 'applied'
   const [activeTab, setActiveTab] = useState<'all' | 'recommended' | 'saved' | 'applied'>('all');
@@ -741,7 +756,12 @@ export default function JobsPage() {
                   };
 
                   return (
-                    <li key={job.id} className="jd-item -mx-3 rounded-xl px-3 py-6 hover:bg-ink/[0.03]" style={jdDelay(Math.min(index % 20, 12) * 45)}>
+                    <li
+                      key={job.id}
+                      onClick={(event) => openJobFromRow(event, job.id)}
+                      className="jd-item group/job -mx-3 cursor-pointer rounded-xl px-3 py-6 transition-colors hover:bg-ink/[0.03]"
+                      style={jdDelay(Math.min(index % 20, 12) * 45)}
+                    >
                       <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_10rem] lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_10rem] lg:gap-8">
                         {/* Title, company, description */}
                         <div className="min-w-0">
@@ -749,7 +769,7 @@ export default function JobsPage() {
                             {isRecommended && <span className="font-medium tabular-nums text-brand">#{index + 1}</span>}
                             <Link
                               to={getJobDetailUrl(job.id)}
-                              className="text-[clamp(1.125rem,1.3vw,1.375rem)] font-medium leading-snug text-ink transition hover:text-brand"
+                              className="text-[clamp(1.125rem,1.3vw,1.375rem)] font-medium leading-snug text-ink transition group-hover/job:text-brand hover:text-brand"
                             >
                               {job.title}
                             </Link>

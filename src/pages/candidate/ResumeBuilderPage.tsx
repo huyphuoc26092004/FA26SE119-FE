@@ -8,6 +8,7 @@ import {
   generateTailoredResume,
   getGeneration,
   getGenerationCandidate,
+  getJobById,
   getResumeById,
   getResumeTemplates,
   getGuestResumeTemplates,
@@ -591,6 +592,12 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   // Mở từ trang Độ phù hợp CV: lưu xong quay lại đó để chấm lại.
   const [searchParams] = useSearchParams();
   const generationId = guest ? undefined : searchParams.get('generation') || undefined;
+  const targetJobId = !guest && !isEdit && !generationId ? searchParams.get('jobId') : null;
+  const targetJobQuery = useQuery({
+    queryKey: ['job', targetJobId],
+    queryFn: () => getJobById(targetJobId!),
+    enabled: !!targetJobId,
+  });
   const preparing = !!generationId && !isEdit;
   const { busy: aiBusy } = useCandidateAi();
   const generationQuery = useQuery({
@@ -660,6 +667,16 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   }, [candidateQuery.data, draftCv]);
 
   useEffect(() => {
+    const job = targetJobQuery.data;
+    if (!job) return;
+    setCv((current) => current ? {
+      ...current,
+      position: current.position || job.title,
+      name: current.name || `CV – ${[job.title, job.company].filter(Boolean).join(' – ')}`,
+    } : current);
+  }, [targetJobQuery.data]);
+
+  useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', warn);
@@ -686,6 +703,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
         ? renderTemplateWithResume(template.htmlContent, deferredCv, {
             lang: cvLang,
             namePlaceholder: c.namePlaceholder,
+            placeholders: true,
           })
         : '',
     [template, deferredCv, cvLang, c.namePlaceholder],

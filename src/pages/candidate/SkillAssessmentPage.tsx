@@ -1240,6 +1240,7 @@ function SkillLevelRow({ name, level, label, meaning, title, cv }: { name: strin
   );
 }
 
+
 const normSkill = (name: string) => name.trim().toLocaleLowerCase().replace(/\s+/g, ' ');
 
 const fitSkillStyles = {
