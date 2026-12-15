@@ -16,11 +16,18 @@ const copy = {
   vi: {
     back: 'CV của tôi',
     pageLabel: 'Tạo CV mới',
-    jobQuestion: 'Bạn đã có việc muốn ứng tuyển chưa?',
+    jobQuestion: 'Bạn đã có việc',
+    jobQuestionTail: 'muốn ứng tuyển chưa?',
+    chooserIntro: 'Chọn cách bắt đầu phù hợp với bạn. Cả hai cách đều dẫn tới cùng một trình soạn CV, bạn đổi mẫu lúc nào cũng được.',
     hasJob: 'Có, chọn việc làm',
-    hasJobDetail: 'AI phân tích mô tả công việc và gợi ý mẫu CV phù hợp.',
+    hasJobDetail: 'Phân tích mô tả công việc và gợi ý mẫu CV phù hợp.',
+    hasJobMeta: 'Mẫu hợp ngành được xếp trước · chức danh điền sẵn',
+    hasJobCta: 'Chọn việc làm',
     noJob: 'Chưa, xem mẫu CV',
     noJobDetail: 'Xem các mẫu được dùng nhiều và tự điền CV.',
+    noJobMeta: 'Mẫu tiếng Việt và tiếng Anh · xem trước trực tiếp',
+    noJobCta: 'Xem mẫu CV',
+    haveFile: 'Đã có sẵn file CV?',
     popular: 'Được dùng nhiều',
     changeChoice: 'Quay lại chọn cách tạo CV',
     headline: 'Chọn một mẫu.',
@@ -46,11 +53,18 @@ const copy = {
   en: {
     back: 'My CVs',
     pageLabel: 'New CV',
-    jobQuestion: 'Do you have a job you want to apply for?',
+    jobQuestion: 'Do you have a job',
+    jobQuestionTail: 'you want to apply for?',
+    chooserIntro: 'Pick the way to start that suits you. Both lead to the same CV editor, and you can switch templates any time.',
     hasJob: 'Yes, choose a job',
-    hasJobDetail: 'AI analyzes the job description and recommends suitable CV templates.',
+    hasJobDetail: 'Analyze the job description and get suitable CV templates.',
+    hasJobMeta: 'Fitting templates first · job title prefilled',
+    hasJobCta: 'Choose a job',
     noJob: 'Not yet, browse templates',
     noJobDetail: 'Browse frequently used templates and fill in your CV.',
+    noJobMeta: 'Vietnamese and English templates · live preview',
+    noJobCta: 'Browse templates',
+    haveFile: 'Already have a CV file?',
     popular: 'Frequently used',
     changeChoice: 'Back to CV creation options',
     headline: 'Pick a template.',
@@ -87,27 +101,59 @@ export default function ResumeTemplatePickerPage() {
 
   if (params.get('mode') === 'templates' || params.has('jobId')) return <ResumeTemplateCatalog />;
 
+  const options = [
+    { to: '/candidate/resumes/ai-builder', title: c.hasJob, detail: c.hasJobDetail, meta: c.hasJobMeta, cta: c.hasJobCta },
+    { to: '/candidate/resumes/create?mode=templates', title: c.noJob, detail: c.noJobDetail, meta: c.noJobMeta, cta: c.noJobCta },
+  ];
+
   return (
-    <div className="w-full max-w-3xl pb-12">
+    <div className="w-full max-w-[min(100%,72rem)] pb-[clamp(2rem,5vw,4rem)]">
       <Link to="/candidate/resumes" className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-brand">
         <ArrowLeft size={15} aria-hidden="true" />
         {c.back}
       </Link>
-      <h1 className="mt-8 text-3xl font-medium text-ink sm:text-4xl">{c.jobQuestion}</h1>
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        {[
-          { to: '/candidate/resumes/ai-builder', title: c.hasJob, detail: c.hasJobDetail },
-          { to: '/candidate/resumes/create?mode=templates', title: c.noJob, detail: c.noJobDetail },
-        ].map(({ to, title, detail }) => (
-          <Link key={to} to={to} className="rounded-lg border border-border bg-white p-5 hover:border-brand">
-            <span className="flex items-center justify-between gap-3 font-medium text-ink">
-              {title}
-              <ArrowRight size={16} aria-hidden="true" />
-            </span>
-            <span className="mt-2 block text-sm leading-6 text-slate-600">{detail}</span>
-          </Link>
+
+      <header className="mt-6">
+        <p className="text-sm text-brand">{c.pageLabel}</p>
+        <h1 className="mt-[clamp(1.25rem,3vw,2rem)] text-[clamp(2.25rem,5vw,4.25rem)] font-normal leading-[1.08] tracking-[-0.03em] text-ink">
+          {c.jobQuestion}
+          <span className="block text-brand">{c.jobQuestionTail}</span>
+        </h1>
+        <p className="mt-[clamp(1.25rem,2.5vw,1.75rem)] max-w-[40rem] text-[clamp(1rem,1.3vw,1.125rem)] leading-8 text-slate-600">
+          {c.chooserIntro}
+        </p>
+      </header>
+
+      <ol className="mt-[clamp(2.5rem,5vw,3.75rem)] border-t border-border">
+        {options.map(({ to, title, detail, meta, cta }, index) => (
+          <li key={to} className="border-b border-border">
+            <Link
+              to={to}
+              className="group grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 gap-y-4 py-[clamp(1.5rem,3vw,2.25rem)] sm:grid-cols-[4rem_minmax(0,1fr)_auto] sm:items-center"
+            >
+              <span className="pt-1.5 text-sm tabular-nums text-slate-400 sm:self-start">{String(index + 1).padStart(2, '0')}</span>
+              <span className="min-w-0">
+                <span className="block text-[clamp(1.5rem,2.6vw,2rem)] font-normal leading-tight tracking-[-0.02em] text-ink transition-colors duration-150 group-hover:text-brand">
+                  {title}
+                </span>
+                <span className="mt-2 block max-w-[36rem] text-[15px] leading-7 text-slate-600">{detail}</span>
+                <span className="mt-1 block text-sm text-slate-500">{meta}</span>
+              </span>
+              <span className="col-start-2 inline-flex w-fit items-center gap-2 rounded-full border border-ink px-5 py-2.5 text-sm font-medium text-ink transition-colors duration-150 group-hover:bg-ink group-hover:text-white sm:col-start-3">
+                {cta}
+                <ArrowRight size={15} aria-hidden="true" className="transition-transform duration-150 group-hover:translate-x-0.5" />
+              </span>
+            </Link>
+          </li>
         ))}
-      </div>
+      </ol>
+
+      <p className="mt-8 text-[15px] text-slate-600">
+        {c.haveFile}{' '}
+        <Link to="/candidate/resumes/upload" className={`${textLink} text-[15px] text-ink`}>
+          {c.uploadLink}
+        </Link>
+      </p>
     </div>
   );
 }
