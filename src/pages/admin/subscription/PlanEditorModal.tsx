@@ -41,10 +41,8 @@ interface PlanEditorModalProps {
 }
 
 const AVAILABLE_MODELS = [
-  { id: 'gemini-1.5-flash', name: 'Gemini 1.5 Flash (Nhanh & Tối ưu)' },
-  { id: 'gemini-1.5-pro', name: 'Gemini 1.5 Pro (Lập luận sâu & Đa ngữ cảnh)' },
-  { id: 'text-embedding-004', name: 'Text Embedding 004 (Vector ngữ nghĩa)' },
-  { id: 'gpt-4o', name: 'OpenAI GPT-4o (Dự phòng)' },
+  { id: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen (Trợ lý AI và đánh giá)' },
+  { id: 'gemini-embedding-001', name: 'Gemini Embedding 001 (Vector ngữ nghĩa)' },
 ];
 
 export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
@@ -90,10 +88,8 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
   const [consultantDiscountPercent, setConsultantDiscountPercent] = useState<number>(
     initialPlan?.consultantDiscountPercent ?? 15
   );
-  const [apiRateLimitRPM, setApiRateLimitRPM] = useState<number>(initialPlan?.apiRateLimitRPM ?? 30);
-  const [apiRateLimitTPM, setApiRateLimitTPM] = useState<number>(initialPlan?.apiRateLimitTPM ?? 150000);
   const [supportedModels, setSupportedModels] = useState<string[]>(
-    initialPlan?.supportedModels ?? ['gemini-1.5-flash', 'gemini-1.5-pro']
+    initialPlan?.supportedModels ?? AVAILABLE_MODELS.map(({ id }) => id)
   );
   const [prioritySupport, setPrioritySupport] = useState<boolean>(initialPlan?.prioritySupport ?? false);
   const [highlight, setHighlight] = useState<boolean>(initialPlan?.highlight ?? false);
@@ -113,7 +109,6 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
 
   const handleToggleModel = (modelId: string) => {
     if (supportedModels.includes(modelId)) {
-      if (supportedModels.length === 1) return; // Keep at least one
       setSupportedModels(supportedModels.filter((m) => m !== modelId));
     } else {
       setSupportedModels([...supportedModels, modelId]);
@@ -163,8 +158,6 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
           coverLetterGenLimit: 0,
           mockInterviewLimit: 0,
           consultantDiscountPercent: 0,
-          apiRateLimitRPM: 0,
-          apiRateLimitTPM: 0,
           supportedModels: [],
           prioritySupport,
           highlight,
@@ -194,8 +187,6 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
           mockInterviewLimit:
             mockInterviewLimit === 'unlimited' ? 'unlimited' : Number(mockInterviewLimit),
           consultantDiscountPercent: Number(consultantDiscountPercent),
-          apiRateLimitRPM: Number(apiRateLimitRPM),
-          apiRateLimitTPM: Number(apiRateLimitTPM),
           supportedModels,
           prioritySupport,
           highlight,
@@ -371,7 +362,7 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
                 <input
                   type="number"
                   min="0"
-                  step="10000"
+                  step="1"
                   value={yearlyPriceVND}
                   onChange={(e) => setYearlyPriceVND(Number(e.target.value))}
                   className={`${underlineInput} tabular-nums`}
@@ -381,7 +372,7 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
                 <input
                   type="number"
                   min="1000"
-                  step="5000"
+                  step="1"
                   value={tokenMonthlyQuota}
                   onChange={(e) => setTokenMonthlyQuota(Number(e.target.value))}
                   className={`${underlineInput} tabular-nums`}
@@ -416,29 +407,8 @@ export const PlanEditorModal: React.FC<PlanEditorModalProps> = ({
             </section>
 
             <section>
-              <SubHead title="04  API & mô hình" />
-              <div className="mt-5 grid gap-x-8 gap-y-5 sm:grid-cols-2">
-                <Field label="Giới hạn RPM (request / phút)">
-                  <input
-                    type="number"
-                    min="1"
-                    value={apiRateLimitRPM}
-                    onChange={(e) => setApiRateLimitRPM(Number(e.target.value))}
-                    className={`${underlineInput} tabular-nums`}
-                  />
-                </Field>
-                <Field label="Giới hạn TPM (token / phút)">
-                  <input
-                    type="number"
-                    min="1000"
-                    step="5000"
-                    value={apiRateLimitTPM}
-                    onChange={(e) => setApiRateLimitTPM(Number(e.target.value))}
-                    className={`${underlineInput} tabular-nums`}
-                  />
-                </Field>
-              </div>
-              <p className={`${fieldLabel} mt-6`}>Mô hình được phép dùng (giữ ít nhất 1)</p>
+              <SubHead title="04  Mô hình AI" />
+              <p className={`${fieldLabel} mt-6`}>Mô hình được phép dùng (tùy chọn)</p>
               <div className="mt-1 grid border-t border-border sm:grid-cols-2 sm:gap-x-8">
                 {AVAILABLE_MODELS.map((m) => (
                   <CheckBox

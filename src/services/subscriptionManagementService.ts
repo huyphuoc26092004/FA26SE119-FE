@@ -44,8 +44,6 @@ function toAdminPlan(row: ApiRow, quotas: ApiRow[], index: number): AdminSubscri
     // Backend chưa trả số người đang dùng từng gói.
     activeSubscribersCount: 0,
     mrrVND: 0,
-    apiRateLimitRPM: 0,
-    apiRateLimitTPM: 0,
     supportedModels: [],
     prioritySupport: false,
     createdAt: formatDateTime(row.created_at),
