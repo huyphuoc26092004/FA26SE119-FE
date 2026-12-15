@@ -22,8 +22,6 @@ export interface AdminSubscriptionPlan {
   sortOrder: number;
   activeSubscribersCount: number;
   mrrVND: number;
-  apiRateLimitRPM: number;
-  apiRateLimitTPM: number;
   supportedModels: string[];
   prioritySupport: boolean;
   createdAt?: string;

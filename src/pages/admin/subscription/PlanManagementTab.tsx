@@ -248,7 +248,6 @@ export const PlanManagementTab: React.FC<PlanManagementTabProps> = ({
                       ['Token AI', `${plan.tokenMonthlyQuota.toLocaleString('vi-VN')} / tháng`],
                       ['Trích xuất CV', limitText(plan.cvParsingLimit, 'CV / tháng')],
                       ['Đối sánh việc', limitText(plan.cvJobFitLimit, 'lượt / tháng')],
-                      ['Giới hạn API', `${plan.apiRateLimitRPM} RPM · ${(plan.apiRateLimitTPM / 1000).toFixed(0)}k TPM`],
                       ['Giảm giá tư vấn', `${plan.consultantDiscountPercent}%`],
                     ].map(([k, v]) => (
                       <div key={k} className="flex items-baseline justify-between gap-4 border-b border-border py-2.5">
@@ -305,7 +304,6 @@ export const PlanManagementTab: React.FC<PlanManagementTabProps> = ({
                     <p className="mt-0.5 text-[13px] text-slate-600">
                       <span className={tagClass(statusTone(plan.status))}>{STATUS_LABEL[plan.status]}</span>
                       {plan.badge && ` · ${plan.badge}`}
-                      {!isTopup && ` · ${plan.apiRateLimitRPM} RPM · ${(plan.apiRateLimitTPM / 1000).toFixed(0)}k TPM`}
                     </p>
                     <p className="mt-1 text-[13px] text-slate-600 md:hidden">
                       {priceText(plan.monthlyPriceVND)} {isTopup ? '(lần nạp)' : '(tháng)'} · {plan.activeSubscribersCount.toLocaleString('vi-VN')} {isTopup ? 'lượt nạp' : 'thuê bao'}
