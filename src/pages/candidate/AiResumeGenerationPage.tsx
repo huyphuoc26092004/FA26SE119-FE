@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, FileText } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, FileText, Upload } from 'lucide-react';
 import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTasks';
-import { Button } from '../../components/ui';
 import { boxedPicker, JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
 import { selectableJobs } from './cv-job-fit/jobSelection';
 import { ResumePaper } from '../../components/resume/ResumePaper';
@@ -29,7 +28,14 @@ const fields = {
   other_requirements: ['Yêu cầu khác', 'Other requirements'],
 } as const;
 
-const control = 'w-full rounded-control border border-border bg-surface px-3.5 py-2.5 text-sm text-ink';
+// Hàng đánh số 01–03, ngăn bằng đường kẻ mảnh như các trang ứng viên khác.
+const row = 'grid min-w-0 grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 gap-y-4 border-b border-border py-[clamp(1.5rem,3vw,2rem)] md:grid-cols-[4rem_14rem_minmax(0,1fr)] md:gap-x-6';
+const rowNum = 'pt-0.5 text-sm tabular-nums text-slate-400';
+const rowLabel = 'text-[15px] font-medium text-ink';
+const textLink =
+  'inline-flex items-center gap-1 border-b border-current pb-px text-sm transition-colors duration-150 hover:text-brand cursor-pointer';
+const primaryButton =
+  'inline-flex min-h-11 items-center justify-center gap-3 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-brand-800 disabled:pointer-events-none disabled:opacity-50 cursor-pointer';
 
 export default function AiResumeGenerationPage() {
   const { isVietnamese: vi } = useTranslation();
@@ -85,142 +91,232 @@ export default function AiResumeGenerationPage() {
   const selectJob = jobs.find(job => job.id === jobId);
   const jobLabel = tr('Công việc', 'Job');
 
+  const canSubmit = !(busy || analyze.isPending || extract.isPending || (source === 'job' ? !selectJob : !jdText.trim()));
+  const sourceOptions = [
+    { key: 'job' as const, label: tr('Việc làm có sẵn', 'Existing job'), hint: tr('Chọn từ tin tuyển dụng trên hệ thống', 'Pick a posting on the platform') },
+    { key: 'custom' as const, label: tr('JD của bạn', 'Your own JD'), hint: tr('Tải tệp hoặc dán nội dung JD', 'Upload a file or paste the JD') },
+  ];
+  const langOptions = [
+    { key: 'vi' as const, label: 'Tiếng Việt' },
+    { key: 'en' as const, label: 'English' },
+  ];
+
   return (
-    <main className="w-full max-w-6xl pb-12">
-      <Link to="/candidate/resumes" className="text-sm text-brand underline underline-offset-4">{tr('CV của tôi', 'My CVs')}</Link>
-      <h1 className="mt-5 text-3xl font-medium text-ink sm:text-4xl">{tr('Tạo CV theo mô tả công việc', 'Create a CV for a job description')}</h1>
-      {error && <p role="alert" className="mt-4 whitespace-pre-line text-sm text-danger">{error}</p>}
+    <main className="w-full max-w-[min(100%,72rem)] pb-[clamp(2rem,5vw,4rem)]">
+      <Link to="/candidate/resumes" className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-brand">
+        <ArrowLeft size={15} aria-hidden="true" />
+        {tr('CV của tôi', 'My CVs')}
+      </Link>
+
+      <header className="mt-6">
+        <p className="text-sm text-brand">{tr('Tạo CV mới', 'New CV')}</p>
+        <h1 className="mt-[clamp(1.25rem,3vw,2rem)] text-[clamp(2.25rem,5vw,4.25rem)] font-normal leading-[1.08] tracking-[-0.03em] text-ink">
+          {tr('Tạo CV theo', 'Build a CV for')}
+          <span className="block text-brand">{tr('mô tả công việc.', 'a job description.')}</span>
+        </h1>
+        <p className="mt-[clamp(1.25rem,2.5vw,1.75rem)] max-w-[40rem] text-[clamp(1rem,1.3vw,1.125rem)] leading-8 text-slate-600">
+          {sessionId
+            ? tr('Đây là các yêu cầu đọc được từ JD. Chọn một mẫu bên dưới để bắt đầu soạn CV.', 'These are the requirements read from the JD. Pick a template below to start your CV.')
+            : tr('Chọn tin tuyển dụng hoặc dán JD của bạn. Hệ thống đọc yêu cầu công việc rồi xếp các mẫu CV hợp nhất lên đầu.', 'Pick a job posting or paste your own JD. The requirements are read and the best-fitting CV templates are ranked first.')}
+        </p>
+      </header>
+
+      {error && <p role="alert" className="mt-8 whitespace-pre-line border-y border-danger/30 py-3 text-sm text-danger">{error}</p>}
+
       {!sessionId ? (
-        <form className="mt-7 max-w-3xl space-y-5" onSubmit={event => {
+        <form className="mt-[clamp(2.5rem,5vw,3.75rem)] border-t border-border" onSubmit={event => {
           event.preventDefault();
-          if (busy || analyze.isPending || extract.isPending || (source === 'job' ? !selectJob : !jdText.trim())) return;
+          if (!canSubmit) return;
           setError('');
           analyze.mutate({ language, ...(source === 'job' ? { jobId } : { jdText: jdText.trim() }) });
         }}>
-          <fieldset className="flex flex-wrap gap-3">
-            <legend className="mb-2 text-sm font-medium text-ink">{tr('Nguồn mô tả công việc', 'Job description source')}</legend>
-            <label className="rounded-lg border border-border px-4 py-3 text-sm"><input type="radio" className="mr-2" checked={source === 'job'} onChange={() => { setSource('job'); setError(''); }} />{tr('Việc làm có sẵn', 'Existing job')}</label>
-            <label className="rounded-lg border border-border px-4 py-3 text-sm"><input type="radio" className="mr-2" checked={source === 'custom'} onChange={() => { setSource('custom'); setError(''); }} />{tr('JD của bạn', 'Custom JD')}</label>
-          </fieldset>
-          {source === 'job' ? (
-            <div className="space-y-3">
-              <div className="max-w-xl">
-                <p className="text-sm text-slate-600">{jobLabel}</p>
-                {savedJobs.isError && (
-                  <button type="button" className="mt-2 text-sm text-danger underline" onClick={() => void savedJobs.refetch()}>
-                    {tr('Không tải được danh sách đã lưu. Thử lại', 'Could not load saved jobs. Retry')}
-                  </button>
-                )}
-                <div className={`mt-1.5 ${boxedPicker}`}>
-                  {(jobList.isLoading && jobs.length === 0) || savedJobs.isLoading ? (
-                    <p role="status" className="flex h-11 items-center rounded-lg border border-border bg-white px-4 text-sm text-slate-500">
-                      {tr('Đang tải việc làm…', 'Loading jobs…')}
-                    </p>
-                  ) : (
-                    <JobPicker jobs={jobs} activity={activity} selectedId={jobId} onSelect={setJobId} c={vi ? jobPickerCopy.vi : jobPickerCopy.en} label={jobLabel} />
+          {/* 01 Nguồn JD */}
+          <div className={row} role="radiogroup" aria-labelledby="jd-source-label">
+              <span className={rowNum}>01</span>
+              <span id="jd-source-label" className={rowLabel}>{tr('Nguồn mô tả công việc', 'Job description source')}</span>
+            <div className="grid gap-3 sm:grid-cols-2 col-start-2 md:col-start-3">
+              {sourceOptions.map(option => (
+                <label key={option.key} className={`cursor-pointer border-b-2 pb-3 transition-colors ${source === option.key ? 'border-ink' : 'border-border hover:border-slate-400'}`}>
+                  <input type="radio" name="jd-source" className="sr-only" checked={source === option.key} onChange={() => { setSource(option.key); setError(''); }} />
+                  <span className={`flex items-center gap-2.5 text-[15px] font-medium ${source === option.key ? 'text-ink' : 'text-slate-500'}`}>
+                    <span aria-hidden="true" className={`grid size-4 place-items-center rounded-full border ${source === option.key ? 'border-brand' : 'border-slate-400'}`}>
+                      {source === option.key && <span className="size-2 rounded-full bg-brand" />}
+                    </span>
+                    {option.label}
+                  </span>
+                  <span className="mt-1 block pl-[1.625rem] text-sm text-slate-500">{option.hint}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* 02 Công việc hoặc nội dung JD */}
+          <div className={row}>
+            <span className={rowNum}>02</span>
+            <span className={rowLabel}>{source === 'job' ? jobLabel : tr('Nội dung JD', 'JD content')}</span>
+            <div className="min-w-0 col-start-2 md:col-start-3">
+              {source === 'job' ? (
+                <div className="space-y-4">
+                  {savedJobs.isError && (
+                    <button type="button" className={`${textLink} text-danger`} onClick={() => void savedJobs.refetch()}>
+                      {tr('Không tải được danh sách đã lưu. Thử lại', 'Could not load saved jobs. Retry')}
+                    </button>
                   )}
-                </div>
-              </div>
-              {jobList.isError && <button type="button" className="text-sm text-danger underline" onClick={() => void jobList.refetch()}>{tr('Không tải được danh sách. Thử lại', 'Could not load jobs. Retry')}</button>}
-              {selectJob && (
-                <section className="rounded-xl border border-border bg-surface">
-                  <div className="flex flex-wrap items-start justify-between gap-4 p-4 sm:p-5">
-                    <div className="min-w-0 flex-1">
-                      <h2 className="flex items-center gap-2 text-xs font-medium text-brand">
-                        <FileText size={15} aria-hidden="true" />
+                  <div className={boxedPicker}>
+                    {(jobList.isLoading && jobs.length === 0) || savedJobs.isLoading ? (
+                      <p role="status" className="flex h-11 items-center rounded-lg border border-border bg-white px-4 text-sm text-slate-500">
+                        {tr('Đang tải việc làm…', 'Loading jobs…')}
+                      </p>
+                    ) : (
+                      <JobPicker jobs={jobs} activity={activity} selectedId={jobId} onSelect={setJobId} c={vi ? jobPickerCopy.vi : jobPickerCopy.en} label={jobLabel} />
+                    )}
+                  </div>
+                  {jobList.isError && <button type="button" className={`${textLink} text-danger`} onClick={() => void jobList.refetch()}>{tr('Không tải được danh sách. Thử lại', 'Could not load jobs. Retry')}</button>}
+                  {selectJob && (
+                    <section className="border-l-2 border-brand pl-5">
+                      <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.08em] text-brand">
+                        <FileText size={14} aria-hidden="true" />
                         {tr('Tin tuyển dụng đã chọn', 'Selected job posting')}
-                      </h2>
-                      <h3 className="mt-1.5 break-words text-lg font-medium leading-snug text-ink">{selectJob.title}</h3>
+                      </p>
+                      <h2 className="mt-2 break-words text-xl font-normal leading-snug tracking-[-0.01em] text-ink">{selectJob.title}</h2>
                       <p className="mt-1 text-sm leading-6 text-slate-600">
                         {[selectJob.company, selectJob.location, selectJob.salary].filter(Boolean).join(' · ')}
                       </p>
-                    </div>
-                    <Link
-                      to={`/candidate/jobs/${selectJob.id}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border border-border px-4 text-sm font-medium text-ink hover:border-brand hover:text-brand"
-                    >
-                      {tr('Xem chi tiết công việc', 'View job details')}
-                      <ArrowUpRight size={15} aria-hidden="true" />
-                    </Link>
-                  </div>
-                  <div className="border-t border-border px-4 py-3.5 sm:px-5">
-                    <h4 className="text-sm font-medium text-ink">{tr('Trích đoạn mô tả công việc', 'Job description excerpt')}</h4>
-                    <p className="mt-1 line-clamp-3 break-words text-sm leading-6 text-slate-600">
-                      {selectJob.description || tr('Tin tuyển dụng chưa có trích đoạn để xem trước.', 'This posting has no preview excerpt.')}
-                    </p>
-                    <p className="mt-2 text-xs leading-5 text-slate-600">
-                      {tr('Trích từ tin tuyển dụng', 'Excerpt from the job posting')}
-                      {selectJob.externalSource?.sourceName && ` · ${selectJob.externalSource.sourceName}`}.
-                      {' '}{tr('AI sẽ phân tích nội dung đầy đủ của tin này.', 'AI will analyze the full posting.')}
-                    </p>
-                  </div>
-                </section>
+                      <p className="mt-3 line-clamp-3 break-words text-sm leading-6 text-slate-600">
+                        {selectJob.description || tr('Tin tuyển dụng chưa có trích đoạn để xem trước.', 'This posting has no preview excerpt.')}
+                      </p>
+                      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+                        <Link to={`/candidate/jobs/${selectJob.id}`} target="_blank" rel="noopener noreferrer" className={`${textLink} text-ink`}>
+                          {tr('Xem chi tiết công việc', 'View job details')}
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        </Link>
+                        <span className="text-xs text-slate-500">
+                          {tr('Hệ thống phân tích toàn bộ nội dung tin', 'The full posting is analyzed')}
+                          {selectJob.externalSource?.sourceName && ` · ${selectJob.externalSource.sourceName}`}
+                        </span>
+                      </div>
+                    </section>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  <label className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 border border-dashed border-slate-300 px-4 py-4 text-sm transition-colors hover:border-ink">
+                    <Upload size={16} aria-hidden="true" className="text-slate-500" />
+                    <span className="text-ink">{extract.isPending ? tr('Đang đọc tệp…', 'Extracting text…') : tr('Tải JD lên', 'Upload a JD')}</span>
+                    <span className="text-slate-500">{tr('PDF hoặc DOCX, tối đa 10 MB', 'PDF or DOCX, up to 10 MB')}</span>
+                    <input type="file" className="sr-only" accept=".pdf,.docx" disabled={extract.isPending || analyze.isPending} onChange={event => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) { setError(''); extract.mutate(file); }
+                    }} />
+                  </label>
+                  {extract.isPending && <p role="status" className="sr-only">{tr('Đang đọc tệp…', 'Extracting text…')}</p>}
+                  <label className="block">
+                    <span className="text-sm text-slate-600">{tr('Dán hoặc chỉnh sửa nội dung JD trước khi phân tích', 'Paste or edit the JD before analysis')}</span>
+                    <textarea className="mt-2 w-full resize-y border border-border bg-white px-4 py-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" rows={12} required maxLength={30_000} value={jdText} onChange={event => setJdText(event.target.value)} />
+                    <span className="mt-1 block text-right text-xs tabular-nums text-slate-400">{jdText.length.toLocaleString()} / 30.000</span>
+                  </label>
+                </div>
               )}
             </div>
-          ) : (
-            <div className="space-y-3">
-              <label className="block space-y-1 text-sm"><span>{tr('Tải JD lên (PDF hoặc DOCX, tối đa 10 MB)', 'Upload a JD (PDF or DOCX, up to 10 MB)')}</span>
-                <input type="file" className={control} accept=".pdf,.docx" disabled={extract.isPending || analyze.isPending} onChange={event => {
-                  const file = event.target.files?.[0];
-                  event.target.value = '';
-                  if (file) { setError(''); extract.mutate(file); }
-                }} />
-              </label>
-              {extract.isPending && <p role="status" className="text-sm">{tr('Đang đọc tệp…', 'Extracting text…')}</p>}
-              <label className="block space-y-1 text-sm"><span>{tr('Dán hoặc chỉnh sửa nội dung JD trước khi phân tích', 'Paste or edit the JD before analysis')}</span>
-                <textarea className={control} rows={12} required maxLength={30_000} value={jdText} onChange={event => setJdText(event.target.value)} />
-              </label>
+          </div>
+
+          {/* 03 Ngôn ngữ CV */}
+          <div className={row} role="radiogroup" aria-labelledby="cv-language-label">
+              <span className={rowNum}>03</span>
+              <span id="cv-language-label" className={rowLabel}>{tr('Ngôn ngữ CV', 'CV language')}</span>
+            <div className="flex gap-6 col-start-2 md:col-start-3">
+              {langOptions.map(option => (
+                <label key={option.key} className={`-mb-px cursor-pointer border-b-2 pb-2 text-[15px] transition-colors ${language === option.key ? 'border-ink text-ink' : 'border-transparent text-slate-500 hover:text-ink'}`}>
+                  <input type="radio" name="cv-language" className="sr-only" checked={language === option.key} onChange={() => setLanguage(option.key)} />
+                  {option.label}
+                </label>
+              ))}
             </div>
-          )}
-          <label className="block max-w-xs space-y-1 text-sm"><span>{tr('Ngôn ngữ CV', 'CV language')}</span>
-            <select className={control} value={language} onChange={event => setLanguage(event.target.value === 'en' ? 'en' : 'vi')}>
-              <option value="vi">Tiếng Việt</option><option value="en">English</option>
-            </select>
-          </label>
-          <Button type="submit" disabled={busy || analyze.isPending || extract.isPending || (source === 'job' ? !selectJob : !jdText.trim())}>
-            {analyze.isPending ? tr('Đang phân tích JD và xếp hạng mẫu…', 'Analyzing the JD and ranking templates…') : tr('Phân tích JD', 'Analyze JD')}
-          </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 pt-8 md:pl-[5.5rem]">
+            <button type="submit" className={primaryButton} disabled={!canSubmit}>
+              {analyze.isPending ? tr('Đang phân tích JD và xếp hạng mẫu…', 'Analyzing the JD and ranking templates…') : tr('Phân tích JD', 'Analyze JD')}
+              {!analyze.isPending && <ArrowRight size={16} aria-hidden="true" />}
+            </button>
+            {!canSubmit && !analyze.isPending && (
+              <p className="text-sm text-slate-500">
+                {source === 'job' ? tr('Chọn một công việc để tiếp tục.', 'Choose a job to continue.') : tr('Dán nội dung JD để tiếp tục.', 'Paste a JD to continue.')}
+              </p>
+            )}
+          </div>
         </form>
       ) : (
-        <section className="mt-7 space-y-5">
-          <button type="button" className="text-sm text-brand underline underline-offset-4" onClick={() => { setError(''); setParams({}); }}>
+        <section className="mt-[clamp(2.5rem,5vw,3.75rem)]">
+          <button type="button" className={`${textLink} text-ink`} onClick={() => { setError(''); setParams({}); }}>
+            <ArrowLeft size={14} aria-hidden="true" />
             {tr('Đổi mô tả công việc', 'Change job description')}
           </button>
-          {session.isPending && <p role="status" className="text-sm">{tr('Đang tải bản phân tích…', 'Loading the analysis…')}</p>}
-          {session.isError && <p role="alert" className="text-sm text-danger">{authErrorMessage(session.error, tr('Không tải được phiên tạo CV.', 'Could not load the CV session.'))}</p>}
+          {session.isPending && <p role="status" className="mt-6 text-sm text-slate-500">{tr('Đang tải bản phân tích…', 'Loading the analysis…')}</p>}
+          {session.isError && <p role="alert" className="mt-6 text-sm text-danger">{authErrorMessage(session.error, tr('Không tải được phiên tạo CV.', 'Could not load the CV session.'))}</p>}
           {analyzed && <>
-            <div className="rounded-xl border border-border bg-surface p-5">
-              <h2 className="text-xl font-medium text-ink">{str(analyzed.analysis.job_title) || tr('Yêu cầu công việc', 'Job requirements')}</h2>
-              {str(analyzed.analysis.company) && <p className="mt-1 text-sm text-slate-600">{str(analyzed.analysis.company)}</p>}
-              <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+            <div className="mt-6 border-t border-border pt-6">
+              <p className="text-sm text-brand">{tr('Yêu cầu công việc', 'Job requirements')}</p>
+              <h2 className="mt-2 text-[clamp(1.5rem,2.6vw,2rem)] font-normal leading-tight tracking-[-0.02em] text-ink">{str(analyzed.analysis.job_title) || tr('Yêu cầu công việc', 'Job requirements')}</h2>
+              {str(analyzed.analysis.company) && <p className="mt-1 text-[15px] text-slate-600">{str(analyzed.analysis.company)}</p>}
+              <dl className="mt-6 border-t border-border">
                 {Object.entries(fields).map(([key, label]) => {
                   const value = Array.isArray(analyzed.analysis[key]) ? texts(analyzed.analysis[key]).join(' · ') : str(analyzed.analysis[key]);
-                  return value ? <div key={key}><dt className="font-medium">{label[vi ? 0 : 1]}</dt><dd className="mt-1 text-slate-600">{value}</dd></div> : null;
+                  return value ? (
+                    <div key={key} className="grid gap-1 border-b border-border py-4 text-sm md:grid-cols-[14rem_minmax(0,1fr)] md:gap-6">
+                      <dt className="text-slate-500">{label[vi ? 0 : 1]}</dt>
+                      <dd className="leading-6 text-ink">{value}</dd>
+                    </div>
+                  ) : null;
                 })}
               </dl>
-              <details className="mt-4 text-sm"><summary className="cursor-pointer text-brand">{tr('Xem JD dùng để phân tích', 'View the analyzed JD')}</summary><p className="mt-2 whitespace-pre-wrap text-slate-600">{analyzed.jdText}</p></details>
+              <details className="mt-4 text-sm">
+                <summary className="cursor-pointer text-brand hover:text-ink">{tr('Xem JD dùng để phân tích', 'View the analyzed JD')}</summary>
+                <p className="mt-3 max-w-[48rem] whitespace-pre-wrap leading-6 text-slate-600">{analyzed.jdText}</p>
+              </details>
             </div>
-            <h2 className="text-2xl font-medium text-ink">{tr('Chọn mẫu CV đề xuất', 'Choose a recommended CV template')}</h2>
+
+            <div className="mt-[clamp(2.5rem,5vw,3.75rem)] flex flex-wrap items-end justify-between gap-4 border-b border-border pb-3">
+              <h2 className="text-[clamp(1.5rem,2.6vw,2rem)] font-normal leading-tight tracking-[-0.02em] text-ink">{tr('Chọn mẫu CV đề xuất', 'Choose a recommended CV template')}</h2>
+              {!analyzed.resumeId && analyzed.templates.length > 0 && (
+                <p className="text-sm text-slate-500">{tr(`${analyzed.templates.length} mẫu phù hợp`, `${analyzed.templates.length} matching templates`)}</p>
+              )}
+            </div>
             {analyzed.resumeId ? (
-              <Link className="text-sm text-brand underline" to={`/candidate/resumes/${analyzed.resumeId}/edit?generation=${analyzed.id}`}>
+              <Link className={`${primaryButton} mt-6`} to={`/candidate/resumes/${analyzed.resumeId}/edit?generation=${analyzed.id}`}>
                 {tr('Mở CV đã tạo', 'Open generated CV')}
+                <ArrowRight size={16} aria-hidden="true" />
               </Link>
             ) : <>
-              {analyzed.templates.length === 0 && <p role="status" className="text-sm text-slate-600">{tr('Không còn mẫu phù hợp. Hãy phân tích lại JD.', 'No recommended templates are still available. Analyze the JD again.')}</p>}
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {analyzed.templates.map(template => (
-                  <article key={template.id} className="min-w-0 rounded-xl border border-border bg-surface p-4">
-                    <ResumePaper html={renderTemplateWithSampleData(template.htmlContent, analyzed.language)} title={template.name} className="max-h-72 overflow-hidden" />
-                    <h3 className="mt-3 text-lg font-medium">{template.name}</h3>
-                    {template.description && <p className="mt-1 text-sm text-slate-600">{template.description}</p>}
-                    <Button className="mt-3" disabled={choose.isPending} onClick={() => { setError(''); choose.mutate(template.id); }}>
-                      {tr('Dùng mẫu này', 'Use this template')}
-                    </Button>
-                  </article>
+              {analyzed.templates.length === 0 && <p role="status" className="mt-6 text-[15px] text-slate-600">{tr('Không còn mẫu phù hợp. Hãy phân tích lại JD.', 'No recommended templates are still available. Analyze the JD again.')}</p>}
+              <ul className="mt-8 grid gap-x-[clamp(1.25rem,2.5vw,2rem)] gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
+                {analyzed.templates.map((template, index) => (
+                  <li key={template.id} className="min-w-0">
+                    <button
+                      type="button"
+                      disabled={choose.isPending}
+                      onClick={() => { setError(''); choose.mutate(template.id); }}
+                      className="group block w-full cursor-pointer text-left disabled:cursor-wait"
+                      aria-label={`${tr('Dùng mẫu này', 'Use this template')}: ${template.name}`}
+                    >
+                      <div className={`relative overflow-hidden border bg-white transition-colors group-hover:border-ink ${index === 0 ? 'border-brand' : 'border-border'}`}>
+                        {index === 0 && <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{tr('Hợp nhất', 'Best fit')}</span>}
+                        <div className="aspect-[210/297] overflow-hidden">
+                          <ResumePaper html={renderTemplateWithSampleData(template.htmlContent, analyzed.language)} title={template.name} />
+                        </div>
+                        <span className="pointer-events-none absolute inset-x-4 bottom-4 inline-flex translate-y-2 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white opacity-0 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
+                          {tr('Dùng mẫu này', 'Use this template')}
+                          <ArrowRight size={15} aria-hidden="true" />
+                        </span>
+                      </div>
+                      <p className="mt-4 text-sm tabular-nums text-slate-400">#{index + 1}</p>
+                      <p className="mt-1 text-[15px] font-medium leading-6 text-ink group-hover:text-brand">{template.name}</p>
+                      {template.description && <p className="mt-1 text-sm leading-6 text-slate-500">{template.description}</p>}
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </>}
           </>}
         </section>
