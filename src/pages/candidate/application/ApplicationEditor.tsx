@@ -1,6 +1,6 @@
 import { forwardRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ListOrdered, PenLine, Wand2 } from 'lucide-react';
+import { Check, Copy, Download, ListOrdered, Mail, PenLine, Printer, Wand2 } from 'lucide-react';
 import type { ApplicationContentType, ApplicationLanguage } from '../../../types/domain';
 import { countWords } from '../../../services/applicationService';
 import { useTranslation } from '../../../i18n';
@@ -56,7 +56,9 @@ const copy = {
     copied: 'Đã sao chép',
     txt: 'Tải .txt',
     print: 'In / lưu PDF',
-    mail: 'Mở bằng ứng dụng email',
+    mail: 'Mở email',
+    to: 'Gửi tới',
+    recruiter: 'Bộ phận tuyển dụng',
     fit: 'Xem độ phù hợp CV – công việc',
     subjectLabel: 'Tiêu đề',
   },
@@ -95,6 +97,8 @@ const copy = {
     txt: 'Download .txt',
     print: 'Print / save PDF',
     mail: 'Open in email app',
+    to: 'To',
+    recruiter: 'Hiring team',
     fit: 'View CV–job fit',
     subjectLabel: 'Subject',
   },
@@ -124,6 +128,9 @@ function starterOutline(
     ? `Kính gửi Anh/Chị phụ trách tuyển dụng ${org},\n\nTôi là ${me}, xin ứng tuyển vị trí ${role}.\n\n[1–2 câu về kinh nghiệm phù hợp nhất với vị trí]\n\nTôi xin gửi kèm CV để Anh/Chị tham khảo. Cảm ơn Anh/Chị đã dành thời gian.\n\nTrân trọng,\n${me}\n[Số điện thoại] · [Email]`
     : `Kính gửi Anh/Chị phụ trách tuyển dụng,\n\nTôi viết thư này để ứng tuyển vị trí ${role} tại ${org}. [Vì sao bạn quan tâm đến công ty và vị trí]\n\n[Kinh nghiệm 1 trong CV khớp với yêu cầu, kèm kết quả]\n\n[Kinh nghiệm 2 / dự án thể hiện kỹ năng được yêu cầu]\n\n[Điều bạn có thể đóng góp cho nhóm]\n\nTôi rất mong có cơ hội được trao đổi thêm. Cảm ơn Anh/Chị đã xem xét hồ sơ.\n\nTrân trọng,\n${me}\n[Số điện thoại] · [Email]`;
 }
+
+const ghostBtn =
+  'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] transition-colors duration-150 hover:bg-ink/[0.05] hover:text-ink disabled:pointer-events-none disabled:opacity-40 cursor-pointer';
 
 const textLink =
   'inline-flex items-center gap-1 border-b border-current pb-px text-[13px] transition-colors duration-150 hover:text-brand disabled:pointer-events-none disabled:opacity-40 cursor-pointer';
@@ -196,66 +203,77 @@ export const ApplicationEditor = forwardRef<HTMLTextAreaElement, ApplicationEdit
 
   return (
     <div>
-      {/* Khung soạn thư: nền trắng như tờ giấy, viền và bóng nhẹ để nổi khỏi nền trang */}
-      <div className="mt-5 overflow-hidden rounded-2xl border border-ink/15 bg-white shadow-[0_1px_2px_rgba(20,35,30,0.04),0_8px_24px_-12px_rgba(20,35,30,0.18)] transition-shadow focus-within:border-brand/60 focus-within:shadow-[0_0_0_3px_rgba(11,107,82,0.12),0_8px_24px_-12px_rgba(20,35,30,0.18)]">
-        {/* Thanh đầu khung */}
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-ink/10 bg-brand/[0.04] px-5 py-3 sm:px-6">
-          <label htmlFor="app-body" className="inline-flex items-center gap-2 text-sm font-medium text-ink">
-            <PenLine size={16} className="text-brand" aria-hidden="true" />
-            {c.body}
-          </label>
-          <div className="flex flex-wrap items-center gap-2">
-            {!content.trim() && (
-              <button
-                type="button"
-                disabled={disabled}
-                onClick={() => onChangeContent(starterOutline(contentType, !isVietnamese, jobTitle, company, candidateName))}
-                className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[13px] text-white transition-colors hover:bg-brand disabled:opacity-50"
-              >
-                <Wand2 size={13} aria-hidden="true" />
-                {c.insertOutline}
-              </button>
-            )}
+      {/* Thanh công cụ phía trên tờ thư */}
+      <div className="mt-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <label htmlFor="app-body" className="inline-flex items-center gap-2 text-[15px] font-medium text-ink">
+          <PenLine size={16} className="text-brand" aria-hidden="true" />
+          {c.body}
+        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          {!content.trim() && (
             <button
               type="button"
-              onClick={() => setShowOutline((v) => !v)}
-              aria-expanded={showOutline}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] transition-colors ${showOutline ? 'border-brand bg-brand/10 text-brand' : 'border-ink/20 text-ink hover:border-ink'}`}
-            >
-              <ListOrdered size={13} aria-hidden="true" />
-              {showOutline ? c.hideOutline : c.outline}
-            </button>
-          </div>
-        </div>
-
-        {showOutline && (
-          <ol className="grid gap-x-6 border-b border-ink/10 bg-canvas/60 px-5 py-2 sm:grid-cols-2 sm:px-6">
-            {outline.map(([name, desc], i) => (
-              <li key={name} className="flex gap-3 border-b border-border py-2.5 last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0">
-                <span className="pt-0.5 text-xs tabular-nums text-brand">{String(i + 1).padStart(2, '0')}</span>
-                <span className="text-[13px] leading-5">
-                  <span className="text-ink">{name}.</span> <span className="text-slate-600">{desc}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        )}
-
-        {isEmail && (
-          <div className="flex items-center gap-3 border-b border-ink/10 px-5 sm:px-6">
-            <label htmlFor="app-subject" className="shrink-0 text-[13px] text-slate-500">
-              {c.subject}
-            </label>
-            <input
-              id="app-subject"
-              type="text"
-              value={subject}
-              maxLength={300}
               disabled={disabled}
-              onChange={(e) => onChangeSubject(e.target.value)}
-              placeholder={c.subjectPlaceholder}
-              className="h-12 w-full min-w-0 border-0 bg-transparent text-[15px] font-medium text-ink outline-none placeholder:font-normal placeholder:text-slate-400"
-            />
+              onClick={() => onChangeContent(starterOutline(contentType, !isVietnamese, jobTitle, company, candidateName))}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-ink px-3.5 text-[13px] text-white transition-colors hover:bg-brand disabled:opacity-50"
+            >
+              <Wand2 size={13} aria-hidden="true" />
+              {c.insertOutline}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowOutline((v) => !v)}
+            aria-expanded={showOutline}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] transition-colors ${showOutline ? 'border-brand/40 bg-brand/[0.06] text-brand' : 'border-ink/15 bg-white text-ink hover:border-ink/40'}`}
+          >
+            <ListOrdered size={13} aria-hidden="true" />
+            {showOutline ? c.hideOutline : c.outline}
+          </button>
+        </div>
+      </div>
+
+      {showOutline && (
+        <ol className="mt-3 grid gap-x-8 rounded-xl bg-white/60 px-5 py-1 ring-1 ring-ink/[0.06] sm:grid-cols-2">
+          {outline.map(([name, desc], i) => (
+            <li key={name} className="flex gap-3 border-b border-ink/[0.06] py-2.5 last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0">
+              <span className="pt-0.5 text-xs tabular-nums text-brand">{String(i + 1).padStart(2, '0')}</span>
+              <span className="text-[13px] leading-5">
+                <span className="text-ink">{name}.</span> <span className="text-slate-600">{desc}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {/* Tờ thư: nền trắng, viền mảnh, bóng rất nhẹ */}
+      <div className="mt-3 rounded-xl bg-white shadow-[0_1px_0_rgba(20,35,30,0.04),0_12px_32px_-20px_rgba(20,35,30,0.25)] ring-1 ring-ink/[0.08] transition-shadow focus-within:ring-brand/40">
+        {isEmail && (
+          <div className="px-6 sm:px-12">
+            {(company || jobTitle) && (
+              <div className="flex items-baseline gap-4 border-b border-ink/[0.07] py-3.5 text-[14px]">
+                <span className="w-16 shrink-0 text-slate-400">{c.to}</span>
+                <span className="min-w-0 truncate text-slate-700">
+                  {c.recruiter}
+                  {company ? ` · ${company}` : ''}
+                </span>
+              </div>
+            )}
+            <div className="flex items-baseline gap-4 border-b border-ink/[0.07]">
+              <label htmlFor="app-subject" className="w-16 shrink-0 text-[14px] text-slate-400">
+                {c.subjectLabel}
+              </label>
+              <input
+                id="app-subject"
+                type="text"
+                value={subject}
+                maxLength={300}
+                disabled={disabled}
+                onChange={(e) => onChangeSubject(e.target.value)}
+                placeholder={c.subjectPlaceholder}
+                className="h-12 w-full min-w-0 border-0 bg-transparent text-[15px] font-medium text-ink outline-none placeholder:font-normal placeholder:text-slate-400"
+              />
+            </div>
           </div>
         )}
 
@@ -269,57 +287,60 @@ export const ApplicationEditor = forwardRef<HTMLTextAreaElement, ApplicationEdit
           spellCheck
           onChange={(e) => onChangeContent(e.target.value)}
           placeholder={isEmail ? c.emailPlaceholder : c.letterPlaceholder}
-          className="block min-h-[clamp(24rem,62vh,44rem)] w-full resize-y border-0 bg-white px-5 py-5 text-[clamp(1rem,1.15vw,1.0625rem)] leading-8 text-ink outline-none placeholder:text-slate-400 disabled:opacity-60 selection:bg-brand-100 sm:px-8 sm:py-6"
+          className="block min-h-[clamp(24rem,60vh,42rem)] w-full resize-y rounded-xl border-0 bg-transparent px-6 py-7 text-[clamp(1rem,1.15vw,1.0625rem)] leading-[1.9] text-ink outline-none placeholder:text-slate-400 disabled:opacity-60 selection:bg-brand-100 sm:px-12 sm:py-10"
         />
+      </div>
 
-        {/* Độ dài thư */}
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-ink/10 bg-canvas/50 px-5 py-2.5 text-[13px] sm:px-6">
-          <p className="tabular-nums text-slate-600">
-            <span className="text-ink">{c.words(words)}</span>
-            <span className="mx-2 text-slate-400">·</span>
-            {c.target(min, max)}
-            {lengthState && (
-              <>
-                <span className="mx-2 text-slate-400">·</span>
-                <span className={lengthState === c.good ? 'text-brand' : 'text-amber-700'}>{lengthState}</span>
-              </>
-            )}
-          </p>
-          <div className="relative h-1 w-full rounded-full bg-ink/10 sm:w-48" aria-hidden="true">
+      {/* Dưới tờ thư: độ dài bên trái, xuất thư bên phải */}
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-8 gap-y-3">
+        <div className="flex items-center gap-3 text-[13px]">
+          <div className="relative h-1 w-28 rounded-full bg-ink/10" aria-hidden="true">
             <div
               className="absolute inset-y-0 rounded-full bg-brand-200"
               style={{ left: `${(min / (max * 1.3)) * 100}%`, width: `${((max - min) / (max * 1.3)) * 100}%` }}
             />
             <div
-              className={`absolute inset-y-0 rounded-full ${lengthState === c.good ? 'bg-brand' : 'bg-amber-600'}`}
+              className={`absolute inset-y-0 rounded-full ${lengthState === c.good ? 'bg-brand' : words === 0 ? 'bg-transparent' : 'bg-amber-600'}`}
               style={{ width: `${Math.min(100, (words / (max * 1.3)) * 100)}%` }}
             />
           </div>
+          <p className="tabular-nums text-slate-500">
+            <span className="text-ink">{c.words(words)}</span>
+            <span className="mx-1.5 text-slate-300">/</span>
+            {c.target(min, max)}
+            {lengthState && (
+              <span className={`ml-2 ${lengthState === c.good ? 'text-brand' : 'text-amber-700'}`}>{lengthState}</span>
+            )}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1">
+          <button type="button" onClick={handleCopy} disabled={!content.trim()} className={`${ghostBtn} ${copied ? 'text-brand' : 'text-slate-700'}`}>
+            {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+            {copied ? c.copied : c.copy}
+          </button>
+          <button type="button" onClick={handleDownload} disabled={!content.trim()} className={`${ghostBtn} text-slate-700`}>
+            <Download size={14} aria-hidden="true" />
+            {c.txt}
+          </button>
+          <button type="button" onClick={handlePrint} disabled={!content.trim()} className={`${ghostBtn} text-slate-700`}>
+            <Printer size={14} aria-hidden="true" />
+            {c.print}
+          </button>
+          {isEmail && (
+            <button type="button" onClick={handleMail} disabled={!content.trim()} className={`${ghostBtn} text-slate-700`}>
+              <Mail size={14} aria-hidden="true" />
+              {c.mail}
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Export */}
-      <div className="mt-5 flex flex-wrap items-baseline gap-x-6 gap-y-2">
-        <button type="button" onClick={handleCopy} disabled={!content.trim()} className={`${textLink} ${copied ? 'text-brand' : 'text-ink'}`}>
-          {copied ? c.copied : c.copy}
-        </button>
-        <button type="button" onClick={handleDownload} disabled={!content.trim()} className={`${textLink} text-ink`}>
-          {c.txt}
-        </button>
-        <button type="button" onClick={handlePrint} disabled={!content.trim()} className={`${textLink} text-ink`}>
-          {c.print}
-        </button>
-        {isEmail && (
-          <button type="button" onClick={handleMail} disabled={!content.trim()} className={`${textLink} text-ink`}>
-            {c.mail}
-          </button>
-        )}
-        {fitHref && (
-          <Link to={fitHref} className={`${textLink} text-ink`}>
-            {c.fit}
-          </Link>
-        )}
-      </div>
+      {fitHref && (
+        <Link to={fitHref} className={`${textLink} mt-3 text-ink`}>
+          {c.fit}
+        </Link>
+      )}
     </div>
   );
 });
