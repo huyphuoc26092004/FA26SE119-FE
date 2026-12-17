@@ -23,6 +23,9 @@ import { skillAssessmentHref } from '../../services/skillPathService';
 import { JobPicker, jobPickerCopy, lineField } from './cv-job-fit/JobPicker';
 import { JobDescription } from '../../components/jobs/JobContent';
 import { selectableJobs } from './cv-job-fit/jobSelection';
+import { SkillCoverage } from '../../components/jobs/SkillCoverage';
+import { ExperienceFit } from '../../components/jobs/ExperienceFit';
+import { sameSkill } from '../../utils/skillTools';
 
 const copy = {
   vi: {
@@ -773,7 +776,7 @@ export default function CvJobFitPage() {
               <span className="text-slate-600">{c.skills}: </span>
               {currentJob.skills.map((s, idx) => (
                 <span key={s}>
-                  <span className={matchedSkillNames.has(s.toLowerCase()) ? 'text-brand' : 'text-ink'}>{s}</span>
+                  <span className={[...matchedSkillNames].some((m) => sameSkill(m, s)) ? 'text-brand' : 'text-ink'}>{s}</span>
                   {idx < currentJob.skills.length - 1 && <span className="text-slate-400"> · </span>}
                 </span>
               ))}
@@ -841,6 +844,10 @@ export default function CvJobFitPage() {
                   </li>
                 )}
               </ul>
+            </div>
+            <div className="mt-6 grid gap-4 lg:grid-cols-2">
+              <SkillCoverage cv={currentCv} job={currentJob} />
+              <ExperienceFit cv={currentCv} job={currentJob} />
             </div>
             <aside className="mt-6 rounded-2xl border border-border bg-surface">
               <div className="border-b border-border px-4 py-4 sm:px-6">

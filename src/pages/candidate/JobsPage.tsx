@@ -28,6 +28,7 @@ import { rankBm25, type SearchField } from '../../utils/textSearch';
 import { VN_LOCATIONS, displayLocation, locationKeys, nearestDistanceKm } from '../../utils/vnLocation';
 import { useUserLocation } from '../../utils/useUserLocation';
 import { formatSalaryRange } from '../../utils/salary';
+import { blendedFit, type FitBreakdown } from '../../utils/fitScore';
 
 // Design tokens (CCV template): ink #14231e, accent #0b6b52, muted #5d6b65, rule #14231e/15
 const LEVEL_OPTIONS = [
@@ -128,6 +129,25 @@ function SalaryFilter({ value, onChange }: { value: number; onChange: (value: nu
         </form>
       )}
     </div>
+  );
+}
+
+function FitBreakdownList({ fit }: { fit: FitBreakdown }) {
+  const rows = [
+    fit.skills && { label: 'Kỹ năng', value: `${fit.skills.have}/${fit.skills.total}`, pct: fit.skills.pct },
+    fit.experience && { label: 'Kinh nghiệm', value: `${fit.experience.pct}%`, pct: fit.experience.pct },
+    { label: 'Tương đồng', value: `${fit.similarity}%`, pct: fit.similarity },
+  ].filter(Boolean) as { label: string; value: string; pct: number }[];
+  return (
+    <dl className="mt-3 space-y-1.5 text-xs">
+      {rows.map((row) => (
+        <div key={row.label} className="grid grid-cols-[4.75rem_minmax(0,1fr)_2.5rem] items-center gap-2">
+          <dt className="text-slate-500">{row.label}</dt>
+          <span className="h-[3px] rounded-full bg-ink/10"><span className="block h-full rounded-full bg-brand/70" style={{ width: `${row.pct}%` }} /></span>
+          <dd className="text-right tabular-nums text-ink">{row.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -313,6 +333,16 @@ export default function JobsPage() {
         return original ? { ...original, match: job.match, semanticMatch: job.semanticMatch } : job;
       });
   }, [allJobs, recommendationResult]);
+  // Điểm tổng hợp dựa trên kỹ năng + kinh nghiệm + tương đồng (xem utils/fitScore.ts).
+  const fitSource = useMemo(() => {
+    const cv = resumes.find((resume) => resume.id === selectedResumeId);
+    if (cv) return { skills: cv.skills ?? [], experience: cv.experience };
+    return { skills: [...(profile?.skills ?? []), ...(profile?.detailedSkills ?? []).map((d) => d.name)] };
+  }, [resumes, selectedResumeId, profile]);
+  const fitByJob = useMemo(
+    () => new Map<string, FitBreakdown>(rankedJobs.map((job) => [job.id, blendedFit(job, fitSource)])),
+    [rankedJobs, fitSource],
+  );
   const scoredCatalog = useMemo(() => {
     const ranked = new Map(rankedJobs.map((job) => [job.id, job]));
     return (allJobs ?? []).map((job) => ranked.get(job.id) ?? job);
@@ -389,7 +419,7 @@ export default function JobsPage() {
 
   // Filtered and sorted jobs list
   const filteredJobs = useMemo(() => {
-    if (isRecommended) return rankedJobs;
+    if (isRecommended) return [...rankedJobs].sort((a, b) => (fitByJob.get(b.id)?.score ?? 0) - (fitByJob.get(a.id)?.score ?? 0));
     const source = activeTab === 'saved' ? savedJobs : scoredCatalog;
     // Tìm kiếm: BM25 trên tiêu đề, kỹ năng, công ty, địa điểm, mô tả (không phân biệt dấu).
     const relevance = new Map(
@@ -437,7 +467,7 @@ export default function JobsPage() {
     }
 
     return list;
-  }, [rankedJobs, scoredCatalog, savedJobs, search, locations, levels, jobTypes, skillsPicked, salaryMin, activeTab, isRecommended, savedIds, appliedIds, sortBy, userCoords]);
+  }, [rankedJobs, fitByJob, scoredCatalog, savedJobs, search, locations, levels, jobTypes, skillsPicked, salaryMin, activeTab, isRecommended, savedIds, appliedIds, sortBy, userCoords]);
 
   // Số việc cho từng ô checkbox, tính trên kết quả sau khi tìm kiếm (và tab đang xem).
   const facetBase = useMemo(() => {
@@ -659,8 +689,9 @@ export default function JobsPage() {
             {isRecommended && (
               <div className="mb-5">
                 <h2 className="text-2xl font-medium text-ink">Top 10 công việc phù hợp nhất với bạn</h2>
-                <p className="mt-1 text-sm text-slate-600">
-                  Điểm % phản ánh độ tương đồng tổng thể về vị trí và kỹ năng.
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+                  Điểm % chủ yếu dựa trên kỹ năng: 60% số kỹ năng JD bạn đã có, 20% số năm kinh nghiệm so với JD,
+                  20% độ tương đồng nội dung CV và JD.
                 </p>
               </div>
             )}
@@ -823,7 +854,8 @@ export default function JobsPage() {
                   const vectorMatch = job.semanticMatch?.scoreKind === 'RECOMMENDATION_VECTOR_SIMILARITY';
                   const insufficientRequirements = !vectorMatch && (job.semanticMatch?.requirementCoverageAvailable === false
                     || (quickMatch && ['MISSING_SOURCE', 'TRUNCATED'].includes(job.semanticMatch?.extractionStatus ?? '')));
-                  const displayedScore = job.match;
+                  const fit = isRecommended ? fitByJob.get(job.id) : undefined;
+                  const displayedScore = fit?.score ?? job.match;
                   const externalSource = job.externalSource || {
                     sourceName: 'ITviec',
                     sourceUrl: 'https://itviec.com',
@@ -895,9 +927,10 @@ export default function JobsPage() {
                                 <div className="jd-bar h-full bg-brand" style={{ width: `${insufficientRequirements ? 0 : displayedScore}%` }} />
                               </div>
                               <p className="mt-2 text-sm text-slate-600">
-                                {vectorMatch ? 'Độ tương đồng vị trí và kỹ năng' : recommendationMatch ? 'Độ bao phủ yêu cầu' : job.semanticMatch.evidenceReport?.verificationDeferred ? 'Độ bao phủ đã xác minh · còn yêu cầu chờ AI' : job.semanticMatch.evidenceReport ? 'Độ bao phủ yêu cầu bắt buộc' : quickMatch ? 'Đối chiếu yêu cầu' : <>Độ phù hợp · {job.match >= 85 ? 'Rất phù hợp'
+                                {fit ? 'Độ phù hợp tổng hợp' : vectorMatch ? 'Độ tương đồng vị trí và kỹ năng' : recommendationMatch ? 'Độ bao phủ yêu cầu' : job.semanticMatch.evidenceReport?.verificationDeferred ? 'Độ bao phủ đã xác minh · còn yêu cầu chờ AI' : job.semanticMatch.evidenceReport ? 'Độ bao phủ yêu cầu bắt buộc' : quickMatch ? 'Đối chiếu yêu cầu' : <>Độ phù hợp · {job.match >= 85 ? 'Rất phù hợp'
                                   : job.match >= 70 ? 'Phù hợp tốt' : job.match >= 50 ? 'Phù hợp một phần' : 'Cần bổ sung kỹ năng'}</>}
                               </p>
+                              {fit && <FitBreakdownList fit={fit} />}
                               {!vectorMatch && job.semanticMatch.recommendation && (
                                 <p className="mt-2 text-xs leading-5 text-slate-500">{job.semanticMatch.recommendation}</p>
                               )}

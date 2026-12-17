@@ -16,6 +16,7 @@ import { Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 import { FeatureList, LearningPathStart, RecentPaths, SkillChips } from './learning-path/LearningPathStart';
 import { LearningPathView } from './learning-path/LearningPathView';
+import { DeadlineFit } from '../../components/jobs/DeadlineFit';
 import { ErrorLine, RoadmapBuildError, skillPathCopy } from './SkillAssessmentPage';
 
 const copy = {
@@ -235,6 +236,13 @@ export default function LearningPathPage() {
             ) : (
               <div>
                 {path.outdated && <p className="mt-4 border-l-2 border-warning pl-4 text-sm leading-6 text-ink">{sc.outdated}</p>}
+                {job && path.nodes.some((n) => n.status !== 'completed') && (
+                  <DeadlineFit
+                    hoursLeft={path.nodes.filter((n) => n.status !== 'completed').reduce((sum, n) => sum + n.hours, 0)}
+                    deadline={job.validThrough ?? job.externalSource?.applicationDeadline}
+                    className="mt-5"
+                  />
+                )}
                 <LearningPathView path={path} c={sc} vi={isVietnamese} busy={nodeStatus.isPending} onStatus={(nodeId, status) => nodeStatus.mutate({ nodeId, status })} />
               </div>
             )}
