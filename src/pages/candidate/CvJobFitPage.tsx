@@ -26,6 +26,8 @@ import { selectableJobs } from './cv-job-fit/jobSelection';
 import { SkillCoverage } from '../../components/jobs/SkillCoverage';
 import { ExperienceFit } from '../../components/jobs/ExperienceFit';
 import { sameSkill } from '../../utils/skillTools';
+import { ScoreBreakdownDialog } from '../../components/jobs/ScoreBreakdownDialog';
+import { formatGain, skillGainPoints } from '../../utils/atsGain';
 
 const copy = {
   vi: {
@@ -404,6 +406,7 @@ export default function CvJobFitPage() {
   const [redirectModalOpen, setRedirectModalOpen] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [jdOpen, setJdOpen] = useState(false);
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [storedFits, setStoredFits] = useState<Record<string, StoredFit>>(readStoredFits);
@@ -571,6 +574,10 @@ export default function CvJobFitPage() {
     ...dimension,
     score: fitResult?.dimensions?.find(({ code }) => code === dimension.code)?.score,
   }));
+  // Rubric ats-v1 có nhóm riêng (ROLE_FIT, SECTIONS…): hiện đúng các nhóm BE đã chấm thay vì 3 nhóm cố định.
+  const shownDims = fitResult?.dimensions?.some((d) => d.weight != null)
+    ? fitResult.dimensions.filter((d) => d.score != null).map((d) => ({ code: d.code, label: d.label || d.code, score: d.score ?? undefined }))
+    : dims;
 
   const missingRequired = fitResult?.skillsAnalysis.filter((s) => s.status !== 'matched' && s.category === 'required').length ?? 0;
   const missingPreferred = fitResult?.skillsAnalysis.filter((s) => s.status !== 'matched' && s.category === 'preferred').length ?? 0;
@@ -813,9 +820,17 @@ export default function CvJobFitPage() {
             <SectionHead index="01" title={c.scoreTitle} />
             <div className="grid gap-x-[clamp(2rem,5vw,4.5rem)] gap-y-6 pt-4 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
               <div className="pt-2">
-                <p className={`text-[clamp(3.5rem,6.5vw,5.25rem)] font-normal leading-none tracking-[-0.04em] tabular-nums ${scoreText(fitResult.overallScore)}`}>
+                <button
+                  type="button"
+                  onClick={() => setBreakdownOpen(true)}
+                  title={isVietnamese ? 'Xem cách tính điểm' : 'See how the score is calculated'}
+                  className={`group text-left text-[clamp(3.5rem,6.5vw,5.25rem)] font-normal leading-none tracking-[-0.04em] tabular-nums ${scoreText(fitResult.overallScore)}`}
+                >
                   {fitResult.overallScore}%
-                </p>
+                </button>
+                <button type="button" onClick={() => setBreakdownOpen(true)} className={`${textLink} mt-3 block text-[13px] text-ink`}>
+                  {isVietnamese ? 'Vì sao ra điểm này?' : 'Why this score?'}
+                </button>
                 <p className="mt-3 text-[13px] text-slate-600">
                   {c.grade(fitResult.fitGrade)}
                   {fitResult.targetScore ? ` · ${c.target(fitResult.targetScore)}` : ''}
@@ -827,7 +842,7 @@ export default function CvJobFitPage() {
                 ) : null}
               </div>
               <ul>
-                {dims.map((dim) => (
+                {shownDims.map((dim) => (
                   <li key={dim.code} className="grid grid-cols-[minmax(0,1fr)_minmax(4rem,0.9fr)_3rem] items-center gap-x-5 border-b border-border py-2.5 text-sm">
                     <span className="truncate text-ink">{dim.label}</span>
                     <span className="h-[2px] w-full bg-slate-200">
@@ -838,15 +853,23 @@ export default function CvJobFitPage() {
                       : <span className={`text-right tabular-nums ${scoreText(dim.score)}`}>{dim.score}%</span>}
                   </li>
                 ))}
-                {dims.every(({ score }) => score === undefined) && (
+                {shownDims.every(({ score }) => score === undefined) && (
                   <li className="py-2.5 text-sm text-slate-600">
                     {isVietnamese ? 'Kết quả ATS này chưa có điểm thành phần.' : 'This ATS result has no component scores.'}
                   </li>
                 )}
               </ul>
             </div>
+            <ScoreBreakdownDialog
+              open={breakdownOpen}
+              onClose={() => setBreakdownOpen(false)}
+              fit={fitResult}
+              cv={currentCv}
+              job={currentJob}
+              learnHref={assessHref}
+            />
             <div className="mt-6 grid gap-4 lg:grid-cols-2">
-              <SkillCoverage cv={currentCv} job={currentJob} />
+              <SkillCoverage cv={currentCv} job={currentJob} analysis={fitResult.skillsAnalysis} />
               <ExperienceFit cv={currentCv} job={currentJob} />
             </div>
             <aside className="mt-6 rounded-2xl border border-border bg-surface">
@@ -878,7 +901,11 @@ export default function CvJobFitPage() {
                         {missingNames.map((item, index) => (
                           <li key={index} className="flex items-baseline gap-3 py-2 text-sm leading-6 text-slate-700">
                             <span className="h-1.5 w-1.5 shrink-0 self-start rounded-full bg-brand mt-2.5" aria-hidden="true" />
-                            <span className="min-w-0 break-words">{item}</span>
+                            <span className="min-w-0 flex-1 break-words">{item}</span>
+                            {(() => {
+                              const gain = skillGainPoints(fitResult, item);
+                              return gain ? <span className="shrink-0 text-[12px] tabular-nums text-brand">{isVietnamese ? 'khoảng' : 'about'} {formatGain(gain)}</span> : null;
+                            })()}
                           </li>
                         ))}
                       </ul>
@@ -939,7 +966,17 @@ export default function CvJobFitPage() {
                       <ul className="mt-2 border-t border-border">
                         {skillItems.map((g) => (
                           <li key={g.title} className="flex items-baseline justify-between gap-4 border-b border-border py-2 text-sm last:border-b-0">
-                            <span className="text-ink">{g.skill}</span>
+                            <span className="text-ink">
+                              {g.skill}
+                              {(() => {
+                                const gain = g.skill ? skillGainPoints(fitResult, g.skill) : null;
+                                return gain ? (
+                                  <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[12px] tabular-nums text-brand" title={isVietnamese ? 'Ước tính điểm tăng nếu CV có kỹ năng này trong kinh nghiệm/dự án' : 'Estimated gain if your CV shows this skill'}>
+                                    {isVietnamese ? 'khoảng' : 'about'} {formatGain(gain)}
+                                  </span>
+                                ) : null;
+                              })()}
+                            </span>
                             <span className="flex shrink-0 gap-x-5">
                               <Link to={editCvHref} className={`${textLink} text-[13px] text-ink`}>
                                 {c.fixCv}

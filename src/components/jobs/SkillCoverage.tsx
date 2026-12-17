@@ -6,8 +6,14 @@ import { SkillRubricButton } from '../common/SkillRubric';
  * Phân tích dựa trên kỹ năng: gộp tên kỹ năng (ReactJS = React), đối chiếu kỹ năng JD với
  * mục Kỹ năng của CV và cả kỹ năng nhắc tới trong kinh nghiệm/dự án.
  */
-export function SkillCoverage({ cv, job, className = '' }: { cv?: Partial<Resume>; job?: Job; className?: string }) {
-  const jdSkills = dedupeSkills((job?.skills ?? []).map(canonicalSkill));
+export function SkillCoverage({ cv, job, analysis, className = '' }: {
+  cv?: Partial<Resume>;
+  job?: Job;
+  /** Kết quả kỹ năng của ATS (BE). Có thì dùng luôn để con số khớp với điểm ATS. */
+  analysis?: { name: string; status: 'matched' | 'partial' | 'missing' }[];
+  className?: string;
+}) {
+  const jdSkills = analysis?.length ? analysis.map((a) => a.name) : dedupeSkills((job?.skills ?? []).map(canonicalSkill));
   if (!cv || !jdSkills.length) return null;
   const listed = cv.skills ?? [];
   const mentioned = extractSkills(
@@ -18,13 +24,15 @@ export function SkillCoverage({ cv, job, className = '' }: { cv?: Partial<Resume
     ].filter(Boolean).join('\n'),
     jdSkills,
   );
-  const rows = jdSkills.map((skill) => ({
-    skill,
-    listed: listed.some((s) => sameSkill(s, skill)),
-    mentioned: mentioned.some((s) => sameSkill(s, skill)),
-  }));
+  const rows = analysis?.length
+    ? analysis.map((a) => ({ skill: a.name, listed: a.status !== 'missing', mentioned: a.status === 'matched' }))
+    : jdSkills.map((skill) => ({
+        skill,
+        listed: listed.some((s) => sameSkill(s, skill)),
+        mentioned: mentioned.some((s) => sameSkill(s, skill)),
+      }));
   const have = rows.filter((r) => r.listed || r.mentioned);
-  const onlyMentioned = rows.filter((r) => !r.listed && r.mentioned);
+  const half = rows.filter((r) => r.listed !== r.mentioned);
   const missing = rows.filter((r) => !r.listed && !r.mentioned);
   const pct = Math.round((have.length / rows.length) * 100);
 
@@ -45,9 +53,9 @@ export function SkillCoverage({ cv, job, className = '' }: { cv?: Partial<Resume
         {rows.map((r) => (
           <li
             key={r.skill}
-            title={r.listed ? 'Có trong mục Kỹ năng' : r.mentioned ? 'Chỉ nhắc trong kinh nghiệm/dự án' : 'Chưa có trong CV'}
+            title={r.listed && r.mentioned ? 'Có trong mục Kỹ năng và kinh nghiệm/dự án' : r.listed ? 'Chỉ ở mục Kỹ năng' : r.mentioned ? 'Chỉ nhắc trong kinh nghiệm/dự án' : 'Chưa có trong CV'}
             className={`rounded-full border px-2.5 py-0.5 text-[13px] ${
-              r.listed ? 'border-brand/40 bg-brand/10 text-brand' : r.mentioned ? 'border-warning/40 bg-warning/5 text-warning' : 'border-ink/15 text-slate-500 line-through decoration-slate-300'
+              r.listed && r.mentioned ? 'border-brand/40 bg-brand/10 text-brand' : r.listed || r.mentioned ? 'border-warning/40 bg-warning/5 text-warning' : 'border-ink/15 text-slate-500 line-through decoration-slate-300'
             }`}
           >
             {r.skill}
@@ -55,8 +63,8 @@ export function SkillCoverage({ cv, job, className = '' }: { cv?: Partial<Resume
         ))}
       </ul>
       <p className="mt-3 text-[12px] leading-5 text-slate-500">
-        Xanh: có trong mục Kỹ năng. Vàng: chỉ nhắc trong kinh nghiệm hoặc dự án
-        {onlyMentioned.length ? ` (${onlyMentioned.length}), nên thêm vào mục Kỹ năng để ATS đọc được` : ''}.
+        Xanh: có cả ở mục Kỹ năng và trong kinh nghiệm/dự án. Vàng: mới có ở một chỗ
+        {half.length ? ` (${half.length}), nên ghi ở cả hai để ATS tính đủ điểm` : ''}.
         {missing.length ? ` Còn thiếu ${missing.length} kỹ năng.` : ' CV đã có đủ kỹ năng JD nêu.'} Tên kỹ năng đã được gộp (ví dụ ReactJS và React là một).
       </p>
     </div>
