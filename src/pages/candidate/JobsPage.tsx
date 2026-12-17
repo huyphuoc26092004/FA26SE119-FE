@@ -102,7 +102,7 @@ function SalaryFilter({ value, onChange }: { value: number; onChange: (value: nu
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               placeholder="Ví dụ: 15"
-              className="w-full border-0 bg-transparent py-2 text-lg tabular-nums text-ink outline-none"
+              className="w-full border-0 bg-transparent py-2 text-lg tabular-nums text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             />
             <span className="shrink-0 text-sm text-slate-500">triệu</span>
           </div>

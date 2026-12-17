@@ -114,8 +114,19 @@ export function SkillRubricDialog({ open, onClose, highlight }: { open: boolean;
 }
 
 /** Nút "!" nhỏ mở bảng rubric. */
-export function SkillRubricButton({ label = 'Xem thang mức kỹ năng', highlight, className = '' }: { label?: string; highlight?: number[]; className?: string }) {
+export function SkillRubricButton({ label = 'Xem thang mức kỹ năng', highlight, className = '', text }: { label?: string; highlight?: number[]; className?: string; text?: string }) {
   const [open, setOpen] = useState(false);
+  if (text) {
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)} className={`inline-flex items-center gap-1.5 text-[13px] text-ink underline decoration-ink/30 underline-offset-4 transition-colors hover:text-brand ${className}`}>
+          <Info size={13} aria-hidden="true" className="text-brand" />
+          {text}
+        </button>
+        <SkillRubricDialog open={open} onClose={() => setOpen(false)} highlight={highlight} />
+      </>
+    );
+  }
   return (
     <>
       <button

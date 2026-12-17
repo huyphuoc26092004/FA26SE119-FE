@@ -1021,7 +1021,7 @@ export default function SkillAssessmentPage() {
                           <span className="font-medium tabular-nums text-ink">{count}</span>
                         </li>
                       ))}
-                      <li><SkillRubricButton label={isVietnamese ? 'Xem thang mức L0–L4' : 'View the L0–L4 scale'} /></li>
+                      <li><SkillRubricButton text={isVietnamese ? 'Thang L0–L4' : 'L0–L4 scale'} /></li>
                     </ul>
                   ) : <span />}
                   <button

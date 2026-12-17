@@ -21,6 +21,11 @@ const CV_SEARCH_FIELDS: SearchField<Resume>[] = [
 ];
 type CvSort = 'relevance' | 'updated' | 'ats' | 'name';
 const STATUS_IDS = ['Ready', 'Needs Review', 'Draft'] as const;
+/** Ngày cập nhật dạng dd/mm/yyyy (backend trả ISO). */
+const updatedLabel = (value: string) => {
+  const t = Date.parse(value);
+  return /^\d{4}-\d{2}-\d{2}/.test(value) && !Number.isNaN(t) ? new Date(t).toLocaleDateString('vi-VN') : value;
+};
 const updatedTime = (cv: Resume) => {
   const iso = Date.parse(cv.updatedAt);
   if (!Number.isNaN(iso)) return iso;
@@ -475,7 +480,7 @@ export default function ResumesPage() {
                     </p>
                     <p className="text-sm text-slate-600">
                       <span className="md:sr-only">{c.colUpdated} </span>
-                      {cv.updatedAt}
+                      {updatedLabel(cv.updatedAt)}
                     </p>
                   </div>
 
@@ -507,7 +512,7 @@ export default function ResumesPage() {
                 <dl className="mt-5 text-sm">
                   <div className="flex justify-between gap-4 border-t border-border py-2.5">
                     <dt className="text-slate-600">{c.colUpdated}</dt>
-                    <dd className="text-ink">{cv.updatedAt}</dd>
+                    <dd className="text-ink">{updatedLabel(cv.updatedAt)}</dd>
                   </div>
                   <div className="flex justify-between gap-4 border-y border-border py-2.5">
                     <dt className="text-slate-600">{c.status}</dt>
