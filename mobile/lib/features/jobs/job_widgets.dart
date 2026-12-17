@@ -4,14 +4,19 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
+import '../../data/job_filter.dart';
 import '../../data/models.dart';
+import '../../data/vn_location.dart';
 import '../../data/providers.dart';
 import '../../widgets/kit.dart';
 
 /// One job as a tappable card; shared by the home and jobs screens.
 class JobCard extends StatelessWidget {
-  const JobCard({super.key, required this.job, required this.onTap, this.match});
+  const JobCard({super.key, required this.job, required this.onTap, this.match, this.distanceKm});
   final Job job;
+
+  /// Shown when the list is sorted by distance.
+  final double? distanceKm;
   final JobMatch? match;
   final VoidCallback onTap;
 
@@ -30,9 +35,14 @@ class JobCard extends StatelessWidget {
             SaveJobButton(job.id),
           ]),
           const SizedBox(height: 8),
-          Text(job.salary, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+          Text(formatSalary(job, vi: tr('vi', 'en') == 'vi'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
           const SizedBox(height: 2),
-          Text([job.location, relativeDate(job.postedAt)].where((s) => s.isNotEmpty).join(' · '),
+          Text(
+              [
+                displayLocation(job.location),
+                if (distanceKm != null && !locationKeys(job.location).contains('remote')) _distanceText(distanceKm!),
+                relativeDate(job.postedAt),
+              ].where((s) => s.isNotEmpty).join(' · '),
               maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
           if (match != null || job.skills.isNotEmpty) ...[
             const SizedBox(height: 12),
@@ -44,6 +54,12 @@ class JobCard extends StatelessWidget {
         ]),
       );
 }
+
+String _distanceText(double km) => km.isInfinite
+    ? ''
+    : km < 1
+        ? tr('cùng tỉnh/thành', 'same province')
+        : tr('cách ~${km.round()} km', '~${km.round()} km away');
 
 class SaveJobButton extends ConsumerWidget {
   const SaveJobButton(this.jobId, {super.key});

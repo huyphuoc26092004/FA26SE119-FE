@@ -8,6 +8,7 @@ import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../data/repository.dart';
+import '../../data/text_search.dart';
 import '../../widgets/kit.dart';
 import 'template_picker_screen.dart';
 
@@ -25,9 +26,100 @@ class ResumesScreen extends ConsumerStatefulWidget {
   ConsumerState<ResumesScreen> createState() => _ResumesScreenState();
 }
 
+enum _CvSort { updated, name, ats }
+
 class _ResumesScreenState extends ConsumerState<ResumesScreen> {
   bool _uploading = false;
   Object? _error;
+  final _search = TextEditingController();
+  String _status = '';
+  _CvSort _sort = _CvSort.updated;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  /// Same search as the jobs list: accents ignored, title and position weigh most.
+  List<Resume> _visible(List<Resume> all) {
+    var list = all.where((cv) => _status.isEmpty || cv.status == _status).toList();
+    list = rankBm25<Resume>(list, _search.text, [
+      SearchField((cv) => cv.name, weight: 3),
+      SearchField((cv) => cv.position, weight: 2),
+      SearchField((cv) => cv.skills.join(' '), weight: 1.5),
+      SearchField((cv) => '${cv.fullName} ${cv.location} ${cv.summary}'),
+    ]);
+    if (_search.text.trim().isNotEmpty && _sort == _CvSort.updated) return list;
+    switch (_sort) {
+      case _CvSort.updated:
+        list.sort((a, b) => (b.updatedAt ?? DateTime(0)).compareTo(a.updatedAt ?? DateTime(0)));
+      case _CvSort.name:
+        list.sort((a, b) => foldText(a.name).compareTo(foldText(b.name)));
+      case _CvSort.ats:
+        list.sort((a, b) => (b.atsScore ?? -1).compareTo(a.atsScore ?? -1));
+    }
+    // The primary CV stays on top unless the person searches.
+    if (_search.text.trim().isEmpty) list.sort((a, b) => (b.isPrimary ? 1 : 0) - (a.isPrimary ? 1 : 0));
+    return list;
+  }
+
+  Widget _tools(List<Resume> all, int shown) {
+    final statuses = {for (final cv in all) cv.status};
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      TextField(
+        controller: _search,
+        autocorrect: false,
+        textInputAction: TextInputAction.search,
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: tr('Tên CV, vị trí, kỹ năng', 'CV name, role, skill'),
+          prefixIcon: const Icon(Icons.search, size: 20),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          suffixIcon: _search.text.isEmpty
+              ? null
+              : IconButton(tooltip: tr('Xóa', 'Clear'), icon: const Icon(Icons.close, size: 18), onPressed: () => setState(_search.clear)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(children: [
+          Pill(label: tr('Tất cả', 'All'), active: _status.isEmpty, onTap: () => setState(() => _status = '')),
+          for (final st in const ['READY', 'REVIEW_REQUIRED', 'DRAFT', 'INVALID'])
+            if (statuses.contains(st)) ...[
+              const SizedBox(width: 8),
+              Pill(label: resumeStatus(Resume(status: st)).$1, active: _status == st, onTap: () => setState(() => _status = st)),
+            ],
+        ]),
+      ),
+      const SizedBox(height: 4),
+      Row(children: [
+        Expanded(child: BodyText(tr('$shown CV', '$shown CVs'), size: 13, color: AppColors.muted)),
+        PopupMenuButton<_CvSort>(
+          initialValue: _sort,
+          onSelected: (v) => setState(() => _sort = v),
+          itemBuilder: (_) => [
+            PopupMenuItem(value: _CvSort.updated, child: Text(tr('Cập nhật gần nhất', 'Recently updated'))),
+            PopupMenuItem(value: _CvSort.name, child: Text(tr('Tên A–Z', 'Name A–Z'))),
+            PopupMenuItem(value: _CvSort.ats, child: Text(tr('Điểm ATS cao nhất', 'Highest ATS score'))),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.swap_vert, size: 18),
+              const SizedBox(width: 4),
+              Text(switch (_sort) {
+                _CvSort.updated => tr('Cập nhật gần nhất', 'Recently updated'),
+                _CvSort.name => tr('Tên A–Z', 'Name A–Z'),
+                _CvSort.ats => tr('Điểm ATS cao nhất', 'Highest ATS score'),
+              }, style: const TextStyle(fontSize: 13)),
+            ]),
+          ),
+        ),
+      ]),
+    ]);
+  }
 
   Future<void> _upload() async {
     final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg']);
@@ -78,9 +170,20 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
           AsyncView(
             value: ref.watch(resumesProvider),
             onRetry: () => ref.invalidate(resumesProvider),
-            data: (list) => list.isEmpty
+            data: (all) => all.isEmpty
                 ? EmptyBox(title: tr('Bạn chưa có CV nào.', 'You have no CV yet.'), detail: tr('CV đã xác nhận được dùng để gợi ý việc, chấm ATS và đặt lịch tư vấn.', 'A confirmed CV is used for job suggestions, ATS scores and consultations.'))
-                : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                : Builder(builder: (context) {
+                    final list = _visible(all);
+                    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    if (all.length > 1) ...[_tools(all, list.length), const SizedBox(height: 8)],
+                    if (list.isEmpty)
+                      EmptyBox(
+                        title: tr('Không có CV nào khớp.', 'No CV matches.'),
+                        action: TextButton(onPressed: () => setState(() {
+                          _search.clear();
+                          _status = '';
+                        }), child: Text(tr('Bỏ tìm kiếm và bộ lọc', 'Clear search and filters'))),
+                      ),
                     for (final cv in list)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
@@ -94,16 +197,19 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
                                 Wrap(spacing: 6, runSpacing: 6, children: [
                                   Tag(resumeStatus(cv).$1, tone: resumeStatus(cv).$2),
                                   if (cv.isPrimary) Tag(tr('CV chính', 'Primary')),
+                                  if (cv.atsScore != null) Tag('ATS ${cv.atsScore}'),
                                 ]),
-                                const SizedBox(height: 8),
-                                BodyText(tr('Cập nhật ${relativeDate(cv.updatedAt).toLowerCase()}', 'Updated ${relativeDate(cv.updatedAt).toLowerCase()}'), size: 13, color: AppColors.muted),
+                                if (cv.position.isNotEmpty) ...[const SizedBox(height: 6), BodyText(cv.position, size: 13)],
+                                const SizedBox(height: 6),
+                                BodyText(tr('Cập nhật ${formatDate(cv.updatedAt)}', 'Updated ${formatDate(cv.updatedAt)}'), size: 13, color: AppColors.muted),
                               ]),
                             ),
                             const Icon(Icons.chevron_right, color: AppColors.subtle),
                           ]),
                         ),
                       ),
-                  ]),
+                  ]);
+                  }),
           ),
         ],
       );

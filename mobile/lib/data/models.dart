@@ -329,6 +329,17 @@ class AtsSkill {
   final String status; // matched, partial, missing
 }
 
+/// One rubric group of the ats-v1 score (HARD_SKILLS, SECTIONS, ...).
+class AtsDimension {
+  const AtsDimension({required this.code, required this.label, required this.score, this.weight});
+  final String code;
+  final String label;
+  final int score;
+
+  /// Rubric weight; the overall score is the weighted mean of assessed groups.
+  final num? weight;
+}
+
 class AtsGap {
   AtsGap({required this.title, required this.description, required this.impact});
   final String title;
@@ -353,7 +364,7 @@ class AtsResult {
   final int score;
   final int? targetScore;
   final String verdict;
-  final List<(String, int)> dimensions;
+  final List<AtsDimension> dimensions;
   final List<String> strengths;
   final List<AtsSkill> skills;
   final List<AtsGap> gaps;
@@ -404,7 +415,8 @@ class AtsResult {
       verdict: strings(report, ['issues']).take(2).join(' '),
       dimensions: [
         for (final c in maps(report, ['categories']))
-          if (c['status'] == 'ASSESSED') (str(c, ['label']) ?? '', integer(c, ['score'])),
+          if (c['status'] == 'ASSESSED')
+            AtsDimension(code: str(c, ['code']) ?? '', label: str(c, ['label']) ?? '', score: integer(c, ['score']), weight: number(c, ['weight'])),
       ],
       strengths: strengths.isEmpty ? strings(report, ['strengths']) : strengths,
       skills: [

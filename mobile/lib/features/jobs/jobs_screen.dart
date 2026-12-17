@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/job_filter.dart';
+import '../../data/models.dart';
+import '../../data/vn_location.dart';
 import '../../data/providers.dart';
 import '../../widgets/choice_fields.dart';
 import '../../widgets/kit.dart';
@@ -41,9 +43,18 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
         _shown = _page;
       });
 
+  /// Province of the career profile, used for "nearest" until the person picks one.
+  String? get _homeKey => locationKeys(ref.read(careerProfileProvider).value?.location).where((k) => locationByKey(k)?.lat != null).firstOrNull;
+
   Future<void> _openFilters() async {
-    final result = await showAppSheet<JobFilter>(context, title: tr('Lọc việc làm', 'Filter jobs'), builder: (_) => _FilterSheet(initial: _filter));
-    if (result != null) _update(result.copyWith(query: _filter.query));
+    final jobs = ref.read(jobsProvider).value ?? const <Job>[];
+    final result = await showAppSheet<JobFilter>(context, title: tr('Lọc việc làm', 'Filter jobs'), builder: (_) => _FilterSheet(initial: _filter, jobs: jobs, homeKey: _homeKey));
+    if (result != null) _update(result.keepQuery(_filter));
+  }
+
+  Future<void> _openSort() async {
+    final result = await showAppSheet<JobFilter>(context, title: tr('Sắp xếp', 'Sort by'), builder: (_) => _SortSheet(initial: _filter, homeKey: _homeKey));
+    if (result != null) _update(result.keepQuery(_filter));
   }
 
   @override
@@ -78,7 +89,7 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
                     textInputAction: TextInputAction.search,
                     onChanged: (v) => _update(_filter.copyWith(query: v)),
                     decoration: InputDecoration(
-                      hintText: tr('Vị trí, công ty, kỹ năng', 'Role, company, skill'),
+                      hintText: tr('Vị trí, công ty, kỹ năng, địa điểm', 'Role, company, skill, place'),
                       prefixIcon: const Icon(Icons.search, size: 20),
                       contentPadding: const EdgeInsets.symmetric(vertical: 12),
                       suffixIcon: _search.text.isEmpty
@@ -125,7 +136,17 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
     return ScreenList(
       onRefresh: () => ref.refresh(source.future),
       children: [
-        BodyText(tr('${jobs.length} việc làm', '${jobs.length} jobs'), size: 13, color: AppColors.muted),
+        Row(children: [
+          Expanded(child: BodyText(tr('${jobs.length} việc làm', '${jobs.length} jobs'), size: 13, color: AppColors.muted)),
+          TextButton.icon(
+            onPressed: _openSort,
+            style: TextButton.styleFrom(foregroundColor: AppColors.ink, visualDensity: VisualDensity.compact, textStyle: const TextStyle(fontSize: 13)),
+            icon: const Icon(Icons.swap_vert, size: 18),
+            label: Text(_sortLabel(_filter)),
+          ),
+        ]),
+        if (_filter.sort == JobSort.nearest && _filter.nearKey != null)
+          BodyText(tr('Gần ${locationByKey(_filter.nearKey!)?.label} nhất trước. Việc từ xa tính là 0 km.', 'Closest to ${locationByKey(_filter.nearKey!)?.label} first. Remote counts as 0 km.'), size: 13, color: AppColors.muted),
         if (jobs.isEmpty)
           saved && ids.isEmpty
               ? EmptyBox(title: tr('Bạn chưa lưu việc làm nào.', 'No saved jobs yet.'), detail: tr('Bấm dấu trang ở một việc làm để lưu lại.', 'Tap the bookmark on a job to keep it here.'))
@@ -134,12 +155,17 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
                   action: TextButton(
                     onPressed: () {
                       _search.clear();
-                      _update(const JobFilter());
+                      _update(JobFilter(sort: _filter.sort, nearKey: _filter.nearKey));
                     },
                     child: Text(tr('Bỏ tìm kiếm và bộ lọc', 'Clear search and filters')),
                   ),
                 ),
-        for (final j in visible) JobCard(job: j, onTap: () => context.push('/jobs/${j.id}')),
+        for (final j in visible)
+          JobCard(
+            job: j,
+            distanceKm: _filter.sort == JobSort.nearest && _filter.nearKey != null ? nearestDistanceKm(j.location, _filter.nearKey!) : null,
+            onTap: () => context.push('/jobs/${j.id}'),
+          ),
         if (jobs.length > visible.length)
           BigButton(label: tr('Xem thêm', 'Show more'), tone: ButtonTone.secondary, onPressed: () => setState(() => _shown += _page)),
       ],
@@ -187,17 +213,90 @@ class _JobsScreenState extends ConsumerState<JobsScreen> {
   }
 }
 
-class _FilterSheet extends StatefulWidget {
-  const _FilterSheet({required this.initial});
+String _sortLabel(JobFilter f) => switch (f.sort) {
+      JobSort.relevance => f.query.trim().isEmpty ? tr('Mới nhất', 'Newest') : tr('Liên quan nhất', 'Most relevant'),
+      JobSort.newest => tr('Mới nhất', 'Newest'),
+      JobSort.salary => tr('Lương cao nhất', 'Highest salary'),
+      JobSort.nearest => tr('Gần tôi nhất', 'Nearest to me'),
+    };
+
+/// Sort choices; "nearest" asks which province the person is in.
+class _SortSheet extends StatefulWidget {
+  const _SortSheet({required this.initial, this.homeKey});
   final JobFilter initial;
+  final String? homeKey;
+  @override
+  State<_SortSheet> createState() => _SortSheetState();
+}
+
+class _SortSheetState extends State<_SortSheet> {
+  late JobFilter _f = widget.initial.nearKey == null && widget.homeKey != null ? widget.initial.copyWith(nearKey: widget.homeKey) : widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final options = [
+      (JobSort.relevance, tr('Liên quan nhất', 'Most relevant'), tr('Khi tìm kiếm: khớp tiêu đề, kỹ năng, công ty. Không tìm: tin mới trước.', 'When searching: title, skills, company. Otherwise newest first.')),
+      (JobSort.newest, tr('Mới nhất', 'Newest'), tr('Tin đăng gần đây trước.', 'Latest posts first.')),
+      (JobSort.salary, tr('Lương cao nhất', 'Highest salary'), tr('Theo mức lương tối đa trong tin.', 'By the top of the salary range.')),
+      (JobSort.nearest, tr('Gần tôi nhất', 'Nearest to me'), tr('Theo khoảng cách từ tỉnh/thành bạn đang ở.', 'By distance from your province.')),
+    ];
+    final cities = vnLocations.where((l) => l.lat != null).toList();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final (sort, label, hint) in options)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(_f.sort == sort ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: _f.sort == sort ? AppColors.action : AppColors.subtle),
+          title: Text(label, style: const TextStyle(fontSize: 15)),
+          subtitle: Text(hint, style: const TextStyle(fontSize: 13, color: AppColors.muted)),
+          onTap: () => setState(() => _f = _f.copyWith(sort: sort)),
+        ),
+      if (_f.sort == JobSort.nearest) ...[
+        const SizedBox(height: 8),
+        PickField(
+          label: tr('Bạn đang ở', 'You are in'),
+          value: _f.nearKey == null ? null : locationByKey(_f.nearKey!)!.label,
+          placeholder: tr('Chọn tỉnh/thành', 'Choose a province'),
+          onTap: () async {
+            final picked = await pickOne<VnLocation>(context, title: tr('Bạn đang ở', 'You are in'), items: cities, label: (l) => l.label, selected: locationByKey(_f.nearKey ?? ''));
+            if (picked != null) setState(() => _f = _f.copyWith(nearKey: picked.key));
+          },
+        ),
+        if (widget.homeKey != null && _f.nearKey == widget.homeKey)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: BodyText(tr('Lấy từ địa điểm mong muốn trong hồ sơ nghề nghiệp.', 'Taken from the preferred location in your career profile.'), size: 13, color: AppColors.muted),
+          ),
+      ],
+      const SizedBox(height: 20),
+      BigButton(
+        label: tr('Áp dụng', 'Apply'),
+        onPressed: _f.sort == JobSort.nearest && _f.nearKey == null ? null : () => Navigator.of(context).pop(_f),
+      ),
+    ]);
+  }
+}
+
+class _FilterSheet extends StatefulWidget {
+  const _FilterSheet({required this.initial, required this.jobs, this.homeKey});
+  final JobFilter initial;
+  final List<Job> jobs;
+  final String? homeKey;
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
 }
 
 class _FilterSheetState extends State<_FilterSheet> {
   late JobFilter _f = widget.initial;
+  late final _salary = TextEditingController(text: widget.initial.salaryMin > 0 ? '${widget.initial.salaryMin ~/ 1000000}' : '');
+  bool _allPlaces = false;
 
-  Widget _group(String title, Map<String, String> options, Set<String> selected, JobFilter Function(Set<String>) change) => Padding(
+  @override
+  void dispose() {
+    _salary.dispose();
+    super.dispose();
+  }
+
+  Widget _group(String title, Map<String, String> options, Set<String> selected, JobFilter Function(Set<String>) change, {Widget? more}) => Padding(
         padding: const EdgeInsets.only(bottom: 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           FieldLabel(title),
@@ -209,32 +308,59 @@ class _FilterSheetState extends State<_FilterSheet> {
                 onTap: () => setState(() => _f = change(selected.contains(o.key) ? ({...selected}..remove(o.key)) : {...selected, o.key})),
               ),
           ]),
+          ?more,
         ]),
       );
 
+  void _setSalary(int millions) => setState(() {
+        _f = _f.copyWith(salaryMin: millions * 1000000);
+        _salary.text = millions == 0 ? '' : '$millions';
+      });
+
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        _group(tr('Địa điểm', 'Location'), {
-          'Ho Chi Minh': 'TP. Hồ Chí Minh', 'Hanoi': 'Hà Nội', 'Da Nang': 'Đà Nẵng', 'Remote': tr('Từ xa', 'Remote'),
-        }, _f.locations, (v) => _f.copyWith(locations: v)),
-        _group(tr('Cấp bậc', 'Level'), {for (final l in const ['Fresher', 'Junior', 'Middle', 'Senior', 'Lead']) l: l}, _f.levels, (v) => _f.copyWith(levels: v)),
-        _group(tr('Hình thức', 'Type'), {
-          'Full-time': tr('Toàn thời gian', 'Full-time'), 'Hybrid': 'Hybrid', 'Remote': tr('Từ xa', 'Remote'),
-        }, _f.types, (v) => _f.copyWith(types: v)),
-        FieldLabel(tr('Lương từ', 'Salary from')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final m in const [0, 10, 20, 30, 50])
-            Pill(label: m == 0 ? tr('Bất kỳ', 'Any') : tr('$m triệu', '${m}M VND'), active: _f.salaryMin == m * 1000000, onTap: () => setState(() => _f = _f.copyWith(salaryMin: m * 1000000))),
-        ]),
-        const SizedBox(height: 20),
-        FieldLabel(tr('Sắp xếp', 'Sort by')),
-        Wrap(spacing: 8, children: [
-          Pill(label: tr('Mới nhất', 'Newest'), active: !_f.bySalary, onTap: () => setState(() => _f = _f.copyWith(bySalary: false))),
-          Pill(label: tr('Lương cao nhất', 'Highest salary'), active: _f.bySalary, onTap: () => setState(() => _f = _f.copyWith(bySalary: true))),
-        ]),
-        const SizedBox(height: 24),
-        BigButton(label: tr('Xem kết quả', 'Show results'), onPressed: () => Navigator.of(context).pop(_f)),
-        const SizedBox(height: 10),
-        BigButton(label: tr('Xóa bộ lọc', 'Clear filters'), tone: ButtonTone.secondary, onPressed: () => Navigator.of(context).pop(const JobFilter())),
-      ]);
+  Widget build(BuildContext context) {
+    final places = locationOptions(widget.jobs);
+    // Selected places stay visible even when the short list hides them.
+    final shown = _allPlaces ? places : [...places.take(6), ...places.skip(6).where((p) => _f.locations.contains(p.$1))];
+    final millions = _f.salaryMin ~/ 1000000;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _group(
+        tr('Địa điểm', 'Location'),
+        {for (final (key, count) in shown) key: '${locationByKey(key)?.label ?? key} · $count'},
+        _f.locations,
+        (v) => _f.copyWith(locations: v),
+        more: places.length > 6
+            ? TextButton(
+                onPressed: () => setState(() => _allPlaces = !_allPlaces),
+                child: Text(_allPlaces ? tr('Thu gọn', 'Show less') : tr('Xem tất cả ${places.length} địa điểm', 'All ${places.length} places')),
+              )
+            : null,
+      ),
+      _group(tr('Cấp bậc', 'Level'), {for (final l in const ['Fresher', 'Junior', 'Middle', 'Senior', 'Lead']) l: l}, _f.levels, (v) => _f.copyWith(levels: v)),
+      _group(tr('Hình thức', 'Type'), {
+        'Full-time': tr('Toàn thời gian', 'Full-time'), 'Part-time': tr('Bán thời gian', 'Part-time'), 'Hybrid': 'Hybrid', 'Remote': tr('Từ xa', 'Remote'),
+      }, _f.types, (v) => _f.copyWith(types: v)),
+      FieldLabel(tr('Lương tối thiểu (triệu/tháng)', 'Minimum salary (million VND/month)')),
+      TextField(
+        controller: _salary,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          hintText: tr('VD: 15', 'e.g. 15'),
+          suffixText: tr('triệu', 'M VND'),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        ),
+        onChanged: (v) => setState(() => _f = _f.copyWith(salaryMin: (int.tryParse(v.replaceAll(RegExp(r'\D'), '')) ?? 0) * 1000000)),
+      ),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final m in const [0, 10, 15, 20, 30, 50]) Pill(label: m == 0 ? tr('Bất kỳ', 'Any') : tr('≥ $m tr', '≥ ${m}M'), active: millions == m, onTap: () => _setSalary(m)),
+      ]),
+      const SizedBox(height: 6),
+      BodyText(tr('Tin "Thỏa thuận" không ghi số nên sẽ bị ẩn khi đặt mức lương.', 'Posts without a number are hidden when a minimum is set.'), size: 12, color: AppColors.muted),
+      const SizedBox(height: 24),
+      BigButton(label: tr('Xem ${_f.apply(widget.jobs).length} việc làm', 'Show ${_f.apply(widget.jobs).length} jobs'), onPressed: () => Navigator.of(context).pop(_f)),
+      const SizedBox(height: 10),
+      BigButton(label: tr('Xóa bộ lọc', 'Clear filters'), tone: ButtonTone.secondary, onPressed: () => Navigator.of(context).pop(JobFilter(sort: _f.sort, nearKey: _f.nearKey))),
+    ]);
+  }
 }

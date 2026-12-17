@@ -152,6 +152,7 @@ class _RoadmapDetailScreenState extends ConsumerState<RoadmapDetailScreen> {
                   BodyText(tr('Đã xong ${r.progress}% · ${r.nodes.length} kỹ năng · ${trimNumber(r.totalHours)} giờ', '${r.progress}% done · ${r.nodes.length} skills · ${trimNumber(r.totalHours)} hours'), size: 13, color: AppColors.muted),
                 ]),
               ),
+              if (r.jobId != null && r.progress < 100) _DeadlineFit(jobId: r.jobId!, hoursLeft: r.nodes.where((n) => n.status != 'completed').fold<num>(0, (s, n) => s + n.hours)),
               if (r.outdated) BodyText(tr('Hồ sơ, CV hoặc bài kiểm tra đã thay đổi sau khi lập lộ trình này. Bạn có thể tạo lộ trình mới.', 'Your profile, CV or test changed after this roadmap was made. You can make a new one.'), color: AppColors.warning),
               if (r.missing.isNotEmpty)
                 Section(title: tr('Kỹ năng nên học', 'Skills to learn'), children: [
@@ -235,6 +236,62 @@ class _Node extends StatelessWidget {
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final s in statuses.entries) Pill(label: s.value, active: node.status == s.key, onTap: onSet == null || node.status == s.key ? null : () => onSet!(s.key)),
         ]),
+      ]),
+    );
+  }
+}
+
+/// Study hours per day used to turn the roadmap into days (same as the web).
+const studyHoursPerDay = 2;
+
+/// Remaining roadmap time against the job's application deadline.
+class _DeadlineFit extends ConsumerWidget {
+  const _DeadlineFit({required this.jobId, required this.hoursLeft});
+  final String jobId;
+  final num hoursLeft;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final job = ref.watch(jobProvider(jobId)).value;
+    if (job == null || hoursLeft <= 0) return const SizedBox.shrink();
+    final needDays = (hoursLeft / studyHoursPerDay).ceil();
+    final deadline = job.deadline;
+    if (deadline == null) {
+      return BodyText(
+          tr('Tin tuyển dụng không ghi hạn nộp. Với $studyHoursPerDay giờ học mỗi ngày, lộ trình cần khoảng $needDays ngày.',
+              'The job has no deadline. At $studyHoursPerDay hours a day, the roadmap takes about $needDays days.'),
+          size: 13,
+          color: AppColors.muted);
+    }
+    final today = DateUtils.dateOnly(DateTime.now());
+    final days = DateUtils.dateOnly(deadline.toLocal()).difference(today).inDays;
+    final expired = days < 0;
+    final fits = !expired && needDays <= days;
+    final perDay = days > 0 ? ((hoursLeft / days) * 10).ceil() / 10 : hoursLeft;
+    final (bg, fg) = expired ? (AppColors.danger50, AppColors.danger) : fits ? (AppColors.brand50, AppColors.brand) : (AppColors.warning50, AppColors.warning);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14), border: Border.all(color: fg.withValues(alpha: .25))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.event_outlined, size: 18, color: fg),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(expired ? tr('Tin đã hết hạn nộp', 'Applications closed') : tr('Còn $days ngày đến hạn nộp', '$days days to the deadline'),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+          ),
+          Text(tr('${trimNumber(hoursLeft)} giờ ≈ $needDays ngày', '${trimNumber(hoursLeft)} h ≈ $needDays days'), style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+        ]),
+        const SizedBox(height: 6),
+        BodyText(
+          expired
+              ? tr('Bạn vẫn có thể học theo lộ trình để chuẩn bị cho các tin tương tự.', 'You can still follow it to prepare for similar jobs.')
+              : fits
+                  ? tr('Kịp hạn nếu học khoảng $studyHoursPerDay giờ mỗi ngày.', 'You make it at about $studyHoursPerDay hours a day.')
+                  : tr('Không kịp với $studyHoursPerDay giờ/ngày. Cần khoảng ${trimNumber(perDay)} giờ mỗi ngày, hoặc học trước các kỹ năng JD bắt buộc rồi ứng tuyển.',
+                      'Not enough at $studyHoursPerDay h/day. You need about ${trimNumber(perDay)} h a day, or learn the required skills first and apply.'),
+          size: 13,
+        ),
       ]),
     );
   }
