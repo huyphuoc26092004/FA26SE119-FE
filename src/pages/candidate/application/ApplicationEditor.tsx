@@ -1,5 +1,6 @@
 import { forwardRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ListOrdered, PenLine, Wand2 } from 'lucide-react';
 import type { ApplicationContentType, ApplicationLanguage } from '../../../types/domain';
 import { countWords } from '../../../services/applicationService';
 import { useTranslation } from '../../../i18n';
@@ -22,9 +23,9 @@ interface ApplicationEditorProps {
 
 const copy = {
   vi: {
-    subject: 'Tiêu đề email',
+    subject: 'Tiêu đề:',
     subjectPlaceholder: 'VD: Ứng tuyển vị trí Frontend Developer – Nguyễn Văn A',
-    body: 'Nội dung',
+    body: 'Viết thư của bạn',
     letterPlaceholder: 'Kính gửi Anh/Chị phụ trách tuyển dụng,\n\nViết thư của bạn ở đây…',
     emailPlaceholder: 'Kính gửi Anh/Chị,\n\nViết email ứng tuyển của bạn ở đây…',
     words: (n: number) => `${n} từ`,
@@ -195,99 +196,105 @@ export const ApplicationEditor = forwardRef<HTMLTextAreaElement, ApplicationEdit
 
   return (
     <div>
-      {isEmail && (
-        <div className="mt-5">
-          <label htmlFor="app-subject" className="block text-[13px] text-slate-600">
-            {c.subject}
+      {/* Khung soạn thư: nền trắng như tờ giấy, viền và bóng nhẹ để nổi khỏi nền trang */}
+      <div className="mt-5 overflow-hidden rounded-2xl border border-ink/15 bg-white shadow-[0_1px_2px_rgba(20,35,30,0.04),0_8px_24px_-12px_rgba(20,35,30,0.18)] transition-shadow focus-within:border-brand/60 focus-within:shadow-[0_0_0_3px_rgba(11,107,82,0.12),0_8px_24px_-12px_rgba(20,35,30,0.18)]">
+        {/* Thanh đầu khung */}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-ink/10 bg-brand/[0.04] px-5 py-3 sm:px-6">
+          <label htmlFor="app-body" className="inline-flex items-center gap-2 text-sm font-medium text-ink">
+            <PenLine size={16} className="text-brand" aria-hidden="true" />
+            {c.body}
           </label>
-          <input
-            id="app-subject"
-            type="text"
-            value={subject}
-            maxLength={300}
-            disabled={disabled}
-            onChange={(e) => onChangeSubject(e.target.value)}
-            placeholder={c.subjectPlaceholder}
-            className="mt-1.5 h-11 w-full border-0 border-b border-slate-400 bg-transparent py-2 text-[15px] font-medium text-ink outline-none transition-colors placeholder:font-normal placeholder:text-slate-400 hover:border-ink focus-visible:border-ink"
-          />
-        </div>
-      )}
-
-      {/* Outline toggle */}
-      <div className="mt-5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-        <label htmlFor="app-body" className="text-[13px] text-slate-600">
-          {c.body}
-        </label>
-        <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-          {!content.trim() && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!content.trim() && (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onChangeContent(starterOutline(contentType, !isVietnamese, jobTitle, company, candidateName))}
+                className="inline-flex items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-[13px] text-white transition-colors hover:bg-brand disabled:opacity-50"
+              >
+                <Wand2 size={13} aria-hidden="true" />
+                {c.insertOutline}
+              </button>
+            )}
             <button
               type="button"
-              disabled={disabled}
-              onClick={() => onChangeContent(starterOutline(contentType, !isVietnamese, jobTitle, company, candidateName))}
-              className={`${textLink} text-ink`}
+              onClick={() => setShowOutline((v) => !v)}
+              aria-expanded={showOutline}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[13px] transition-colors ${showOutline ? 'border-brand bg-brand/10 text-brand' : 'border-ink/20 text-ink hover:border-ink'}`}
             >
-              {c.insertOutline}
+              <ListOrdered size={13} aria-hidden="true" />
+              {showOutline ? c.hideOutline : c.outline}
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowOutline((v) => !v)}
-            aria-expanded={showOutline}
-            className={`${textLink} text-ink`}
-          >
-            {showOutline ? c.hideOutline : c.outline}
-          </button>
+          </div>
         </div>
-      </div>
 
-      {showOutline && (
-        <ol className="mt-3 grid gap-x-6 border-t border-border sm:grid-cols-2">
-          {outline.map(([name, desc], i) => (
-            <li key={name} className="flex gap-3 border-b border-border py-2.5">
-              <span className="pt-0.5 text-xs tabular-nums text-slate-500">{String(i + 1).padStart(2, '0')}</span>
-              <span className="text-[13px] leading-5">
-                <span className="text-ink">{name}.</span> <span className="text-slate-600">{desc}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
+        {showOutline && (
+          <ol className="grid gap-x-6 border-b border-ink/10 bg-canvas/60 px-5 py-2 sm:grid-cols-2 sm:px-6">
+            {outline.map(([name, desc], i) => (
+              <li key={name} className="flex gap-3 border-b border-border py-2.5 last:border-b-0 sm:[&:nth-last-child(2)]:border-b-0">
+                <span className="pt-0.5 text-xs tabular-nums text-brand">{String(i + 1).padStart(2, '0')}</span>
+                <span className="text-[13px] leading-5">
+                  <span className="text-ink">{name}.</span> <span className="text-slate-600">{desc}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
 
-      <textarea
-        id="app-body"
-        ref={ref}
-        rows={18}
-        value={content}
-        disabled={disabled}
-        lang={language === 'English' ? 'en' : 'vi'}
-        spellCheck
-        onChange={(e) => onChangeContent(e.target.value)}
-        placeholder={isEmail ? c.emailPlaceholder : c.letterPlaceholder}
-        className="mt-3 block min-h-[clamp(24rem,62vh,44rem)] w-full resize-y border-0 border-y border-border bg-transparent px-0 py-4 text-[clamp(1rem,1.15vw,1.0625rem)] leading-8 text-ink outline-none transition-colors placeholder:text-slate-400 focus-visible:border-ink disabled:opacity-60 selection:bg-brand-100"
-      />
+        {isEmail && (
+          <div className="flex items-center gap-3 border-b border-ink/10 px-5 sm:px-6">
+            <label htmlFor="app-subject" className="shrink-0 text-[13px] text-slate-500">
+              {c.subject}
+            </label>
+            <input
+              id="app-subject"
+              type="text"
+              value={subject}
+              maxLength={300}
+              disabled={disabled}
+              onChange={(e) => onChangeSubject(e.target.value)}
+              placeholder={c.subjectPlaceholder}
+              className="h-12 w-full min-w-0 border-0 bg-transparent text-[15px] font-medium text-ink outline-none placeholder:font-normal placeholder:text-slate-400"
+            />
+          </div>
+        )}
 
-      {/* Length meter */}
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px]">
-        <p className="tabular-nums text-slate-600">
-          <span className="text-ink">{c.words(words)}</span>
-          <span className="mx-2 text-slate-400">·</span>
-          {c.target(min, max)}
-          {lengthState && (
-            <>
-              <span className="mx-2 text-slate-400">·</span>
-              <span className={lengthState === c.good ? 'text-brand' : 'text-amber-700'}>{lengthState}</span>
-            </>
-          )}
-        </p>
-        <div className="relative h-px w-full bg-border sm:w-48" aria-hidden="true">
-          <div
-            className="absolute top-[-1px] h-[3px] bg-brand-200"
-            style={{ left: `${(min / (max * 1.3)) * 100}%`, width: `${((max - min) / (max * 1.3)) * 100}%` }}
-          />
-          <div
-            className={`absolute top-[-1px] h-[3px] ${lengthState === c.good ? 'bg-brand' : 'bg-amber-600'}`}
-            style={{ width: `${Math.min(100, (words / (max * 1.3)) * 100)}%` }}
-          />
+        <textarea
+          id="app-body"
+          ref={ref}
+          rows={18}
+          value={content}
+          disabled={disabled}
+          lang={language === 'English' ? 'en' : 'vi'}
+          spellCheck
+          onChange={(e) => onChangeContent(e.target.value)}
+          placeholder={isEmail ? c.emailPlaceholder : c.letterPlaceholder}
+          className="block min-h-[clamp(24rem,62vh,44rem)] w-full resize-y border-0 bg-white px-5 py-5 text-[clamp(1rem,1.15vw,1.0625rem)] leading-8 text-ink outline-none placeholder:text-slate-400 disabled:opacity-60 selection:bg-brand-100 sm:px-8 sm:py-6"
+        />
+
+        {/* Độ dài thư */}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-ink/10 bg-canvas/50 px-5 py-2.5 text-[13px] sm:px-6">
+          <p className="tabular-nums text-slate-600">
+            <span className="text-ink">{c.words(words)}</span>
+            <span className="mx-2 text-slate-400">·</span>
+            {c.target(min, max)}
+            {lengthState && (
+              <>
+                <span className="mx-2 text-slate-400">·</span>
+                <span className={lengthState === c.good ? 'text-brand' : 'text-amber-700'}>{lengthState}</span>
+              </>
+            )}
+          </p>
+          <div className="relative h-1 w-full rounded-full bg-ink/10 sm:w-48" aria-hidden="true">
+            <div
+              className="absolute inset-y-0 rounded-full bg-brand-200"
+              style={{ left: `${(min / (max * 1.3)) * 100}%`, width: `${((max - min) / (max * 1.3)) * 100}%` }}
+            />
+            <div
+              className={`absolute inset-y-0 rounded-full ${lengthState === c.good ? 'bg-brand' : 'bg-amber-600'}`}
+              style={{ width: `${Math.min(100, (words / (max * 1.3)) * 100)}%` }}
+            />
+          </div>
         </div>
       </div>
 
