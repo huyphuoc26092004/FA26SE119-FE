@@ -18,6 +18,9 @@ import {
   type PersonalInfo,
 } from '../../services/cvPersonalInfo';
 import { formatDob } from '../../utils/resumeTemplateRender';
+import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
+import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
+import { AiSuggest } from './resume-builder/BuilderAssist';
 
 /** Chỉ nhận CV dạng PDF hoặc DOCX (định dạng nhà tuyển dụng nhận phổ biến). */
 const ACCEPTED_CV = /\.(pdf|docx)$/i;
@@ -364,10 +367,10 @@ export default function UploadResumePage() {
     const trimmed = skill.trim();
     if (!trimmed) return;
     const current = extractedData.skills || [];
-    if (!current.includes(trimmed)) {
+    if (!current.some((s) => sameSkill(s, trimmed))) {
       setExtractedData((prev) => ({
         ...prev,
-        skills: [...current, trimmed],
+        skills: dedupeSkills([...current, trimmed]),
       }));
     }
     setNewSkillInput('');
@@ -709,6 +712,19 @@ export default function UploadResumePage() {
                       }
                       className={`${lineInput} resize-y leading-7`}
                     />
+                    <AiSuggest
+                      lang={isVietnamese ? 'vi' : 'en'}
+                      onApply={(text) => setExtractedData((prev) => ({ ...prev, summary: text }))}
+                      params={() => ({
+                        resumeId: extractedData.id,
+                        field: 'summary',
+                        language: isVietnamese ? 'vi' : 'en',
+                        position: extractedData.position,
+                        skills: extractedData.skills,
+                        current: extractedData.summary,
+                        background: (extractedData.experience ?? []).map((e) => [e.role, e.company].filter(Boolean).join(' – ')).join('\n'),
+                      })}
+                    />
                   </Field>
                 </div>
               </section>
@@ -762,6 +778,20 @@ export default function UploadResumePage() {
                     </li>
                   ))}
                 </ul>
+                <SkillSuggestions
+                  title="Kỹ năng tìm thấy trong phần kinh nghiệm, chưa có trong danh sách"
+                  suggestions={extractSkills([
+                    extractedData.summary,
+                    ...(extractedData.experience ?? []).flatMap((e) => [e.role, e.description, ...(e.highlights ?? [])]),
+                    ...(extractedData.projects ?? []).flatMap((p) => [p.name, p.description, ...(p.techStack ?? [])]),
+                  ].filter(Boolean).join('\n')).filter((skill) => !(extractedData.skills ?? []).some((s) => sameSkill(s, skill)))}
+                  onAdd={(added) => setExtractedData((prev) => ({ ...prev, skills: dedupeSkills([...(prev.skills ?? []), ...added]) }))}
+                />
+                <SkillLevelEditor
+                  skills={extractedData.skills ?? []}
+                  detailed={extractedData.detailedSkills}
+                  onChange={(detailedSkills) => setExtractedData((prev) => ({ ...prev, detailedSkills }))}
+                />
               </section>
 
               {/* Experience */}
@@ -845,6 +875,20 @@ export default function UploadResumePage() {
                               handleUpdateExperience(idx, 'description', e.target.value)
                             }
                             className={`${lineInput} resize-y leading-7`}
+                          />
+                          <AiSuggest
+                            lang={isVietnamese ? 'vi' : 'en'}
+                            onApply={(text) => handleUpdateExperience(idx, 'description', text)}
+                            params={() => ({
+                              resumeId: extractedData.id,
+                              field: 'experience',
+                              language: isVietnamese ? 'vi' : 'en',
+                              position: extractedData.position,
+                              skills: extractedData.skills,
+                              title: exp.role,
+                              subtitle: exp.company,
+                              current: [exp.description, ...(exp.highlights ?? [])].filter(Boolean).join('\n'),
+                            })}
                           />
                         </Field>
                       </div>
