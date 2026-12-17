@@ -9,6 +9,7 @@ import { getTokenWalletBalance, getUserSubscription } from '../services/subscrip
 import { navGroupLabels, type NavItem } from '../constants/navigation';
 import { getNotifications } from '../services/notificationService';
 import { CcvLogo } from '../components/brand/CcvLogo';
+import { SiteFooter } from '../components/common/SiteFooter';
 
 const ROOT_PATHS = ['/candidate', '/consultant', '/admin', '/manager'];
 
@@ -401,6 +402,7 @@ export function DashboardLayout({ nav, area }: { nav: NavItem[]; area: string })
 
         <main className="mx-auto w-full max-w-[1680px] px-5 py-8 md:px-8 lg:px-[clamp(2rem,4vw,5rem)] lg:py-10">
           <Outlet />
+          <SiteFooter variant="workspace" role={user?.role} />
         </main>
       </div>
     </div>

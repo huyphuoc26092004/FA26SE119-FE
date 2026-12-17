@@ -1,11 +1,32 @@
 import { useState, useMemo } from 'react';
-import { ArrowRight, Search, X } from 'lucide-react';
+import { ArrowRight, RotateCcw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getResumes, deleteResume, setDefaultResume } from '../../services/candidateService';
 import type { Resume } from '../../types/domain';
 import { ErrorState, Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
+import { CheckGroup } from '../../components/common/FilterChips';
+import { rankBm25, type SearchField } from '../../utils/textSearch';
+import { VN_LOCATIONS, displayLocation, locationKeys } from '../../utils/vnLocation';
+
+/** Trường tìm kiếm CV (giống Khám phá việc làm: không phân biệt dấu, xếp theo BM25). */
+const CV_SEARCH_FIELDS: SearchField<Resume>[] = [
+  { get: (cv) => cv.name, weight: 3 },
+  { get: (cv) => cv.position, weight: 3 },
+  { get: (cv) => cv.skills, weight: 2 },
+  { get: (cv) => (cv.experience ?? []).map((e) => `${e.role} ${e.company}`), weight: 1.5 },
+  { get: (cv) => displayLocation(cv.location), weight: 1 },
+  { get: (cv) => cv.summary, weight: 0.5 },
+];
+type CvSort = 'relevance' | 'updated' | 'ats' | 'name';
+const STATUS_IDS = ['Ready', 'Needs Review', 'Draft'] as const;
+const updatedTime = (cv: Resume) => {
+  const iso = Date.parse(cv.updatedAt);
+  if (!Number.isNaN(iso)) return iso;
+  const m = cv.updatedAt.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? new Date(+m[3], +m[2] - 1, +m[1]).getTime() : 0;
+};
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -108,7 +129,24 @@ export default function ResumesPage() {
   const queryClient = useQueryClient();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Ready' | 'Needs Review' | 'Draft'>('All');
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [locationFilter, setLocationFilter] = useState<string[]>([]);
+  const [skillFilter, setSkillFilter] = useState<string[]>([]);
+  const [sortBy, setSortBy] = useState<CvSort>('updated');
+  const toggleIn = (setter: (fn: (prev: string[]) => string[]) => void, value: string) =>
+    setter((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
+  const onSearchChange = (value: string) => {
+    if (value.trim() && !searchQuery.trim() && sortBy === 'updated') setSortBy('relevance');
+    if (!value.trim() && sortBy === 'relevance') setSortBy('updated');
+    setSearchQuery(value);
+  };
+  const resetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter([]);
+    setLocationFilter([]);
+    setSkillFilter([]);
+    setSortBy('updated');
+  };
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [deleteModalCv, setDeleteModalCv] = useState<Resume | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
@@ -137,18 +175,39 @@ export default function ResumesPage() {
     },
   });
 
-  const filteredResumes = useMemo(() => {
-    if (!resumes) return [];
-    return resumes.filter((cv) => {
-      const matchesSearch =
-        cv.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        cv.position.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        cv.skills?.some((s) => s.toLowerCase().includes(searchQuery.toLowerCase()));
+  // Kết quả sau ô tìm kiếm: làm nền để đếm số CV trong từng ô lọc (giống trang việc làm).
+  const searched = useMemo(() => {
+    const list = resumes ?? [];
+    if (!searchQuery.trim()) return list.map((cv) => ({ cv, score: 0 }));
+    return rankBm25(list, searchQuery, CV_SEARCH_FIELDS).map(({ item, score }) => ({ cv: item, score }));
+  }, [resumes, searchQuery]);
 
-      const matchesStatus = statusFilter === 'All' || cv.status === statusFilter;
-      return matchesSearch && matchesStatus;
+  const filteredResumes = useMemo(() => {
+    const rows = searched.filter(({ cv }) =>
+      (!statusFilter.length || statusFilter.includes(cv.status === 'Processing' ? 'Needs Review' : cv.status))
+      && (!locationFilter.length || locationKeys(cv.location).some((key) => locationFilter.includes(key)))
+      && (!skillFilter.length || skillFilter.every((skill) => cv.skills?.some((s) => s.toLowerCase() === skill.toLowerCase()))));
+    const sorted = [...rows].sort((a, b) => {
+      if (sortBy === 'relevance' && searchQuery.trim()) return b.score - a.score;
+      if (sortBy === 'ats') return (b.cv.atsScore ?? 0) - (a.cv.atsScore ?? 0);
+      if (sortBy === 'name') return a.cv.name.localeCompare(b.cv.name, 'vi');
+      return updatedTime(b.cv) - updatedTime(a.cv);
     });
-  }, [resumes, searchQuery, statusFilter]);
+    // CV chính luôn đứng đầu khi không tìm kiếm.
+    if (!searchQuery.trim()) sorted.sort((a, b) => Number(!!b.cv.isDefault) - Number(!!a.cv.isDefault));
+    return sorted.map(({ cv }) => cv);
+  }, [searched, statusFilter, locationFilter, skillFilter, sortBy, searchQuery]);
+
+  const facetBase = searched.map(({ cv }) => cv);
+  const locationOptions = VN_LOCATIONS
+    .map((loc) => ({ value: loc.key, label: loc.label, count: facetBase.filter((cv) => locationKeys(cv.location).includes(loc.key)).length }))
+    .filter((o) => o.count > 0 || locationFilter.includes(o.value));
+  const skillOptions = (() => {
+    const counts = new Map<string, number>();
+    facetBase.forEach((cv) => new Set(cv.skills ?? []).forEach((skill) => counts.set(skill, (counts.get(skill) ?? 0) + 1)));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 12)
+      .map(([skill, count]) => ({ value: skill, label: skill, count }));
+  })();
 
   const getStatusLabel = (status: string) => {
     switch (status) {
@@ -164,14 +223,14 @@ export default function ResumesPage() {
   const total = resumes?.length ?? 0;
   const defaultCv = resumes?.find((cv) => cv.isDefault);
   const analysisTarget = defaultCv ?? resumes?.[0];
-  const isFiltered = searchQuery !== '' || statusFilter !== 'All';
+  const isFiltered = searchQuery !== '' || statusFilter.length > 0 || locationFilter.length > 0 || skillFilter.length > 0;
 
   const subline = (cv: Resume) =>
     cv.isDefault ? (
       <p className="mt-1 text-sm text-brand">{c.primary}</p>
     ) : (
       <p className="mt-1 text-sm text-slate-600">
-        {c.secondary} · {cv.position} · {getStatusLabel(cv.status)}
+        {[c.secondary, cv.position, cv.location ? displayLocation(cv.location) : '', getStatusLabel(cv.status)].filter(Boolean).join(' · ')}
       </p>
     );
 
@@ -256,91 +315,109 @@ export default function ResumesPage() {
         </div>
       )}
 
-      {/* Search, filters and view toggle */}
-      <section className="mt-[clamp(2.5rem,5vw,3.75rem)] flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-        <div className="relative w-full lg:max-w-sm">
-          <Search
-            size={16}
-            aria-hidden="true"
-            className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-slate-400"
-          />
+      {/* Search & filters: cùng kiểu với Khám phá việc làm */}
+      <section className="mt-[clamp(2.5rem,5vw,3.75rem)] space-y-4 border-b border-ink/15 pb-5">
+        <div className="relative">
+          <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-ink" />
           <input
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t('resumes.searchPlaceholder')}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder={isVietnamese ? 'Tên CV, vị trí, kỹ năng, công ty hoặc địa điểm' : 'CV name, role, skill, company or location'}
             aria-label={t('resumes.searchPlaceholder')}
-            className="w-full border-0 border-b border-slate-300 bg-transparent py-2.5 pl-7 pr-8 text-sm text-ink outline-none transition-colors placeholder:text-slate-500 focus-visible:border-ink"
+            className="w-full border-0 border-b border-ink bg-transparent py-3.5 pl-8 pr-8 text-base text-ink outline-none placeholder:text-slate-500 focus:border-brand md:text-[1.0625rem]"
           />
           {searchQuery && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              onClick={() => onSearchChange('')}
               aria-label={c.clearSearch}
-              className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-ink cursor-pointer"
+              className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-slate-600 transition hover:text-ink cursor-pointer"
             >
-              <X size={15} />
+              <X size={16} />
             </button>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-4">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2" role="group" aria-label={c.filterLabel}>
-            {[
-              { id: 'All', label: t('resumes.filterAll') },
-              { id: 'Ready', label: t('resumes.filterReady') },
-              { id: 'Needs Review', label: t('resumes.filterReview') },
-              { id: 'Draft', label: t('resumes.filterDraft') },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed={statusFilter === item.id}
-                onClick={() => setStatusFilter(item.id as Parameters<typeof setStatusFilter>[0])}
-                className={toggle(statusFilter === item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="mr-1 text-[13px] text-slate-500">
+            {searchQuery.trim() ? `Lọc ${facetBase.length} kết quả:` : 'Lọc nhanh:'}
+          </span>
+          <CheckGroup
+            title={c.status}
+            options={STATUS_IDS.map((id) => ({
+              value: id,
+              label: getStatusLabel(id),
+              count: facetBase.filter((cv) => (cv.status === 'Processing' ? 'Needs Review' : cv.status) === id).length,
+            }))}
+            selected={statusFilter}
+            onToggle={(value) => toggleIn(setStatusFilter, value)}
+          />
+          <CheckGroup
+            title="Địa điểm"
+            options={locationOptions}
+            selected={locationFilter}
+            onToggle={(value) => toggleIn(setLocationFilter, value)}
+          />
+          {skillOptions.length > 0 && (
+            <CheckGroup
+              title="Kỹ năng"
+              options={skillOptions}
+              selected={skillFilter}
+              onToggle={(value) => toggleIn(setSkillFilter, value)}
+            />
+          )}
+          {isFiltered && (
+            <button type="button" onClick={resetFilters} className={`${textLink} ml-1 text-ink`}>
+              <RotateCcw size={13} aria-hidden="true" />
+              {c.clearFilters}
+            </button>
+          )}
+        </div>
+      </section>
 
-          <div className="flex items-center gap-4 sm:border-l sm:border-border sm:pl-5">
-            <button
-              type="button"
-              aria-pressed={viewMode === 'list'}
-              onClick={() => setViewMode('list')}
-              className={toggle(viewMode === 'list')}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-ink/40 py-3.5">
+        <span className="text-sm text-slate-600 md:text-[0.9375rem]">
+          Tìm thấy <strong className="font-medium text-ink">{filteredResumes.length}</strong> CV
+        </span>
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          <label className="flex items-center gap-2 text-sm text-slate-600 md:text-[0.9375rem]">
+            <span className="hidden md:inline">Sắp xếp:</span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as CvSort)}
+              className="border-0 bg-transparent text-sm text-ink underline underline-offset-4 outline-none cursor-pointer md:text-[0.9375rem]"
             >
+              {searchQuery.trim() && <option value="relevance">Liên quan nhất</option>}
+              <option value="updated">Mới cập nhật</option>
+              <option value="ats">Điểm ATS cao nhất</option>
+              <option value="name">Tên A–Z</option>
+            </select>
+          </label>
+          <div className="flex items-center gap-4 sm:border-l sm:border-border sm:pl-5">
+            <button type="button" aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')} className={toggle(viewMode === 'list')}>
               {c.listView}
             </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'grid'}
-              onClick={() => setViewMode('grid')}
-              className={toggle(viewMode === 'grid')}
-            >
+            <button type="button" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')} className={toggle(viewMode === 'grid')}>
               {c.gridView}
             </button>
           </div>
         </div>
-      </section>
+      </div>
 
       {/* Main content */}
-      <section className="mt-6">
+      <section>
         {isPending ? (
           <Loading />
         ) : isError ? (
           <ErrorState />
         ) : !filteredResumes.length ? (
-          <div className="border-y border-t-slate-400 border-b-border py-12">
+          <div className="border-b border-border py-12">
             {isFiltered && total > 0 ? (
               <div className="flex flex-wrap items-baseline justify-between gap-4">
                 <p className="text-[15px] text-slate-600">{c.noMatch}</p>
                 <button
                   type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setStatusFilter('All');
-                  }}
+                  onClick={resetFilters}
                   className={`${textLink} text-ink`}
                 >
                   {c.clearFilters}
@@ -365,7 +442,7 @@ export default function ResumesPage() {
             )}
           </div>
         ) : viewMode === 'list' ? (
-          <div className="border-t border-slate-400">
+          <div>
             {/* Column headings (desktop) */}
             <div className="hidden grid-cols-[minmax(0,1fr)_6rem_9rem_11rem] gap-6 border-b border-border py-4 text-[13px] text-slate-600 md:grid">
               <span>{c.colName}</span>
@@ -408,7 +485,7 @@ export default function ResumesPage() {
             </ul>
           </div>
         ) : (
-          <ul className="grid gap-x-[clamp(1.5rem,3vw,2.5rem)] gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="mt-8 grid gap-x-[clamp(1.5rem,3vw,2.5rem)] gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
             {filteredResumes.map((cv) => (
               <li key={cv.id} className="flex flex-col border-t border-slate-400 pt-5">
                 <div className="flex items-start justify-between gap-4">
