@@ -302,6 +302,12 @@ export default function AiResumeGenerationPage() {
                 <ArrowRight size={16} aria-hidden="true" />
               </Link>
             ) : <>
+              {analyzed.templateId && analyzed.templates.some((t) => t.id === analyzed.templateId) && (
+                <Link className={`${textLink} mt-6 text-ink`} to={`/candidate/resumes/create/${analyzed.templateId}?${new URLSearchParams({ generation: analyzed.id })}`}>
+                  {tr('Tiếp tục soạn với mẫu đã chọn', 'Continue with the selected template')}
+                  <ArrowRight size={14} aria-hidden="true" />
+                </Link>
+              )}
               {analyzed.templates.length === 0 && <p role="status" className="mt-6 text-[15px] text-slate-600">{tr('Không còn mẫu phù hợp. Hãy phân tích lại JD.', 'No recommended templates are still available. Analyze the JD again.')}</p>}
               <ul className="mt-8 grid gap-x-[clamp(1.25rem,2.5vw,2rem)] gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
                 {analyzed.templates.map((template, index) => (
@@ -315,6 +321,7 @@ export default function AiResumeGenerationPage() {
                     >
                       <div className={`relative overflow-hidden border bg-white transition-colors group-hover:border-ink ${index === 0 ? 'border-brand' : 'border-border'}`}>
                         {index === 0 && <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{tr('Hợp nhất', 'Best fit')}</span>}
+                        {analyzed.templateId === template.id && <span className="absolute right-3 top-3 z-10 rounded-full border border-ink bg-white px-3 py-1 text-xs font-medium text-ink">{tr('Đã chọn', 'Selected')}</span>}
                         <div className="aspect-[210/297] overflow-hidden">
                           <ResumePaper html={renderTemplateWithSampleData(template.htmlContent, analyzed.language)} title={template.name} />
                         </div>

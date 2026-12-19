@@ -305,6 +305,10 @@ export interface ResumeGeneration {
   language: 'vi' | 'en';
   jdText: string;
   resumeId?: string;
+  /** Mẫu đã chọn ở bước PUT /{id}/template (chưa tạo CV thì vẫn đổi được). */
+  templateId?: string;
+  sourceType: 'EXISTING_JOB' | 'CUSTOM_JD';
+  jobId?: string;
   templates: CvTemplate[];
 }
 
@@ -314,6 +318,9 @@ const toGeneration = (row: ApiRow): ResumeGeneration => ({
   language: row.language === 'en' ? 'en' : 'vi',
   jdText: str(row.jd_text),
   resumeId: optStr(row.resume_id),
+  templateId: optStr(row.template_id),
+  sourceType: row.source_type === 'EXISTING_JOB' ? 'EXISTING_JOB' : 'CUSTOM_JD',
+  jobId: optStr(row.job_id),
   templates: rows(row.templates).map((template) => toTemplate(template, 'api')),
 });
 
@@ -328,7 +335,7 @@ export async function analyzeGenerationJd(source: { jobId?: string; jdText?: str
 }
 
 export async function selectGenerationTemplate(id: string, templateId: string) {
-  await apiClient.put(`/resumes/generation/${id}/template`, { templateId });
+  return toGeneration((await apiClient.put<ApiRow>(`/resumes/generation/${id}/template`, { templateId })).data);
 }
 
 export async function getGeneration(id: string) {
