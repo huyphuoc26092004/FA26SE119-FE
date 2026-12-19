@@ -33,7 +33,8 @@ import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
 import { useTranslation } from '../../i18n';
 import { AiSuggest, StepTipsPanel } from './resume-builder/BuilderAssist';
 import { STEP_TIPS, stepChecks, type BuilderStep } from './resume-builder/builderTips';
-import { getAccount } from '../../services/accountService';
+import { missingIdentity as missingIdentityOf, useCvIdentity } from '../../services/cvIdentity';
+import { ProfileIdentityNotice } from '../../components/resume/ProfileIdentityNotice';
 import { ContactFields, emailError, phoneError } from './resume-builder/ContactFields';
 import { ResumePhotoField } from './resume-builder/ResumePhotoField';
 import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
@@ -636,7 +637,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const useProfileIdentity = !guest && (!isEdit || !!generationId || resumeQuery.data?.source === 'MANUAL');
   const lockIdentity = useProfileIdentity || resumeQuery.data?.source === 'UPLOAD';
-  const accountQuery = useQuery({ queryKey: ['me'], queryFn: getAccount, enabled: useProfileIdentity });
+  const accountQuery = useCvIdentity(useProfileIdentity);
   const account = accountQuery.data;
   const [draftCv, setCv] = useState<Partial<Resume> | null>(
     isEdit || preparing ? null : { ...blankCv(isVietnamese ? 'Vietnamese' : 'English'), ...guest?.initialCv },
@@ -762,12 +763,8 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const canRegenerate = !!generationId && generationQuery.data?.resumeId === resumeId
     && resumeQuery.data?.status !== 'Ready';
-  const missingIdentityNames = account ? [
-    [account.fullName, cvLang === 'vi' ? 'Họ và tên' : 'Full name'],
-    [account.dateOfBirth, cvLang === 'vi' ? 'Ngày sinh' : 'Date of birth'],
-    [account.phone, cvLang === 'vi' ? 'Số điện thoại' : 'Phone number'],
-    [account.contactEmail, 'Email'],
-  ].filter(([value]) => !value?.trim()).map(([, label]) => label) : [];
+  const missingIdentityNames = useProfileIdentity ? missingIdentityOf(account, cvLang) : [];
+  // BE từ chối tạo/sửa CV thủ công hoặc CV tạo theo JD khi hồ sơ cá nhân thiếu họ tên, ngày sinh, SĐT hay email.
   const missingIdentity = missingIdentityNames.length > 0;
   const generateLabel = cvLang === 'vi' ? 'Tạo nội dung bằng AI' : 'Generate with AI';
   const generatingLabel = cvLang === 'vi' ? 'Đang tạo nội dung CV…' : 'Generating CV content…';
@@ -780,7 +777,15 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     if (photoBusy) return;
     if (guest) return guest.onRequireSignup();
     const generating = preparing || regenerate;
-    if (generating && (aiBusy || missingIdentity)) return;
+    if (generating && aiBusy) return;
+    if (missingIdentity) {
+      setMobileView('edit');
+      setNotice({
+        tone: 'error',
+        text: (cvLang === 'vi' ? 'Hồ sơ cá nhân còn thiếu: ' : 'Your personal profile is missing: ') + missingIdentityNames.join(', '),
+      });
+      return;
+    }
     if (issue) {
       goTo(issueStep);
       setOpenItem(issue.id ?? null);
@@ -1155,23 +1160,25 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
           {canRegenerate && <button type="button" onClick={() => save(false, true)} disabled={saving || photoBusy || aiBusy || missingIdentity} className={`${textLink} text-ink`}>
             {cvLang === 'vi' ? 'Tạo lại bằng AI' : 'Regenerate with AI'}
           </button>}
-          {!preparing && <button type="button" onClick={() => save(true)} disabled={saving || photoBusy} className={`${textLink} text-ink`}>
+          {!preparing && <button type="button" onClick={() => save(true)} disabled={saving || photoBusy || missingIdentity} className={`${textLink} text-ink`}>
             {c.saveDraft}
           </button>}
-          <button type="button" onClick={() => save(false)} disabled={saving || photoBusy || (preparing && (aiBusy || missingIdentity))} className={primaryButton}>
+          <button type="button" onClick={() => save(false)} disabled={saving || photoBusy || missingIdentity || (preparing && aiBusy)} className={primaryButton}>
             {generateMutation.isPending ? generatingLabel : preparing ? generateLabel : saving ? c.saving : c.save}
           </button>
         </div>
         )}
       </div>
+      <ProfileIdentityNotice
+        className="mt-4"
+        missing={missingIdentityNames}
+        lang={cvLang}
+        action={cvLang === 'vi' ? (preparing ? 'tạo CV theo JD' : 'lưu CV') : (preparing ? 'generate this CV' : 'save this CV')}
+      />
       {preparing && <div className="mt-4 space-y-2 rounded-lg border border-border bg-surface p-4 text-sm text-slate-700">
         <p>{cvLang === 'vi'
           ? 'Nhập những thông tin bạn có về kinh nghiệm, học vấn, kỹ năng, dự án, chứng chỉ, giải thưởng và ngoại ngữ. Vị trí ứng tuyển lấy từ JD. Thông tin liên hệ lấy từ hồ sơ cá nhân. AI sẽ viết phần Giới thiệu bản thân và sắp xếp nội dung từ thông tin bạn nhập. Bạn có thể chỉnh sửa bản nháp trước khi lưu.'
           : 'Enter any experience, education, skills, projects, certifications, awards and languages you have. The job title comes from the JD. Contact details come from your personal profile. AI will draft your professional summary and organize your entries. You can edit the draft before saving.'}</p>
-        {missingIdentity && <p className="text-danger">
-          {missingIdentityNames.join(', ')}{' · '}{cvLang === 'vi' ? 'Bổ sung trong ' : 'Complete these fields in '}
-          <Link className="underline" to="/candidate/account" target="_blank" rel="noreferrer">{cvLang === 'vi' ? 'hồ sơ cá nhân' : 'your personal profile'}</Link>.
-        </p>}
         {openSections.length > 0 && (
           <p>{cvLang === 'vi' ? 'Mục còn trống trong mẫu' : 'Empty template sections'}{' · '}
             {openSections.map(field => c.steps[field]).join(', ')}.
@@ -1303,7 +1310,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
               <span />
             )}
             {isLast ? (
-              <button type="button" onClick={() => save(false)} disabled={saving || photoBusy || (preparing && (aiBusy || missingIdentity))} className={primaryButton}>
+              <button type="button" onClick={() => save(false)} disabled={saving || photoBusy || missingIdentity || (preparing && aiBusy)} className={primaryButton}>
                 {guest ? c.guestSave : generateMutation.isPending ? generatingLabel : preparing ? generateLabel : saving ? c.saving : c.finish}
               </button>
             ) : (

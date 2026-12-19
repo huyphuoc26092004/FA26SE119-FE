@@ -6,6 +6,8 @@ import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTask
 import { boxedPicker, JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
 import { selectableJobs } from './cv-job-fit/jobSelection';
 import { ResumePaper } from '../../components/resume/ResumePaper';
+import { ProfileIdentityNotice } from '../../components/resume/ProfileIdentityNotice';
+import { missingIdentity, useCvIdentity } from '../../services/cvIdentity';
 import { renderTemplateWithSampleData } from '../../utils/resumeTemplatePreview';
 import { useTranslation } from '../../i18n';
 import { authErrorMessage } from '../../services/authService';
@@ -49,6 +51,10 @@ export default function AiResumeGenerationPage() {
   const [language, setLanguage] = useState<'vi' | 'en'>(vi ? 'vi' : 'en');
   const [error, setError] = useState('');
   const { busy } = useCandidateAi();
+  // CV tạo theo JD lấy họ tên, ngày sinh, SĐT, email từ hồ sơ; thiếu thì bước tạo CV bị BE từ chối,
+  // nên chặn ngay từ đầu để không tốn lượt AI phân tích JD.
+  const account = useCvIdentity();
+  const missing = missingIdentity(account.data, vi ? 'vi' : 'en');
   const jobList = useQuery({ queryKey: ['jobs', 'explore-catalog'], queryFn: () => getJobs({ allPages: true }), enabled: source === 'job' && !sessionId });
   const savedJobs = useQuery({
     queryKey: ['savedJobs'],
@@ -91,7 +97,7 @@ export default function AiResumeGenerationPage() {
   const selectJob = jobs.find(job => job.id === jobId);
   const jobLabel = tr('Công việc', 'Job');
 
-  const canSubmit = !(busy || analyze.isPending || extract.isPending || (source === 'job' ? !selectJob : !jdText.trim()));
+  const canSubmit = !(missing.length > 0 || busy || analyze.isPending || extract.isPending || (source === 'job' ? !selectJob : !jdText.trim()));
   const sourceOptions = [
     { key: 'job' as const, label: tr('Việc làm có sẵn', 'Existing job'), hint: tr('Chọn từ tin tuyển dụng trên hệ thống', 'Pick a posting on the platform') },
     { key: 'custom' as const, label: tr('JD của bạn', 'Your own JD'), hint: tr('Tải tệp hoặc dán nội dung JD', 'Upload a file or paste the JD') },
@@ -120,6 +126,13 @@ export default function AiResumeGenerationPage() {
             : tr('Chọn tin tuyển dụng hoặc dán JD của bạn. Hệ thống đọc yêu cầu công việc rồi xếp các mẫu CV hợp nhất lên đầu.', 'Pick a job posting or paste your own JD. The requirements are read and the best-fitting CV templates are ranked first.')}
         </p>
       </header>
+
+      <ProfileIdentityNotice
+        className="mt-8"
+        missing={missing}
+        lang={vi ? 'vi' : 'en'}
+        action={vi ? 'tạo CV theo JD' : 'build a CV from a job description'}
+      />
 
       {error && <p role="alert" className="mt-8 whitespace-pre-line border-y border-danger/30 py-3 text-sm text-danger">{error}</p>}
 
@@ -242,7 +255,7 @@ export default function AiResumeGenerationPage() {
             </button>
             {!canSubmit && !analyze.isPending && (
               <p className="text-sm text-slate-500">
-                {source === 'job' ? tr('Chọn một công việc để tiếp tục.', 'Choose a job to continue.') : tr('Dán nội dung JD để tiếp tục.', 'Paste a JD to continue.')}
+                {missing.length > 0 ? tr('Bổ sung hồ sơ cá nhân để tiếp tục.', 'Complete your personal profile to continue.') : source === 'job' ? tr('Chọn một công việc để tiếp tục.', 'Choose a job to continue.') : tr('Dán nội dung JD để tiếp tục.', 'Paste a JD to continue.')}
               </p>
             )}
           </div>

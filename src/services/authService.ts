@@ -128,6 +128,21 @@ const knownMessages: Record<string, string> = {
     'Bạn đã dùng hết lượt AI của gói hiện tại trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.',
   'Feature token quota exceeded': 'Bạn đã dùng hết lượt AI cho tính năng này trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.',
   'Confirm the CV before analysis': 'Hãy xác nhận (lưu hoàn tất) CV trước khi đánh giá.',
+  // Tạo CV theo JD (/resumes/generation) và kiểm tra thông tin cá nhân của CV.
+  'JD files must be PDF or DOCX': 'Tệp JD phải là PDF hoặc DOCX.',
+  'Choose an existing job or enter a custom JD': 'Hãy chọn một việc làm có sẵn hoặc dán JD của bạn.',
+  'Job is no longer available': 'Tin tuyển dụng này không còn hoạt động. Hãy chọn việc khác.',
+  'No suitable CV templates are available for this language':
+    'Chưa có mẫu CV phù hợp cho ngôn ngữ này. Hãy chọn ngôn ngữ khác hoặc liên hệ quản trị viên.',
+  'A CV has already been generated for this session': 'Phiên này đã tạo CV. Hãy mở CV đã tạo để chỉnh sửa.',
+  'Choose a recommended CV template': 'Hãy chọn một trong các mẫu CV được đề xuất.',
+  'Select an available CV template for this session': 'Mẫu CV đã chọn không còn dùng được. Hãy quay lại chọn mẫu khác.',
+  'Regeneration is available only before confirming the CV': 'Chỉ tạo lại được khi CV chưa được xác nhận.',
+  'The job description contains no readable text': 'Không đọc được nội dung trong JD. Hãy dán JD dạng văn bản.',
+  'Add CV facts such as a summary, skills, education or work experience':
+    'Hãy nhập ít nhất một thông tin cho CV, ví dụ giới thiệu, kỹ năng, học vấn hoặc kinh nghiệm.',
+  'Invalid CV photo': 'Ảnh CV không hợp lệ. Hãy chọn ảnh JPG hoặc PNG khác.',
+  'Review and complete CV content before confirmation': 'Hãy điền nội dung CV trước khi xác nhận.',
 };
 
 /** Turns an Axios/ProblemDetail error from the backend into a message the auth pages can show. */

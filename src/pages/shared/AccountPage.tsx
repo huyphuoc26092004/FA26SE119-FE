@@ -28,9 +28,12 @@ import {
   updateAccount,
 } from '../../services/accountService';
 import { useAuthStore } from '../../stores/authStore';
+import { authErrorMessage } from '../../services/authService';
+import { missingIdentity } from '../../services/cvIdentity';
 import ConsultantExpertiseEditor from '../../components/consultation/ConsultantExpertiseEditor';
 
-const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Có lỗi xảy ra, thử lại sau.');
+// Lỗi kiểm tra của BE (vd. SĐT sai định dạng) nằm trong ProblemDetail, không phải error.message.
+const errorText = (error: unknown) => authErrorMessage(error, 'Có lỗi xảy ra, thử lại sau.');
 
 /** /{role}/account — hồ sơ cá nhân, đổi mật khẩu, phiên đăng nhập và xoá tài khoản (dùng chung mọi vai trò). */
 export default function AccountPage() {
@@ -59,6 +62,7 @@ export default function AccountPage() {
     onSuccess: (next) => {
       queryClient.setQueryData(['me'], next);
       queryClient.invalidateQueries({ queryKey: ['profile'] });
+      queryClient.invalidateQueries({ queryKey: ['generation-candidate'] });
       const current = useAuthStore.getState().user;
       if (current) useAuthStore.setState({ user: { ...current, name: next.fullName } });
       showToast('Đã lưu thông tin cá nhân');
@@ -103,6 +107,8 @@ export default function AccountPage() {
   const sessions = sessionsQuery.data ?? [];
   const isGoogle = account?.authProvider === 'GOOGLE';
   const isConsultant = account?.role === 'CAREER_CONSULTANT';
+  const isCandidate = account?.role === 'CANDIDATE';
+  const cvMissing = isCandidate ? missingIdentity(account, 'vi') : [];
 
   useEffect(() => {
     if (isConsultant && window.location.hash === '#consulting-expertise') {
@@ -125,6 +131,13 @@ export default function AccountPage() {
 
       <section className="space-y-5">
         <SectionHead index="01" title="Thông tin cá nhân" />
+        {isCandidate && (
+          <Note tone={cvMissing.length ? 'danger' : 'muted'}>
+            {cvMissing.length
+              ? `Mọi CV lấy họ tên, ngày sinh, số điện thoại và email liên hệ từ đây. Còn thiếu: ${cvMissing.join(', ')}. Bổ sung để tạo, sửa hoặc tải CV lên.`
+              : 'Mọi CV lấy họ tên, ngày sinh, số điện thoại và email liên hệ từ đây. Họ tên và ngày sinh không đổi được sau khi đã lưu.'}
+          </Note>
+        )}
         <form
           className="grid gap-6 md:grid-cols-2"
           onSubmit={(e) => {
@@ -152,11 +165,12 @@ export default function AccountPage() {
             <label className="block">
               <span className={fieldLabel}>Ngày sinh</span>
               <input type="date" max={new Date().toLocaleDateString('sv-SE')} className={underlineInput} value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
+              <span className="mt-1 block text-xs text-slate-500">Chỉ lưu được một lần, hãy kiểm tra kỹ.</span>
             </label>
           )}
           <label className="block">
             <span className={fieldLabel}>Số điện thoại</span>
-            <input type="tel" maxLength={32} className={underlineInput} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <input type="tel" maxLength={32} className={underlineInput} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0912 345 678" />
           </label>
           <label className="block">
             <span className={fieldLabel}>Email liên hệ trên CV</span>
@@ -181,7 +195,7 @@ export default function AccountPage() {
             <button type="submit" className={primaryButton} disabled={saveProfile.isPending || !account}>
               {saveProfile.isPending ? 'Đang lưu...' : 'Lưu thay đổi'}
             </button>
-            {saveProfile.isError && <span className="text-sm text-danger">{errorText(saveProfile.error)}</span>}
+            {saveProfile.isError && <span className="whitespace-pre-line text-sm text-danger">{errorText(saveProfile.error)}</span>}
           </div>
         </form>
         {account && (
