@@ -607,7 +607,7 @@ function fromAtsReport(
 ): CvJobFitResult {
   const dimensions = rows(report.categories)
     .filter((c) => str(c.status) === 'ASSESSED')
-    .map((c) => ({ code: str(c.code), label: str(c.label), score: Math.round(num(c.score)) }));
+    .map((c) => ({ code: str(c.code), label: str(c.label), score: Math.round(num(c.score)), ...(c.weight != null ? { weight: num(c.weight) } : {}) }));
   const byCode = (code: string) => dimensions.find((d) => d.code === code)?.score ?? base.score;
   const matched = rows(report.matched_skills);
   const missing = rows(report.missing_skills);

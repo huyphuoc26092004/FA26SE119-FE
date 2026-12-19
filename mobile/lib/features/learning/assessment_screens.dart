@@ -10,6 +10,7 @@ import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../widgets/choice_fields.dart';
 import '../../widgets/kit.dart';
+import '../../widgets/skill_rubric.dart';
 
 class AssessmentListScreen extends ConsumerWidget {
   const AssessmentListScreen({super.key});
@@ -124,7 +125,7 @@ class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
         else
           JobField(label: tr('Việc làm', 'Job'), value: _jobId, onChanged: (v) => setState(() => _jobId = v)),
         ResumeField(
-          label: tr('CV để AI bám theo kinh nghiệm của bạn', 'CV so AI follows your experience'),
+          label: tr('CV tham khảo (không bắt buộc)', 'CV for reference (optional)'),
           value: resumeId,
           noneLabel: tr('Không dùng CV', 'No CV'),
           onChanged: (v) => setState(() {
@@ -132,6 +133,23 @@ class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
             _noResume = v == null;
           }),
         ),
+        if (resumeId == null)
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: AppColors.warning50, borderRadius: BorderRadius.circular(12)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Icon(Icons.info_outline, size: 18, color: AppColors.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: BodyText(
+                    tr('Không có CV, câu hỏi chỉ dựa trên mô tả công việc nên có thể chưa sát kỹ năng và kinh nghiệm thật của bạn.',
+                        'Without a CV, questions follow only the job description and may not match your real experience.'),
+                    size: 13,
+                    color: AppColors.warning),
+              ),
+            ]),
+          ),
+        const SkillRubricLink(text: null),
         BodyText(tr('Bài có giới hạn thời gian, tính từ lúc AI soạn xong.', 'The test is timed from the moment AI finishes writing it.'), size: 13, color: AppColors.muted),
         if (aiBusy) BodyText(tr('AI đang xử lý việc khác của bạn. Chờ xong rồi tạo bài mới.', 'AI is working on another task. Wait for it to finish.'), color: AppColors.warning),
         if (_error != null) ErrorBox(error: _error!),
@@ -411,16 +429,16 @@ class _ResultState extends ConsumerState<_Result> {
           ]),
         ),
         if (t.skillScores.isNotEmpty)
-          Section(title: tr('Theo kỹ năng', 'By skill'), children: [
+          Section(title: tr('Theo kỹ năng', 'By skill'), trailing: const SkillRubricLink(text: 'L0–L4'), children: [
             for (final s in t.skillScores)
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: BodyText(s.skill)),
-                    Tag(s.score >= skillPassScore ? tr('Đạt', 'Pass') : tr('Cần ôn', 'Practise'), tone: s.score >= skillPassScore ? TagTone.brand : TagTone.warn),
+                    Tag('${levelFromScore(s.score).code} · ${levelFromScore(s.score).label}', tone: s.score >= skillPassScore ? TagTone.brand : TagTone.warn),
                     const SizedBox(width: 8),
-                    BodyText('${s.score}'),
+                    SizedBox(width: 28, child: Text('${s.score}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 14))),
                   ]),
                   const SizedBox(height: 6),
                   ThinBar(value: s.score),

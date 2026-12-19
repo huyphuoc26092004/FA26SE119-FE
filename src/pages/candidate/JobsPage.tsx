@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, type CSSProperties, type MouseEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Bookmark, Check, ChevronDown, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, ChevronDown, LocateFixed, MapPin, RotateCcw, Search, X } from 'lucide-react';
 import {
   getJobs,
   getSavedJobIds,
@@ -22,15 +22,15 @@ import {
 import type { Job } from '../../types/domain';
 import { ErrorState, Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
+import { CheckGroup } from '../../components/common/FilterChips';
 import { useCandidateAi } from '../../layouts/CandidateAiTasks';
+import { rankBm25, type SearchField } from '../../utils/textSearch';
+import { VN_LOCATIONS, displayLocation, locationKeys, nearestDistanceKm } from '../../utils/vnLocation';
+import { useUserLocation } from '../../utils/useUserLocation';
+import { formatSalaryRange } from '../../utils/salary';
+import { blendedFit, type FitBreakdown } from '../../utils/fitScore';
 
 // Design tokens (CCV template): ink #14231e, accent #0b6b52, muted #5d6b65, rule #14231e/15
-const LOCATION_OPTIONS = [
-  { value: 'Ho Chi Minh', label: 'TP. Hồ Chí Minh' },
-  { value: 'Hanoi', label: 'Hà Nội' },
-  { value: 'Da Nang', label: 'Đà Nẵng' },
-  { value: 'Remote', label: 'Từ xa (Remote)' },
-];
 const LEVEL_OPTIONS = [
   { value: 'Fresher', label: 'Fresher' },
   { value: 'Junior', label: 'Junior (1–2 năm)' },
@@ -43,68 +43,141 @@ const TYPE_OPTIONS = [
   { value: 'Hybrid', label: 'Linh hoạt (Hybrid)' },
   { value: 'Remote', label: 'Từ xa (Remote)' },
 ];
-const LOCATION_ALIASES: Record<string, string[]> = {
-  'Ho Chi Minh': ['ho chi minh', 'hồ chí minh', 'hcm', 'sài gòn', 'saigon'],
-  Hanoi: ['hanoi', 'ha noi', 'hà nội'],
-  'Da Nang': ['da nang', 'đà nẵng'],
-  Remote: ['remote', 'từ xa'],
-};
 /** Độ trễ cho hiệu ứng hiện dần (.jd-rise / .jd-item trong index.css). */
 const jdDelay = (ms: number) => ({ '--jd-delay': `${ms}ms` }) as CSSProperties;
 
 function matchesLocation(job: Job, value: string) {
-  const text = job.location.toLowerCase();
-  return (LOCATION_ALIASES[value] ?? [value.toLowerCase()]).some((alias) => text.includes(alias));
+  return locationKeys(job.location).includes(value);
 }
 
-function CheckGroup({ title, options, selected, onToggle }: {
-  title: string;
-  options: { value: string; label: string; count: number }[];
-  selected: string[];
-  onToggle: (value: string) => void;
-}) {
+/** Trường dùng cho BM25: tiêu đề và kỹ năng nặng hơn mô tả. */
+const JOB_SEARCH_FIELDS: SearchField<Job>[] = [
+  { get: (job) => job.title, weight: 3 },
+  { get: (job) => job.skills, weight: 2 },
+  { get: (job) => job.company, weight: 1.5 },
+  { get: (job) => displayLocation(job.location), weight: 1 },
+  { get: (job) => job.description, weight: 0.5 },
+];
+
+type SortKey = 'relevance' | 'match' | 'salary' | 'newest' | 'distance';
+
+/** Mức lương nhập theo triệu đồng/tháng. */
+const SALARY_PRESETS = [10, 20, 30, 50];
+
+function SalaryFilter({ value, onChange }: { value: number; onChange: (value: number) => void }) {
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value ? String(value) : '');
+  const apply = (next: number) => {
+    onChange(next);
+    setDraft(next ? String(next) : '');
+    setOpen(false);
+  };
   return (
     <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm transition-colors ${
-          selected.length ? 'border-brand bg-brand/5 text-brand' : 'border-ink/20 text-ink hover:border-ink'
+        onClick={() => { setDraft(value ? String(value) : ''); setOpen((o) => !o); }}
+        className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm tabular-nums transition-colors ${
+          value ? 'border-brand bg-brand/5 text-brand' : 'border-ink/20 text-ink hover:border-ink'
         }`}
       >
-        {title}
-        {selected.length > 0 && <span className="rounded-full bg-brand px-1.5 text-[11px] text-white">{selected.length}</span>}
+        {value ? `Lương từ ${value} triệu` : 'Mức lương'}
         <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
       </button>
       {open && (
-        <fieldset className="absolute left-0 top-full z-30 mt-2 w-64 rounded-xl border border-ink/15 bg-canvas p-3 shadow-lg">
-          <legend className="sr-only">{title}</legend>
-          <ul className="max-h-72 space-y-1 overflow-y-auto">
-            {options.map((option) => {
-              const checked = selected.includes(option.value);
-              const empty = option.count === 0 && !checked;
-              return (
-                <li key={option.value}>
-                  <label className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-ink/5 ${empty ? 'text-slate-400' : 'text-slate-700'}`}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={empty}
-                      onChange={() => onToggle(option.value)}
-                      className="h-4 w-4 accent-[var(--color-brand)]"
-                    />
-                    <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                    <span className="text-xs tabular-nums text-slate-500">{option.count}</span>
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        </fieldset>
+        <form
+          onSubmit={(e) => { e.preventDefault(); apply(Math.max(0, Math.round(Number(draft) || 0))); }}
+          className="absolute left-0 top-full z-30 mt-2 w-72 rounded-xl border border-ink/15 bg-canvas p-4 shadow-lg"
+        >
+          <label htmlFor="jobs-salary-min" className="block text-xs text-slate-600">Lương tối thiểu (triệu đồng / tháng)</label>
+          <div className="mt-2 flex items-center gap-2 border-b border-ink/40 focus-within:border-brand">
+            <input
+              id="jobs-salary-min"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              step={1}
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="Ví dụ: 15"
+              className="w-full border-0 bg-transparent py-2 text-lg tabular-nums text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
+            <span className="shrink-0 text-sm text-slate-500">triệu</span>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {SALARY_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => apply(preset)}
+                className={`rounded-full border px-3 py-1 text-xs tabular-nums transition-colors ${
+                  value === preset ? 'border-brand bg-brand/5 text-brand' : 'border-ink/15 text-slate-700 hover:border-ink'
+                }`}
+              >
+                {preset}+ triệu
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 flex items-center justify-between">
+            <button type="button" onClick={() => apply(0)} className="text-sm text-slate-600 underline underline-offset-4 hover:text-ink">
+              Bỏ lọc
+            </button>
+            <button type="submit" className="rounded-full bg-ink px-4 py-1.5 text-sm text-white transition hover:bg-brand">Áp dụng</button>
+          </div>
+        </form>
       )}
     </div>
+  );
+}
+
+function FitBreakdownList({ fit }: { fit: FitBreakdown }) {
+  const rows = [
+    fit.skills && { label: 'Kỹ năng', value: `${fit.skills.have}/${fit.skills.total}`, pct: fit.skills.pct },
+    fit.experience && { label: 'Kinh nghiệm', value: `${fit.experience.pct}%`, pct: fit.experience.pct },
+    { label: 'Tương đồng', value: `${fit.similarity}%`, pct: fit.similarity },
+  ].filter(Boolean) as { label: string; value: string; pct: number }[];
+  return (
+    <dl className="mt-3 space-y-1.5 text-xs">
+      {rows.map((row) => (
+        <div key={row.label} className="grid grid-cols-[4.75rem_minmax(0,1fr)_2.5rem] items-center gap-2">
+          <dt className="text-slate-500">{row.label}</dt>
+          <span className="h-[3px] rounded-full bg-ink/10"><span className="block h-full rounded-full bg-brand/70" style={{ width: `${row.pct}%` }} /></span>
+          <dd className="text-right tabular-nums text-ink">{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function DistanceTag({ km }: { km: number }) {
+  if (!Number.isFinite(km)) return null;
+  return (
+    <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-brand/5 px-2 py-0.5 text-xs tabular-nums text-brand">
+      <MapPin size={11} aria-hidden="true" />
+      {km === 0 ? 'Từ xa' : km < 1 ? 'Dưới 1 km' : `~${Math.round(km)} km`}
+    </span>
+  );
+}
+
+function LocationNote({ state, onRetry }: { state: ReturnType<typeof useUserLocation>['state']; onRetry: () => void }) {
+  if (state.status === 'ready') {
+    return (
+      <p className="mt-4 flex items-center gap-2 text-sm text-slate-600">
+        <LocateFixed size={14} className="text-brand" aria-hidden="true" />
+        Sắp xếp theo khoảng cách từ vị trí của bạn{state.near ? ` (gần ${state.near.label})` : ''}. Việc từ xa được xếp đầu.
+      </p>
+    );
+  }
+  if (state.status === 'asking' || state.status === 'idle') {
+    return <p role="status" className="mt-4 text-sm text-slate-600">Đang xin quyền vị trí từ trình duyệt…</p>;
+  }
+  return (
+    <p className="mt-4 flex flex-wrap items-center gap-x-3 text-sm text-slate-600">
+      {state.message}
+      <button type="button" onClick={onRetry} className="text-ink underline underline-offset-4 hover:text-brand">Thử lại</button>
+    </p>
   );
 }
 
@@ -158,8 +231,17 @@ export default function JobsPage() {
   const [levels, setLevels] = useState<string[]>([]);
   const [jobTypes, setJobTypes] = useState<string[]>([]);
   const [skillsPicked, setSkillsPicked] = useState<string[]>([]);
+  /** Lương tối thiểu, đơn vị triệu đồng/tháng (0 = không lọc). */
   const [salaryMin, setSalaryMin] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<'match' | 'salary' | 'newest'>('newest');
+  const [sortBy, setSortBy] = useState<SortKey>('newest');
+  const { state: userLocation, request: requestUserLocation } = useUserLocation();
+  const userLat = userLocation.status === 'ready' ? userLocation.lat : null;
+  const userLng = userLocation.status === 'ready' ? userLocation.lng : null;
+  const userCoords = useMemo(() => (userLat != null && userLng != null ? { lat: userLat, lng: userLng } : null), [userLat, userLng]);
+  const chooseSort = (value: SortKey) => {
+    setSortBy(value);
+    if (value === 'distance' && userLocation.status !== 'ready') requestUserLocation();
+  };
 
   // External Application Redirect Modal State
   const [redirectJob, setRedirectJob] = useState<Job | null>(null);
@@ -251,6 +333,16 @@ export default function JobsPage() {
         return original ? { ...original, match: job.match, semanticMatch: job.semanticMatch } : job;
       });
   }, [allJobs, recommendationResult]);
+  // Điểm tổng hợp dựa trên kỹ năng + kinh nghiệm + tương đồng (xem utils/fitScore.ts).
+  const fitSource = useMemo(() => {
+    const cv = resumes.find((resume) => resume.id === selectedResumeId);
+    if (cv) return { skills: cv.skills ?? [], experience: cv.experience };
+    return { skills: [...(profile?.skills ?? []), ...(profile?.detailedSkills ?? []).map((d) => d.name)] };
+  }, [resumes, selectedResumeId, profile]);
+  const fitByJob = useMemo(
+    () => new Map<string, FitBreakdown>(rankedJobs.map((job) => [job.id, blendedFit(job, fitSource)])),
+    [rankedJobs, fitSource],
+  );
   const scoredCatalog = useMemo(() => {
     const ranked = new Map(rankedJobs.map((job) => [job.id, job]));
     return (allJobs ?? []).map((job) => ranked.get(job.id) ?? job);
@@ -320,21 +412,21 @@ export default function JobsPage() {
     setJobTypes([]);
     setSkillsPicked([]);
     setSalaryMin(0);
+    if (sortBy === 'relevance') setSortBy('newest');
   };
   const toggleIn = (setter: (fn: (prev: string[]) => string[]) => void, value: string) =>
     setter((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
 
   // Filtered and sorted jobs list
   const filteredJobs = useMemo(() => {
-    if (isRecommended) return rankedJobs;
+    if (isRecommended) return [...rankedJobs].sort((a, b) => (fitByJob.get(b.id)?.score ?? 0) - (fitByJob.get(a.id)?.score ?? 0));
     const source = activeTab === 'saved' ? savedJobs : scoredCatalog;
+    // Tìm kiếm: BM25 trên tiêu đề, kỹ năng, công ty, địa điểm, mô tả (không phân biệt dấu).
+    const relevance = new Map(
+      search.trim() ? rankBm25(source, search, JOB_SEARCH_FIELDS).map(({ item, score }) => [item.id, score]) : [],
+    );
     let list = source.filter((job) => {
-      // Search
-      const searchMatch =
-        !search ||
-        `${job.title} ${job.company} ${job.skills.join(' ')}`
-          .toLowerCase()
-          .includes(search.toLowerCase());
+      const searchMatch = !search.trim() || relevance.has(job.id);
 
       const locationMatch = !locations.length || locations.some((value) => matchesLocation(job, value));
       const expMatch = !levels.length || (!!job.experienceLevel && levels.includes(job.experienceLevel));
@@ -342,7 +434,7 @@ export default function JobsPage() {
       const skillMatch = !skillsPicked.length || skillsPicked.every((skill) => job.skills.some((s) => s.toLowerCase() === skill.toLowerCase()));
 
       // Salary Min
-      const salaryMatch = !salaryMin || (job.salaryMax ?? job.salaryMin ?? 0) >= salaryMin;
+      const salaryMatch = !salaryMin || (job.salaryMax ?? job.salaryMin ?? 0) >= salaryMin * 1_000_000;
 
       // Active tab
       let tabMatch = true;
@@ -356,7 +448,13 @@ export default function JobsPage() {
     });
 
     // Sort
-    if (sortBy === 'newest' && activeTab === 'all') {
+    if (sortBy === 'relevance' && search.trim()) {
+      list.sort((a, b) => (relevance.get(b.id) ?? 0) - (relevance.get(a.id) ?? 0));
+    } else if (sortBy === 'distance' && userCoords) {
+      const dist = new Map(list.map((job) => [job.id, nearestDistanceKm(job.location, userCoords)]));
+      list.sort((a, b) => (dist.get(a.id) ?? Infinity) - (dist.get(b.id) ?? Infinity)
+        || (Date.parse(b.postedAt ?? '') || 0) - (Date.parse(a.postedAt ?? '') || 0));
+    } else if (sortBy === 'newest' && activeTab === 'all') {
       list.sort((a, b) => (Date.parse(b.postedAt ?? '') || 0) - (Date.parse(a.postedAt ?? '') || 0));
     } else if (sortBy === 'salary') {
       list.sort((a, b) => (b.salaryMax ?? b.salaryMin ?? 0) - (a.salaryMax ?? a.salaryMin ?? 0));
@@ -369,16 +467,16 @@ export default function JobsPage() {
     }
 
     return list;
-  }, [rankedJobs, scoredCatalog, savedJobs, search, locations, levels, jobTypes, skillsPicked, salaryMin, activeTab, isRecommended, savedIds, appliedIds, sortBy]);
+  }, [rankedJobs, fitByJob, scoredCatalog, savedJobs, search, locations, levels, jobTypes, skillsPicked, salaryMin, activeTab, isRecommended, savedIds, appliedIds, sortBy, userCoords]);
 
   // Số việc cho từng ô checkbox, tính trên kết quả sau khi tìm kiếm (và tab đang xem).
   const facetBase = useMemo(() => {
     const source = activeTab === 'recommended' ? rankedJobs : activeTab === 'saved' ? savedJobs : scoredCatalog;
-    const needle = search.toLowerCase();
+    const hits = search.trim() ? new Set(rankBm25(source, search, JOB_SEARCH_FIELDS).map(({ item }) => item.id)) : null;
     return source.filter((job) => {
       if (activeTab === 'saved' && !savedIds.includes(job.id)) return false;
       if (activeTab === 'applied' && !appliedIds.includes(job.id)) return false;
-      return !needle || `${job.title} ${job.company} ${job.skills.join(' ')}`.toLowerCase().includes(needle);
+      return !hits || hits.has(job.id);
     });
   }, [rankedJobs, scoredCatalog, savedJobs, search, activeTab, savedIds, appliedIds]);
   const topSkills = useMemo(() => {
@@ -386,6 +484,23 @@ export default function JobsPage() {
     facetBase.forEach((job) => new Set(job.skills).forEach((skill) => counts.set(skill, (counts.get(skill) ?? 0) + 1)));
     return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
   }, [facetBase]);
+
+  // Địa điểm có trong danh mục, đã gom cách viết khác nhau về một tên chuẩn.
+  const locationOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    facetBase.forEach((job) => locationKeys(job.location).forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1)));
+    return VN_LOCATIONS
+      .filter((loc) => counts.has(loc.key) || locations.includes(loc.key) || ['hcm', 'hanoi', 'danang', 'remote'].includes(loc.key))
+      .map((loc) => ({ value: loc.key, label: loc.label, count: counts.get(loc.key) ?? 0 }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'vi'));
+  }, [facetBase, locations]);
+
+  // Gõ từ khóa thì tự chuyển sang "Liên quan nhất"; xoá từ khóa thì quay về "Mới nhất".
+  const onSearchChange = (value: string) => {
+    if (value.trim() && !search.trim() && sortBy === 'newest') setSortBy('relevance');
+    if (!value.trim() && sortBy === 'relevance') setSortBy('newest');
+    setSearch(value);
+  };
 
   const modes = [
     { key: 'all', label: 'Tất cả việc làm', description: 'Khám phá các cơ hội việc làm và tìm kiếm theo nhu cầu của bạn.' },
@@ -407,13 +522,13 @@ export default function JobsPage() {
         <input
           type="text"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Vị trí, công nghệ (React, Node, AI...) hoặc công ty"
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="Vị trí, công nghệ (React, Node, AI...), công ty hoặc địa điểm"
           className="w-full border-0 border-b border-ink bg-transparent py-3.5 pl-8 pr-8 text-base text-ink outline-none placeholder:text-slate-500 focus:border-brand md:text-[1.0625rem]"
         />
         {search && (
           <button
-            onClick={() => setSearch('')}
+            onClick={() => onSearchChange('')}
             className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-slate-600 transition hover:text-ink cursor-pointer"
             title="Xóa từ khóa"
           >
@@ -428,7 +543,7 @@ export default function JobsPage() {
         </span>
         <CheckGroup
           title="Địa điểm"
-          options={LOCATION_OPTIONS.map((o) => ({ ...o, count: facetBase.filter((job) => matchesLocation(job, o.value)).length }))}
+          options={locationOptions}
           selected={locations}
           onToggle={(value) => toggleIn(setLocations, value)}
         />
@@ -452,23 +567,7 @@ export default function JobsPage() {
             onToggle={(value) => toggleIn(setSkillsPicked, value)}
           />
         )}
-        <div className="relative">
-          <select
-            aria-label="Mức lương"
-            value={salaryMin}
-            onChange={(e) => setSalaryMin(Number(e.target.value))}
-            className={`min-h-10 appearance-none rounded-full border bg-transparent py-0 pl-4 pr-9 text-sm outline-none ${salaryMin ? 'border-brand text-brand' : 'border-ink/20 text-ink hover:border-ink'}`}
-          >
-            <option value="0">Tất cả mức lương</option>
-            <option value="35000000">Từ 35 triệu đồng / tháng</option>
-            <option value="60000000">Từ 60 triệu đồng / tháng</option>
-            <option value="3500">Từ $3,500 / tháng (~85M+)</option>
-          </select>
-          <ChevronDown
-            size={14}
-            className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-600"
-          />
-        </div>
+        <SalaryFilter value={salaryMin} onChange={setSalaryMin} />
         {isFilterActive && (
           <button
             type="button"
@@ -590,8 +689,9 @@ export default function JobsPage() {
             {isRecommended && (
               <div className="mb-5">
                 <h2 className="text-2xl font-medium text-ink">Top 10 công việc phù hợp nhất với bạn</h2>
-                <p className="mt-1 text-sm text-slate-600">
-                  Điểm % phản ánh độ tương đồng tổng thể về vị trí và kỹ năng.
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+                  Điểm % chủ yếu dựa trên kỹ năng: 60% số kỹ năng JD bạn đã có, 20% số năm kinh nghiệm so với JD,
+                  20% độ tương đồng nội dung CV và JD.
                 </p>
               </div>
             )}
@@ -659,16 +759,22 @@ export default function JobsPage() {
                   </span>
                   <select
                     value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as 'match' | 'salary' | 'newest')}
+                    onChange={(e) => chooseSort(e.target.value as SortKey)}
                     className="border-0 bg-transparent text-sm text-ink underline underline-offset-4 outline-none cursor-pointer md:text-[0.9375rem]"
                   >
-                    <option value="match">{t('jobs.sortMatchDesc')}</option>
-                    <option value="salary">{t('jobs.sortSalaryDesc')}</option>
+                    {search.trim() && <option value="relevance">Liên quan nhất</option>}
                     <option value="newest">{t('jobs.sortNewest')}</option>
+                    <option value="distance">Gần tôi nhất</option>
+                    <option value="salary">{t('jobs.sortSalaryDesc')}</option>
+                    <option value="match">{t('jobs.sortMatchDesc')}</option>
                   </select>
                 </div>}
               </div>
             </div>
+
+            {!isRecommended && sortBy === 'distance' && (
+              <LocationNote state={userLocation} onRetry={requestUserLocation} />
+            )}
 
             {/* Main Jobs Listing */}
             {activeTab === 'recommended' && !canRecommend ? (
@@ -748,7 +854,8 @@ export default function JobsPage() {
                   const vectorMatch = job.semanticMatch?.scoreKind === 'RECOMMENDATION_VECTOR_SIMILARITY';
                   const insufficientRequirements = !vectorMatch && (job.semanticMatch?.requirementCoverageAvailable === false
                     || (quickMatch && ['MISSING_SOURCE', 'TRUNCATED'].includes(job.semanticMatch?.extractionStatus ?? '')));
-                  const displayedScore = job.match;
+                  const fit = isRecommended ? fitByJob.get(job.id) : undefined;
+                  const displayedScore = fit?.score ?? job.match;
                   const externalSource = job.externalSource || {
                     sourceName: 'ITviec',
                     sourceUrl: 'https://itviec.com',
@@ -766,7 +873,6 @@ export default function JobsPage() {
                         {/* Title, company, description */}
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-baseline gap-x-3">
-                            {isRecommended && <span className="font-medium tabular-nums text-brand">#{index + 1}</span>}
                             <Link
                               to={getJobDetailUrl(job.id)}
                               className="text-[clamp(1.125rem,1.3vw,1.375rem)] font-medium leading-snug text-ink transition group-hover/job:text-brand hover:text-brand"
@@ -775,7 +881,10 @@ export default function JobsPage() {
                             </Link>
                           </div>
                           <p className="mt-1 text-[15px] text-slate-600">
-                            {[job.company, job.location, job.posted].filter(Boolean).join(' · ')}
+                            {[job.company, displayLocation(job.location), job.posted].filter(Boolean).join(' · ')}
+                            {sortBy === 'distance' && userCoords && !isRecommended && (
+                              <DistanceTag km={nearestDistanceKm(job.location, userCoords)} />
+                            )}
                           </p>
                           {isRecommended && (job.semanticMatch?.requiredYears != null || job.experienceLevel) && (
                             <p className="mt-1 text-sm text-slate-600">
@@ -798,7 +907,7 @@ export default function JobsPage() {
                               <span className="px-1 py-0.5 text-[13px] text-slate-600">+{job.skills.length - 5}</span>
                             )}
                           </div>
-                          <p className="mt-2.5 text-ink">{job.salary}</p>
+                          <p className="mt-2.5 tabular-nums text-ink">{formatSalaryRange(job.salaryMin, job.salaryMax, job.salary)}</p>
                           <p className="mt-1 text-sm text-slate-600 md:text-[0.9375rem]">
                             Nguồn: {externalSource.sourceName}
                           </p>
@@ -818,9 +927,10 @@ export default function JobsPage() {
                                 <div className="jd-bar h-full bg-brand" style={{ width: `${insufficientRequirements ? 0 : displayedScore}%` }} />
                               </div>
                               <p className="mt-2 text-sm text-slate-600">
-                                {vectorMatch ? 'Độ tương đồng vị trí và kỹ năng' : recommendationMatch ? 'Độ bao phủ yêu cầu' : job.semanticMatch.evidenceReport?.verificationDeferred ? 'Độ bao phủ đã xác minh · còn yêu cầu chờ AI' : job.semanticMatch.evidenceReport ? 'Độ bao phủ yêu cầu bắt buộc' : quickMatch ? 'Đối chiếu yêu cầu' : <>Độ phù hợp · {job.match >= 85 ? 'Rất phù hợp'
+                                {fit ? 'Độ phù hợp tổng hợp' : vectorMatch ? 'Độ tương đồng vị trí và kỹ năng' : recommendationMatch ? 'Độ bao phủ yêu cầu' : job.semanticMatch.evidenceReport?.verificationDeferred ? 'Độ bao phủ đã xác minh · còn yêu cầu chờ AI' : job.semanticMatch.evidenceReport ? 'Độ bao phủ yêu cầu bắt buộc' : quickMatch ? 'Đối chiếu yêu cầu' : <>Độ phù hợp · {job.match >= 85 ? 'Rất phù hợp'
                                   : job.match >= 70 ? 'Phù hợp tốt' : job.match >= 50 ? 'Phù hợp một phần' : 'Cần bổ sung kỹ năng'}</>}
                               </p>
+                              {fit && <FitBreakdownList fit={fit} />}
                               {!vectorMatch && job.semanticMatch.recommendation && (
                                 <p className="mt-2 text-xs leading-5 text-slate-500">{job.semanticMatch.recommendation}</p>
                               )}
@@ -914,7 +1024,7 @@ export default function JobsPage() {
                 <p className="text-xs text-slate-600">Vị trí ứng tuyển</p>
                 <h4 className="mt-1 text-lg font-medium text-ink">{redirectJob.title}</h4>
                 <p className="mt-1 text-sm text-slate-600">
-                  {redirectJob.company} · {redirectJob.location} · {redirectJob.salary}
+                  {redirectJob.company} · {displayLocation(redirectJob.location)} · {formatSalaryRange(redirectJob.salaryMin, redirectJob.salaryMax, redirectJob.salary)}
                 </p>
                 <p className="mt-3 text-sm text-slate-600">
                   Cổng tuyển dụng nguồn:{' '}

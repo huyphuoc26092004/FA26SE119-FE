@@ -36,6 +36,8 @@ import { STEP_TIPS, stepChecks, type BuilderStep } from './resume-builder/builde
 import { getAccount } from '../../services/accountService';
 import { ContactFields, emailError, phoneError } from './resume-builder/ContactFields';
 import { ResumePhotoField } from './resume-builder/ResumePhotoField';
+import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
+import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -116,7 +118,7 @@ const copy = {
       description: 'Mô tả',
       highlights: 'Điểm nổi bật (mỗi dòng một ý)',
       addExperience: 'Thêm kinh nghiệm',
-      school: 'Trường',
+      school: 'Trường (không bắt buộc)',
       degree: 'Bằng cấp',
       degreePh: 'Cử nhân',
       field: 'Chuyên ngành',
@@ -222,7 +224,7 @@ const copy = {
       description: 'Description',
       highlights: 'Highlights (one per line)',
       addExperience: 'Add experience',
-      school: 'School',
+      school: 'School (optional)',
       degree: 'Degree',
       degreePh: 'Bachelor',
       field: 'Major',
@@ -393,7 +395,7 @@ function completeness(cv: Partial<Resume>): number {
     filled(cv.position),
     filled(cv.summary) && cv.summary!.trim().length >= 60,
     (cv.experience ?? []).some((e) => filled(e.role)),
-    (cv.education ?? []).some((e) => filled(e.school)),
+    (cv.education ?? []).some((e) => filled(e.school) || filled(e.degree) || filled(e.field)),
     (cv.skills ?? []).length >= 3,
     (cv.projects ?? []).some((p) => filled(p.name)) || (cv.certifications ?? []).some((x) => filled(x.name)),
   ];
@@ -524,8 +526,7 @@ function SkillInput({ skills, onChange, placeholder, addLabel }: { skills: strin
   const add = () => {
     const parts = draft.split(',').map((s) => s.trim()).filter(Boolean);
     if (!parts.length) return;
-    const existing = new Set(skills.map((s) => s.toLowerCase()));
-    onChange([...skills, ...parts.filter((p) => !existing.has(p.toLowerCase()))]);
+    onChange(dedupeSkills([...skills, ...parts]));
     setDraft('');
   };
   return (
@@ -724,6 +725,12 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     setDirty(true);
     setNotice(null);
   };
+  // Kỹ năng nhắc tới trong kinh nghiệm/dự án nhưng chưa có trong mục Kỹ năng.
+  const skillSuggestions = extractSkills([
+    ...(cv.experience ?? []).flatMap((e) => [e.role, e.description, ...(e.highlights ?? [])]),
+    ...(cv.projects ?? []).flatMap((p) => [p.name, p.description, ...(p.techStack ?? [])]),
+    ...(cv.certifications ?? []).map((x) => x.name),
+  ].filter(Boolean).join('\n')).filter((skill) => !(cv.skills ?? []).some((s) => sameSkill(s, skill)));
 
   function listOps<T extends { id: string }>(key: 'experience' | 'education' | 'projects' | 'certifications' | 'awards' | 'languages', make: () => T) {
     const items = ((cv?.[key] as T[] | undefined) ?? []) as T[];
@@ -987,6 +994,8 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
             <div className="mt-1">
               <SkillInput skills={cv.skills ?? []} onChange={(skills) => update({ skills })} placeholder={f.skillPh} addLabel={f.add} />
             </div>
+            <SkillSuggestions suggestions={skillSuggestions} onAdd={(added) => update({ skills: dedupeSkills([...(cv.skills ?? []), ...added]) })} />
+            <SkillLevelEditor skills={cv.skills ?? []} detailed={cv.detailedSkills} onChange={(detailedSkills) => update({ detailedSkills })} />
             <p className="mt-10 text-[13px] text-slate-500">{f.languages}</p>
             <ul className="mt-2 border-t border-border">
               {languages.items.map((l) => (

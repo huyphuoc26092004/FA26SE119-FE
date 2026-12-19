@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/i18n.dart';
 import '../../core/theme.dart';
+import '../../data/ats_gain.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../widgets/choice_fields.dart';
@@ -149,7 +150,18 @@ class _MatchResultState extends ConsumerState<_MatchResult> {
                 : m.reason.trim()),
           ),
         ]),
-        if (years.isNotEmpty) ...[const SizedBox(height: 12), BodyText(years, color: AppColors.muted)],
+        if (years.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Row(children: [
+            const Icon(Icons.work_history_outlined, size: 16, color: AppColors.muted),
+            const SizedBox(width: 6),
+            Expanded(child: BodyText(years, color: AppColors.muted, size: 13)),
+            if (m.requiredYears != null && m.candidateYears != null)
+              m.candidateYears! >= m.requiredYears!
+                  ? Tag(tr('Đủ kinh nghiệm', 'Enough'), tone: TagTone.brand)
+                  : Tag(tr('Thiếu ${trimNumber(m.requiredYears! - m.candidateYears!)} năm', '${trimNumber(m.requiredYears! - m.candidateYears!)} yrs short'), tone: TagTone.warn),
+          ]),
+        ],
         if (m.matchedSkills.isNotEmpty) ...[
           const SizedBox(height: 16),
           FieldLabel(tr('Bạn đã có', 'You have')),
@@ -194,38 +206,59 @@ class _AtsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final r = result;
+    final vi = tr('vi', 'en') == 'vi';
     Widget skills(String title, String status, TagTone tone) {
       final list = r.skills.where((s) => s.status == status).toList();
       if (list.isEmpty) return const SizedBox.shrink();
+      String label(AtsSkill s) {
+        final base = s.required ? tr('${s.name} · bắt buộc', '${s.name} · required') : s.name;
+        final gain = status == 'matched' ? null : skillGainPoints(r, s);
+        return gain == null ? base : '$base · ${formatGain(gain, vi: vi)}';
+      }
+
       return Padding(
         padding: const EdgeInsets.only(top: 14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           FieldLabel(title),
-          Wrap(spacing: 6, runSpacing: 6, children: [for (final s in list) Tag(s.required ? tr('${s.name} · bắt buộc', '${s.name} · required') : s.name, tone: tone)]),
+          Wrap(spacing: 6, runSpacing: 6, children: [for (final s in list) Tag(label(s), tone: tone)]),
         ]),
       );
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Section(title: tr('Điểm ATS', 'ATS score'), children: [
-        Row(children: [
-          ScoreRing(value: r.score, size: 72),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(tr('Hạng ${r.grade}', 'Grade ${r.grade}'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-              if (r.targetScore != null) BodyText(tr('Mục tiêu: ${r.targetScore}', 'Target: ${r.targetScore}'), color: AppColors.muted, size: 13),
-              if (r.verdict.isNotEmpty) BodyText(r.verdict, size: 13),
-            ]),
+        InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: r.dimensions.isEmpty ? null : () => showScoreBreakdown(context, r),
+          child: Row(children: [
+            ScoreRing(value: r.score, size: 72),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('Hạng ${r.grade}', 'Grade ${r.grade}'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+                if (r.targetScore != null) BodyText(tr('Mục tiêu: ${r.targetScore}', 'Target: ${r.targetScore}'), color: AppColors.muted, size: 13),
+                if (r.verdict.isNotEmpty) BodyText(r.verdict, size: 13),
+              ]),
+            ),
+          ]),
+        ),
+        if (r.dimensions.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => showScoreBreakdown(context, r),
+              style: TextButton.styleFrom(foregroundColor: AppColors.brand, padding: EdgeInsets.zero, textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+              icon: const Icon(Icons.help_outline, size: 16),
+              label: Text(tr('Vì sao ra ${r.score}%?', 'Why ${r.score}%?')),
+            ),
           ),
-        ]),
-        for (final (label, score) in r.dimensions)
+        for (final d in r.dimensions)
           Padding(
-            padding: const EdgeInsets.only(top: 14),
+            padding: const EdgeInsets.only(top: 12),
             child: Column(children: [
-              Row(children: [Expanded(child: BodyText(label, size: 13)), BodyText('$score', size: 13)]),
+              Row(children: [Expanded(child: BodyText(d.label, size: 13)), BodyText('${d.score}', size: 13)]),
               const SizedBox(height: 4),
-              ThinBar(value: score),
+              ThinBar(value: d.score),
             ]),
           ),
         skills(tr('Có trong CV', 'In your CV'), 'matched', TagTone.brand),
@@ -255,4 +288,105 @@ class _AtsView extends StatelessWidget {
       if (r.tips.isNotEmpty) ...[const SizedBox(height: 16), Section(title: tr('Gợi ý', 'Tips'), children: [BulletList(r.tips)])],
     ]);
   }
+}
+
+String _num(num v) {
+  final t = v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+  return tr(t.replaceAll('.', ','), t);
+}
+
+/// How the ATS % is built: each rubric group with its weight, score and the
+/// points it adds, then the missing skills ranked by estimated gain.
+Future<void> showScoreBreakdown(BuildContext context, AtsResult r) {
+  final total = r.dimensions.fold<num>(0, (s, d) => s + (d.weight ?? 0));
+  final weighted = total > 0;
+  final vi = tr('vi', 'en') == 'vi';
+  final gains = [
+    for (final s in r.skills)
+      if (s.status != 'matched') (skill: s, gain: skillGainPoints(r, s)),
+  ]..sort((a, b) => (b.gain ?? 0).compareTo(a.gain ?? 0));
+  const head = TextStyle(fontSize: 12, color: AppColors.muted);
+  return showAppSheet<void>(
+    context,
+    title: tr('Vì sao ra ${r.score}%?', 'Why ${r.score}%?'),
+    builder: (_) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      BodyText(
+          tr('Điểm là trung bình có trọng số của các nhóm tiêu chí theo rubric ATS. Nhóm nặng nhất là kỹ năng chuyên môn theo JD.',
+              'The score is a weighted mean of the ATS rubric groups. Job skills weigh the most.'),
+          size: 13,
+          color: AppColors.muted),
+      const SizedBox(height: 14),
+      Container(
+        decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.border)),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(children: [
+              Expanded(child: Text(tr('Nhóm tiêu chí', 'Group'), style: head)),
+              if (weighted) SizedBox(width: 56, child: Text(tr('Trọng số', 'Weight'), style: head, textAlign: TextAlign.right)),
+              SizedBox(width: 50, child: Text(tr('Điểm', 'Score'), style: head, textAlign: TextAlign.right)),
+              if (weighted) SizedBox(width: 72, child: Text(tr('Đóng góp', 'Adds'), style: head, textAlign: TextAlign.right)),
+            ]),
+          ),
+          for (final d in r.dimensions) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Expanded(child: BodyText(d.label.isEmpty ? d.code : d.label, size: 13)),
+                if (weighted) SizedBox(width: 56, child: Text('${_num((d.weight ?? 0) / total * 100)}%', textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, color: AppColors.muted))),
+                SizedBox(width: 50, child: Text('${d.score}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 13))),
+                if (weighted)
+                  SizedBox(
+                    width: 72,
+                    child: Text(_num((d.weight ?? 0) / total * d.score), textAlign: TextAlign.right, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.brand)),
+                  ),
+              ]),
+            ),
+          ],
+          if (weighted) ...[
+            const Divider(height: 1, color: AppColors.ink),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Expanded(child: Text(tr('Tổng', 'Total'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
+                Text('${r.score}%', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.brand)),
+              ]),
+            ),
+          ],
+        ]),
+      ),
+      if (gains.isNotEmpty) ...[
+        const SizedBox(height: 20),
+        Text(tr('Bổ sung kỹ năng nào lợi nhất?', 'Which skill helps most?'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 4),
+        BodyText(
+            tr('Ước tính nếu bạn học và ghi kỹ năng vào kinh nghiệm hoặc dự án trong CV. Đây là số ước lượng, điểm thật sẽ được chấm lại.',
+                'Estimated if you learn it and show it in your experience or projects. The real score is computed again.'),
+            size: 13,
+            color: AppColors.muted),
+        const SizedBox(height: 8),
+        for (final g in gains)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  BodyText(g.skill.name, size: 14),
+                  BodyText(
+                      [
+                        g.skill.required ? tr('JD bắt buộc', 'Required') : tr('JD ưu tiên', 'Preferred'),
+                        if (g.skill.status == 'partial') tr('mới có ở mục kỹ năng', 'only in skills list'),
+                      ].join(' · '),
+                      size: 12,
+                      color: AppColors.muted),
+                ]),
+              ),
+              if (g.gain != null) Tag(tr('khoảng ${formatGain(g.gain!, vi: vi)}', 'about ${formatGain(g.gain!, vi: vi)}'), tone: TagTone.brand),
+            ]),
+          ),
+      ],
+    ]),
+  );
 }

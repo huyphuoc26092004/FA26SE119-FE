@@ -378,7 +378,7 @@ export interface CvJobFitResult {
   }[];
   analyzedAt: string;
   /** Điểm từng nhóm tiêu chí của rubric ATS (bỏ nhóm không áp dụng). */
-  dimensions?: { code: string; label: string; score: number | null }[];
+  dimensions?: { code: string; label: string; score: number | null; weight?: number }[];
   /** Điểm ATS nên đạt trước khi nộp. */
   targetScore?: number;
 }
