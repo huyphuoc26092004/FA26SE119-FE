@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { LayoutGrid, List, Plus, Search } from 'lucide-react';
 import {
@@ -12,14 +13,12 @@ import {
 } from '../../components/admin/AdminKit';
 import type {
   ResumeTemplateAdmin,
-  ResumeTemplateInput,
   TemplateLanguage,
   TemplateSortOption,
 } from '../../types/resumeTemplate';
 import {
   getAdminResumeTemplates,
   createAdminResumeTemplate,
-  updateAdminResumeTemplate,
   toggleResumeTemplateStatus,
   duplicateResumeTemplate,
   exportResumeTemplateHtml,
@@ -27,7 +26,6 @@ import {
 } from '../../services/resumeTemplateAdminService';
 import { renderTemplateWithSampleData } from '../../utils/resumeTemplatePreview';
 
-import { TemplateEditorModal } from './template/TemplateEditorModal';
 import { CV_TEMPLATE_LIBRARY } from '../../services/cvTemplateLibrary';
 import { TemplateImportModal } from './template/TemplateImportModal';
 import { TemplatePreviewModal } from './template/TemplatePreviewModal';
@@ -79,13 +77,15 @@ export default function ResumeTemplateManagementPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  // Modals state
-  const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [selectedTemplateForEdit, setSelectedTemplateForEdit] =
-    useState<ResumeTemplateAdmin | null>(null);
-  const [initialEditorHtml, setInitialEditorHtml] = useState<string | undefined>(undefined);
-  // Mỗi lần mở form tăng số này để form dựng lại từ đầu, nạp đúng mẫu đang sửa (không giữ dữ liệu lần trước).
-  const [editorSession, setEditorSession] = useState(0);
+  const navigate = useNavigate();
+  const location = useLocation();
+  // Thông báo gửi về từ trang tạo / sửa mẫu sau khi lưu.
+  const flashToast = (location.state as { toast?: string } | null)?.toast;
+  useEffect(() => {
+    if (!flashToast) return;
+    showToast(flashToast);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [flashToast]);
 
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [selectedTemplateForPreview, setSelectedTemplateForPreview] =
@@ -102,22 +102,6 @@ export default function ResumeTemplateManagementPage() {
   // --------------------------------------------------------------------------
   // Mutations
   // --------------------------------------------------------------------------
-  const createMutation = useMutation({
-    mutationFn: (payload: ResumeTemplateInput) => createAdminResumeTemplate(payload),
-    onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] });
-      setIsEditorOpen(false);
-      showToast(
-        created.is_active
-          ? `Đã tạo mẫu CV "${created.name}" và bật cho ứng viên.`
-          : `Đã lưu bản nháp "${created.name}". Ứng viên chưa thấy mẫu này cho tới khi bạn bật.`,
-      );
-    },
-    onError: (err: unknown) => {
-      alert('Lỗi tạo mẫu CV: ' + (err instanceof Error ? err.message : String(err)));
-    },
-  });
-
   // Thêm bộ mẫu theo ngành (có ảnh, ngày sinh, từ khoá ngành để gợi ý theo JD); bỏ qua mẫu đã có cùng tên.
   const missingLibrary = CV_TEMPLATE_LIBRARY.filter(
     (lib) => !templates.some((t) => t.name.trim().toLowerCase() === lib.name.trim().toLowerCase()),
@@ -140,19 +124,6 @@ export default function ResumeTemplateManagementPage() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] }),
     onSuccess: (n) => showToast(`Đã thêm ${n} mẫu CV theo ngành.`),
     onError: (err: unknown) => showToast('Chưa thêm được bộ mẫu: ' + (err instanceof Error ? err.message : String(err))),
-  });
-
-  const updateMutation = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: ResumeTemplateInput }) =>
-      updateAdminResumeTemplate(id, payload),
-    onSuccess: (updated) => {
-      queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] });
-      setIsEditorOpen(false);
-      showToast(`Đã cập nhật mẫu CV "${updated.name}".`);
-    },
-    onError: (err: unknown) => {
-      alert('Lỗi cập nhật mẫu CV: ' + (err instanceof Error ? err.message : String(err)));
-    },
   });
 
   const statusMutation = useMutation({
@@ -244,36 +215,14 @@ export default function ResumeTemplateManagementPage() {
   }, [templates, activeTab, languageFilter, search, sortOption]);
 
   // Handlers
-  const handleOpenCreate = () => {
-    setSelectedTemplateForEdit(null);
-    setInitialEditorHtml(undefined);
-    setEditorSession((n) => n + 1);
-    setIsEditorOpen(true);
-  };
+  const handleOpenCreate = () => navigate('new');
 
-  const handleOpenEdit = (t: ResumeTemplateAdmin) => {
-    setSelectedTemplateForEdit(t);
-    setInitialEditorHtml(undefined);
-    setEditorSession((n) => n + 1);
-    setIsEditorOpen(true);
-  };
+  const handleOpenEdit = (t: ResumeTemplateAdmin) => navigate(`${encodeURIComponent(t.id)}/edit`);
 
   const handleApplyImportedDraft = (draftHtml: string, suggestedName: string) => {
-    setSelectedTemplateForEdit(null);
-    setInitialEditorHtml(draftHtml);
-    setEditorSession((n) => n + 1);
-    setIsEditorOpen(true);
-    showToast(`Đã tải bản nháp "${suggestedName}". Hãy kiểm tra các slot và lưu lại.`);
+    setIsImportOpen(false);
+    navigate('new', { state: { draftHtml, draftName: suggestedName } });
   };
-
-  const handleSaveFromEditor = async (payload: ResumeTemplateInput) => {
-    if (selectedTemplateForEdit) {
-      await updateMutation.mutateAsync({ id: selectedTemplateForEdit.id, payload });
-    } else {
-      await createMutation.mutateAsync(payload);
-    }
-  };
-
 
   const menuItems = (item: ResumeTemplateAdmin) => [
     { label: item.is_active ? 'Tạm tắt mẫu' : 'Bật mẫu', onClick: () => statusMutation.mutate({ id: item.id, active: !item.is_active }) },
@@ -498,21 +447,6 @@ export default function ResumeTemplateManagementPage() {
           </table>
         </div>
       )}
-
-      {/* Editor Modal (Create / Edit) */}
-      <TemplateEditorModal
-        key={editorSession}
-        isOpen={isEditorOpen}
-        template={selectedTemplateForEdit}
-        initialHtmlContent={initialEditorHtml}
-        onClose={() => {
-          setIsEditorOpen(false);
-          setInitialEditorHtml(undefined);
-          setSelectedTemplateForEdit(null);
-        }}
-        onSave={handleSaveFromEditor}
-        isSaving={createMutation.isPending || updateMutation.isPending}
-      />
 
       {/* Document Import Modal (PDF / Word / HTML) */}
       <TemplateImportModal

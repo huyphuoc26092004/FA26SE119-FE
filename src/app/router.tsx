@@ -59,6 +59,7 @@ import UserDetailsPage from '../pages/admin/UserDetailsPage';
 import SubscriptionQuotaManagementPage from '../pages/admin/SubscriptionQuotaManagementPage';
 import ConsultationServicesPage from '../pages/admin/ConsultationServicesPage';
 import ResumeTemplateManagementPage from '../pages/admin/ResumeTemplateManagementPage';
+import ResumeTemplateEditorPage from '../pages/admin/ResumeTemplateEditorPage';
 import JobCrawlManagementPage from '../pages/admin/JobCrawlManagementPage';
 import ConsultantDashboardPage from '../pages/consultant/ConsultantDashboardPage';
 import ConsultationListPage from '../pages/consultant/ConsultationListPage';
@@ -220,6 +221,8 @@ export const router = createBrowserRouter([
           { path: 'consultation-services', element: <ConsultationServicesPage /> },
           { path: 'payments', element: <ManagerPaymentsPage /> },
           { path: 'templates', element: <ResumeTemplateManagementPage /> },
+          { path: 'templates/new', element: <ResumeTemplateEditorPage /> },
+          { path: 'templates/:id/edit', element: <ResumeTemplateEditorPage /> },
           { path: 'jobs', element: <JobCrawlManagementPage /> },
           { path: 'vector', element: <KnowledgeBasePage /> },
           { path: 'consultants', element: <ManagerConsultantsPage /> },
@@ -241,6 +244,8 @@ export const router = createBrowserRouter([
           { path: 'jobs', element: <JobCrawlManagementPage staff /> },
           { path: 'courses', element: <KnowledgeBasePage staff /> },
           { path: 'templates', element: <ResumeTemplateManagementPage /> },
+          { path: 'templates/new', element: <ResumeTemplateEditorPage /> },
+          { path: 'templates/:id/edit', element: <ResumeTemplateEditorPage /> },
           { path: 'rating-appeals', element: <StaffRatingAppealsPage /> },
           { path: 'ratings', element: <StaffRatingsPage /> },
           { path: 'consultants', element: <Navigate to="/staff/ratings" replace /> },
@@ -264,6 +269,8 @@ export const router = createBrowserRouter([
               { path: 'consultation-services', element: <ConsultationServicesPage /> },
               { path: 'payments', element: <ManagerPaymentsPage /> },
               { path: 'templates', element: <ResumeTemplateManagementPage /> },
+              { path: 'templates/new', element: <ResumeTemplateEditorPage /> },
+              { path: 'templates/:id/edit', element: <ResumeTemplateEditorPage /> },
               { path: 'resume-templates', element: <Navigate to="/admin/templates" replace /> },
               { path: 'jobs', element: <JobCrawlManagementPage /> },
               { path: 'ai', element: <AiConfigPage /> },
