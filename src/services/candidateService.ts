@@ -417,9 +417,7 @@ export async function updateCandidateProfile(updates: Partial<CandidateProfile>)
   const preferences = obj(row.preferences_json);
 
   const body = {
-    fullName: !current.name.trim() ? next.name.trim() || undefined : undefined,
-    dateOfBirth: !current.dateOfBirth ? next.dateOfBirth || undefined : undefined,
-    phone: updates.phone?.trim(),
+    // Họ tên, ngày sinh, SĐT chỉ sửa ở trang Tài khoản (PUT /me); không gửi để khỏi ghi đè bằng dữ liệu cũ.
     currentJobTitle: currentTitle || optStr(row.current_job_title),
     currentCompany: currentCompany || optStr(row.current_company),
     targetJobTitle: next.targetPosition || undefined,

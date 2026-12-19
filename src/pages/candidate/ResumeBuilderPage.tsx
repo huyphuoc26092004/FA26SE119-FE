@@ -635,7 +635,9 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     enabled: isEdit,
   });
 
-  const useProfileIdentity = !guest && (!isEdit || !!generationId || resumeQuery.data?.source === 'MANUAL');
+  // BE chỉ ghi đè theo hồ sơ khi sửa CV thủ công; CV tạo bằng AI mở lại từ danh sách thì FE phải tự khoá và lấy từ hồ sơ.
+  const useProfileIdentity = !guest
+    && (!isEdit || !!generationId || ['MANUAL', 'AI_BUILDER'].includes(resumeQuery.data?.source ?? ''));
   const lockIdentity = useProfileIdentity || resumeQuery.data?.source === 'UPLOAD';
   const accountQuery = useCvIdentity(useProfileIdentity);
   const account = accountQuery.data;

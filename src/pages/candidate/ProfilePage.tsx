@@ -5,7 +5,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Check, Plus, Save, X } from 'lucide-react';
 import { getCandidateProfile, updateCandidateProfile, getResumes } from '../../services/candidateService';
 import type { CandidateProfile, SkillItem } from '../../types/domain';
-import { Button, ErrorState, Input, Loading, LockedValue } from '../../components/ui';
+import { Button, ErrorState, Input, Loading } from '../../components/ui';
+import { ACCOUNT_PATH } from '../../services/cvIdentity';
 import { useTranslation } from '../../i18n';
 
 interface ProfilePageProps {
@@ -55,6 +56,9 @@ const copy = {
     headline: 'Tiêu đề hồ sơ',
     location: 'Địa điểm',
     email: 'Email đăng nhập',
+    contactEmail: 'Email liên hệ trên CV',
+    identityNote: 'Họ tên, ngày sinh, số điện thoại và email liên hệ dùng chung cho mọi CV và được sửa ở trang Tài khoản.',
+    identityLink: 'Mở trang Tài khoản',
     dateOfBirth: 'Ngày tháng năm sinh',
     bio: 'Giới thiệu',
     bioEmpty: 'Chưa cập nhật tiểu sử bản thân.',
@@ -96,6 +100,9 @@ const copy = {
     headline: 'Headline',
     location: 'Location',
     email: 'Sign-in email',
+    contactEmail: 'Contact email on CVs',
+    identityNote: 'Your full name, date of birth, phone number and contact email are shared by all your CVs and are edited on the Account page.',
+    identityLink: 'Open the Account page',
     dateOfBirth: 'Date of birth',
     bio: 'About',
     bioEmpty: 'No bio yet.',
@@ -213,9 +220,11 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const [newSoftSkill, setNewSoftSkill] = useState('');
   const [newLocationInput, setNewLocationInput] = useState('');
 
-  const { data: profile, isPending, isError } = useQuery({
+  const { data: profile, isPending } = useQuery({
     queryKey: ['profile'],
     queryFn: getCandidateProfile,
+    // Người dùng có thể vừa sửa thông tin ở trang Tài khoản trong tab khác.
+    refetchOnWindowFocus: 'always',
   });
 
   const { data: resumes } = useQuery({
@@ -352,7 +361,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     return <Loading />;
   }
 
-  if (isError || !profile) {
+  if (!profile) {
     return <ErrorState />;
   }
 
@@ -398,6 +407,30 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     <button type="button" onClick={() => editSection(section)} className={`${textLink} text-ink`}>
       {t('profile.editProfile')}
     </button>
+  );
+
+  // Nguồn duy nhất là trang Tài khoản, nên ở đây chỉ hiển thị (cả khi đang sửa hồ sơ).
+  const identityRows = (
+    <>
+      <div className="border-b border-border py-4 text-[13px] leading-6 text-slate-600">
+        <p className="max-w-2xl">{c.identityNote}</p>
+        <Link
+          to={ACCOUNT_PATH}
+          {...(isEditing ? { target: '_blank', rel: 'noreferrer' } : {})}
+          className={`${textLink} mt-1 text-brand`}
+        >
+          {c.identityLink}
+          <ArrowUpRight size={14} aria-hidden="true" />
+        </Link>
+      </div>
+      <Row label={t('profile.fullName')}>{profile.name || '—'}</Row>
+      <Row label={c.dateOfBirth}>
+        {profile.dateOfBirth ? profile.dateOfBirth.split('-').reverse().join('/') : '—'}
+      </Row>
+      <Row label={t('profile.phoneLabel')}>{profile.phone || '—'}</Row>
+      <Row label={c.contactEmail}>{profile.contactEmail || '—'}</Row>
+      <Row label={c.email}>{profile.email || '—'}</Row>
+    </>
   );
 
   const headlineParts = profile.headline.split(' · ').filter(Boolean);
@@ -573,30 +606,9 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
           {/* 01 Personal info */}
           <section id="profile-personal" className="scroll-mt-6">
             <SectionHead index="01" title={t('profile.tabPersonal')} action={editLink('personal')} />
-            <Row label={t('profile.fullName')}>{profile.name || '—'}</Row>
-            <Row label={c.dateOfBirth}>
-              {profile.dateOfBirth ? profile.dateOfBirth.split('-').reverse().join('/') : '—'}
-            </Row>
+            {identityRows}
             <Row label={c.headline}>{profile.headline}</Row>
             <Row label={c.location}>{profile.location}</Row>
-            <Row label={c.email}>
-              {profile.email ? (
-                <a href={`mailto:${profile.email}`} className="transition-colors hover:text-brand">
-                  {profile.email}
-                </a>
-              ) : (
-                '—'
-              )}
-            </Row>
-            <Row label={t('profile.phoneLabel')}>
-              {profile.phone ? (
-                <a href={`tel:${profile.phone}`} className="transition-colors hover:text-brand">
-                  {profile.phone}
-                </a>
-              ) : (
-                '—'
-              )}
-            </Row>
             <Row label={c.bio}>
               <span className={profile.bio ? 'text-slate-700' : 'text-slate-500'}>
                 {profile.bio || c.bioEmpty}
@@ -755,18 +767,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
             {/* 01 Personal info */}
             <section id="profile-edit-personal" className="scroll-mt-6">
               <SectionHead index="01" title={t('profile.tabPersonal')} note={c.personalNote} />
-              {profile.name.trim() ? (
-                <Row label={t('profile.fullName')}><LockedValue>{profile.name}</LockedValue></Row>
-              ) : (
-                <Row label={`${t('profile.fullName')} *`} htmlFor="pf-name">
-                  <Input
-                    id="pf-name"
-                    required
-                    value={formData.name ?? ''}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
-                  />
-                </Row>
-              )}
+              {identityRows}
               <Row label={`${c.headline} *`} htmlFor="pf-headline">
                 <Input
                   id="pf-headline"
@@ -774,30 +775,6 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                   value={formData.headline ?? profile.headline}
                   onChange={(e) => setFormData((prev) => ({ ...prev, headline: e.target.value }))}
                   placeholder={t('profile.headlinePlaceholder')}
-                />
-              </Row>
-              <Row label={c.email}><LockedValue>{profile.email || '—'}</LockedValue></Row>
-              {profile.dateOfBirth ? (
-                <Row label={c.dateOfBirth}>
-                  <LockedValue>{profile.dateOfBirth.split('-').reverse().join('/')}</LockedValue>
-                </Row>
-              ) : (
-                <Row label={c.dateOfBirth} htmlFor="pf-dob">
-                  <Input
-                    id="pf-dob"
-                    type="date"
-                    value={formData.dateOfBirth ?? ''}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, dateOfBirth: e.target.value }))}
-                  />
-                </Row>
-              )}
-              <Row label={t('profile.phoneLabel')} htmlFor="pf-phone">
-                <Input
-                  id="pf-phone"
-                  type="tel"
-                  value={formData.phone ?? profile.phone ?? ''}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
-                  placeholder="(+84) 912 345 678"
                 />
               </Row>
               <Row label={c.location} htmlFor="pf-location">
