@@ -899,6 +899,10 @@ export default function JobsPage() {
 
                         {/* Skills, source, salary */}
                         <div className="min-w-0 text-[15px] md:col-span-2 md:row-start-2 lg:col-span-1 lg:row-start-auto">
+                          {isRecommended && job.semanticMatch && (job.semanticMatch.matchedSkills.length > 0 || job.semanticMatch.missingSkills.length > 0) ? (
+                            // recommendation-v7: BE so kỹ năng của tin với kỹ năng trong CV/hồ sơ.
+                            <RecommendationSkills matched={job.semanticMatch.matchedSkills} missing={job.semanticMatch.missingSkills} />
+                          ) : (
                           <div className="flex flex-wrap gap-1.5">
                             {job.skills.slice(0, 5).map((skill) => (
                               <span key={skill} className="jd-skill rounded-full border border-ink/15 px-2.5 py-0.5 text-[13px] text-ink">{skill}</span>
@@ -907,6 +911,7 @@ export default function JobsPage() {
                               <span className="px-1 py-0.5 text-[13px] text-slate-600">+{job.skills.length - 5}</span>
                             )}
                           </div>
+                          )}
                           <p className="mt-2.5 tabular-nums text-ink">{formatSalaryRange(job.salaryMin, job.salaryMax, job.salary)}</p>
                           <p className="mt-1 text-sm text-slate-600 md:text-[0.9375rem]">
                             Nguồn: {externalSource.sourceName}
@@ -1071,6 +1076,30 @@ export default function JobsPage() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Kỹ năng đã có / còn thiếu so với tin tuyển dụng, lấy từ kết quả gợi ý việc làm của BE. */
+function RecommendationSkills({ matched, missing }: { matched: string[]; missing: string[] }) {
+  const LIMIT = 4;
+  const group = (label: string, skills: string[], chip: string) => skills.length > 0 && (
+    <div>
+      <p className="text-[13px] text-slate-600">{label} ({skills.length})</p>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {skills.slice(0, LIMIT).map((skill) => (
+          <span key={skill} className={`jd-skill rounded-full px-2.5 py-0.5 text-[13px] ${chip}`}>{skill}</span>
+        ))}
+        {skills.length > LIMIT && (
+          <span className="px-1 py-0.5 text-[13px] text-slate-600" title={skills.slice(LIMIT).join(', ')}>+{skills.length - LIMIT}</span>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <div className="space-y-2.5">
+      {group('Bạn đã có', matched, 'border border-brand/40 bg-brand-50 text-brand')}
+      {group('Còn thiếu', missing, 'border border-dashed border-ink/30 text-ink')}
     </div>
   );
 }

@@ -522,9 +522,10 @@ export function toCandidateProfile(row: ApiRow, user?: { name?: string; email?: 
     linkedin: fe.linkedin,
     github: fe.github,
     avatar: fe.avatar,
-    dob: fe.dob,
+    // Ngày sinh và email liên hệ nằm ở hồ sơ cá nhân (users) từ BE V53; preferences chỉ còn là dự phòng cho dữ liệu cũ.
+    dob: optStr(personal.date_of_birth) ?? fe.dob,
     address: fe.address,
-    contactEmail: fe.contactEmail,
+    contactEmail: optStr(personal.contact_email) ?? fe.contactEmail,
     targetPosition: str(row.target_job_title),
     experienceLevel: fe.experienceLevel || years,
     employmentType: optStr(row.employment_type),

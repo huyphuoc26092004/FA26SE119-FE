@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { simulateAiCvExtraction, updateResume } from '../../services/candidateService';
@@ -8,15 +8,9 @@ import { ResumePhotoField } from './resume-builder/ResumePhotoField';
 import { authErrorMessage } from '../../services/authService';
 import type { Resume, WorkExperience } from '../../types/domain';
 import { useTranslation } from '../../i18n';
-import {
-  getProfilePersonal,
-  normalizeDob,
-  personalFromCv,
-  samePersonal,
-  savePersonalToProfile,
-  syncPersonalToOtherResumes,
-  type PersonalInfo,
-} from '../../services/cvPersonalInfo';
+import { normalizeDob } from '../../services/cvPersonalInfo';
+import { missingIdentity, useCvIdentity } from '../../services/cvIdentity';
+import { ProfileIdentityNotice } from '../../components/resume/ProfileIdentityNotice';
 import { formatDob } from '../../utils/resumeTemplateRender';
 import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
@@ -24,9 +18,6 @@ import { AiSuggest } from './resume-builder/BuilderAssist';
 
 /** Chỉ nhận CV dạng PDF hoặc DOCX (định dạng nhà tuyển dụng nhận phổ biến). */
 const ACCEPTED_CV = /\.(pdf|docx)$/i;
-
-/** Các ô thông tin cá nhân so với hồ sơ khi tải CV lên. */
-const PERSONAL_ROWS = ['fullName', 'dob', 'email', 'phone', 'location'] as const;
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -42,16 +33,9 @@ const copy = {
     formats: 'Chỉ nhận PDF hoặc DOCX · tối đa 10 MB',
     wrongFormat: 'Chỉ nhận file CV dạng PDF hoặc DOCX.',
     dob: 'Ngày sinh',
-    conflictTitle: 'Khác với hồ sơ của bạn',
-    conflictNote: 'Hồ sơ ứng viên là nguồn thông tin cá nhân chung cho mọi CV. Chọn giá trị đúng; khi lưu, hồ sơ và các CV khác sẽ được cập nhật theo để không bị lệch.',
-    conflictCv: 'Trong CV',
-    conflictProfile: 'Trong hồ sơ',
-    useProfile: 'Dùng theo hồ sơ',
-    useAllProfile: 'Dùng tất cả theo hồ sơ',
-    syncNote: 'Khi lưu, họ tên, ngày sinh và liên hệ ở trên được ghi vào hồ sơ và đồng bộ sang các CV khác của bạn.',
+    syncNote: 'Họ tên, ngày sinh, số điện thoại và email lấy từ hồ sơ cá nhân và đã được đối chiếu với tệp CV. Muốn đổi, hãy sửa trong hồ sơ cá nhân.',
     convert: 'Lưu và chuyển sang mẫu của hệ thống',
     convertNote: 'Đổ nội dung CV này vào một mẫu của hệ thống (có ô ảnh, ngày sinh) để chỉnh sửa hoặc làm theo JD.',
-    labels: { fullName: 'Họ và tên', dob: 'Ngày sinh', email: 'Email', phone: 'Số điện thoại', location: 'Địa chỉ' },
     browse: 'Duyệt file',
     uploadFailed: 'Không tải lên được CV. Vui lòng thử lại.',
     parsingHeadline: 'Đang đọc CV.',
@@ -116,16 +100,9 @@ const copy = {
     formats: 'PDF or DOCX only · up to 10 MB',
     wrongFormat: 'Only PDF or DOCX CV files are accepted.',
     dob: 'Date of birth',
-    conflictTitle: 'Different from your profile',
-    conflictNote: 'Your profile is the single source of personal details for every CV. Pick the right value; on save, your profile and other CVs are updated so they stay consistent.',
-    conflictCv: 'In this CV',
-    conflictProfile: 'In your profile',
-    useProfile: 'Use profile value',
-    useAllProfile: 'Use all profile values',
-    syncNote: 'On save, the name, birth date and contact details above are written to your profile and synced to your other CVs.',
+    syncNote: 'Full name, date of birth, phone and email come from your personal profile and were checked against the CV file. Edit them in your personal profile.',
     convert: 'Save and switch to a system template',
     convertNote: 'Pour this CV into a system template (with photo and birth date) to edit it or tailor it to a JD.',
-    labels: { fullName: 'Full name', dob: 'Date of birth', email: 'Email', phone: 'Phone', location: 'Address' },
     browse: 'Browse files',
     uploadFailed: 'Could not upload the CV. Please try again.',
     parsingHeadline: 'Reading your CV.',
@@ -259,8 +236,9 @@ export default function UploadResumePage() {
   const [photoBusy, setPhotoBusy] = useState(false);
 
   // Handle file selection
-  const profileQuery = useQuery({ queryKey: ['profile-personal'], queryFn: getProfilePersonal, staleTime: 60_000 });
-  const profile: PersonalInfo = profileQuery.data ?? {};
+  // BE đối chiếu họ tên, ngày sinh, SĐT, email trong tệp với hồ sơ cá nhân; hồ sơ thiếu thì từ chối tải lên.
+  const accountQuery = useCvIdentity();
+  const missing = missingIdentity(accountQuery.data, isVietnamese ? 'vi' : 'en');
   const [afterSave, setAfterSave] = useState<'details' | 'template'>('details');
 
   const handleStartParsing = async (file: File) => {
@@ -268,6 +246,7 @@ export default function UploadResumePage() {
       setUploadError(c.wrongFormat);
       return;
     }
+    if (missing.length > 0) return;
     setSelectedFileName(file.name);
     setSelectedFileSize(file.size);
     setUploadError(null);
@@ -321,25 +300,13 @@ export default function UploadResumePage() {
     if (!data.id) {
       throw new Error('Không tìm thấy ID của CV đã upload');
     }
+    // CV tải lên giữ nguyên họ tên, ngày sinh, SĐT, email đã đối chiếu với hồ sơ (BE bỏ qua thay đổi ở các ô này).
     const saved = await updateResume(data.id, data);
-    // Hồ sơ là nguồn chung: ghi thông tin cá nhân đã xác nhận rồi đồng bộ các CV khác.
-    const personal = personalFromCv(data);
-    if (!samePersonal(personal, profile)) {
-      try {
-        await savePersonalToProfile(personal);
-        await syncPersonalToOtherResumes(personal, saved.id);
-      } catch {
-        // CV đã lưu; đồng bộ lỗi thì lần mở trình tạo CV sau sẽ đồng bộ lại.
-      }
-    }
     return saved;
   },
 
   onSuccess: (saved) => {
     queryClient.invalidateQueries({ queryKey: ['resumes'] });
-    queryClient.invalidateQueries({ queryKey: ['profile-personal'] });
-    queryClient.invalidateQueries({ queryKey: ['profile'] });
-    queryClient.invalidateQueries({ queryKey: ['me'] });
     navigate(afterSave === 'template' ? `/candidate/resumes/${saved.id}/edit` : `/candidate/resumes/${saved.id}`);
   },
 });
@@ -352,15 +319,7 @@ export default function UploadResumePage() {
     saveCvMutation.mutate(extractedData);
   };
 
-  const fold = (key: (typeof PERSONAL_ROWS)[number], v?: string) =>
-    key === 'dob' ? normalizeDob(v) : (v ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const conflicts = PERSONAL_ROWS.filter((key) => {
-    const fromProfile = profile[key];
-    return Boolean(fromProfile?.trim()) && fold(key, fromProfile) !== fold(key, extractedData[key] as string | undefined);
-  });
-  const applyProfileValues = (keys: readonly (typeof PERSONAL_ROWS)[number][]) =>
-    setExtractedData((prev) => ({ ...prev, ...Object.fromEntries(keys.map((k) => [k, profile[k]])) }));
-  const shown = (key: (typeof PERSONAL_ROWS)[number], v?: string) => (key === 'dob' ? formatDob(v) : v) || '—';
+  const shownDob = (v?: string) => formatDob(v) || '';
 
   // Skill management in review mode
   const handleAddSkill = (skill: string) => {
@@ -452,11 +411,20 @@ export default function UploadResumePage() {
       {/* STEP 1: FILE UPLOAD ZONE */}
       {flowState === 'upload' && (
         <section className="mt-[clamp(2.5rem,5vw,3.5rem)]">
+          <ProfileIdentityNotice
+            className="mb-8"
+            missing={missing}
+            lang={isVietnamese ? 'vi' : 'en'}
+            action={isVietnamese ? 'tải CV lên' : 'upload a CV'}
+          />
           <div
             role="button"
-            tabIndex={0}
+            tabIndex={missing.length > 0 ? -1 : 0}
             aria-label={c.choose}
-            className={`border-y border-t-slate-400 px-4 py-[clamp(3rem,7vw,4.5rem)] text-center transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-brand ${
+            aria-disabled={missing.length > 0}
+            className={`border-y border-t-slate-400 px-4 py-[clamp(3rem,7vw,4.5rem)] text-center transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-brand ${
+              missing.length > 0 ? 'pointer-events-none opacity-50' : 'cursor-pointer'
+            } ${
               dragOver ? 'border-b-brand bg-brand-50' : 'border-b-border hover:bg-slate-100/60'
             }`}
             onDragOver={(e: React.DragEvent) => {
@@ -583,35 +551,6 @@ export default function UploadResumePage() {
               {/* General info */}
               <section>
                 <SectionHead index="01" title={c.sectionGeneral} note={c.syncNote} />
-                {conflicts.length > 0 && (
-                  <div role="status" className="mt-6 border-l-2 border-brand bg-brand-50/60 px-5 py-4">
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-                      <p className="text-[15px] font-medium text-ink">{c.conflictTitle}</p>
-                      <button type="button" onClick={() => applyProfileValues(conflicts)} className={`${textLink} text-brand`}>
-                        {c.useAllProfile}
-                      </button>
-                    </div>
-                    <p className="mt-1 text-[13px] leading-6 text-slate-600">{c.conflictNote}</p>
-                    <ul className="mt-3 divide-y divide-border">
-                      {conflicts.map((key) => (
-                        <li key={key} className="grid gap-x-6 gap-y-1 py-2.5 text-sm sm:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-baseline">
-                          <span className="text-slate-500">{c.labels[key]}</span>
-                          <span className="min-w-0 break-words text-ink">
-                            <span className="text-xs text-slate-500">{c.conflictCv}: </span>
-                            {shown(key, extractedData[key] as string | undefined)}
-                          </span>
-                          <span className="min-w-0 break-words text-ink">
-                            <span className="text-xs text-slate-500">{c.conflictProfile}: </span>
-                            {shown(key, profile[key])}
-                          </span>
-                          <button type="button" onClick={() => applyProfileValues([key])} className={`${textLink} w-fit text-ink`}>
-                            {c.useProfile}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
                 <div className="mt-6">
                   <ResumePhotoField
                     lang={isVietnamese ? 'vi' : 'en'}
@@ -654,15 +593,6 @@ export default function UploadResumePage() {
                       className={lineInput}
                     />
                   </Field>
-                  <Field label={c.dob} htmlFor="up-dob">
-                    <input
-                      id="up-dob"
-                      type="date"
-                      value={extractedData.dob || ''}
-                      onChange={(e) => setExtractedData((prev) => ({ ...prev, dob: e.target.value }))}
-                      className={lineInput}
-                    />
-                  </Field>
                   <Field label={c.email} htmlFor="up-email">
                     <input
                       id="up-email"
@@ -683,14 +613,9 @@ export default function UploadResumePage() {
                       className={lineInput}
                     />
                   </Field>
-                  <Field label={isVietnamese ? 'Ngày sinh' : 'Date of birth'} htmlFor="up-dob">
-                    <input id="up-dob" value={extractedData.dob || ''} readOnly className={lineInput} />
+                  <Field label={c.dob} htmlFor="up-dob">
+                    <input id="up-dob" value={shownDob(extractedData.dob)} readOnly className={lineInput} />
                   </Field>
-                  <p className="text-sm text-slate-600 sm:col-span-2">
-                    {isVietnamese
-                      ? 'Họ và tên, ngày sinh, số điện thoại và email đã khớp với hồ sơ cá nhân.'
-                      : 'Your full name, date of birth, phone number, and email match your personal profile.'}
-                  </p>
                   <Field label={c.location} htmlFor="up-location">
                     <input
                       id="up-location"
