@@ -84,6 +84,8 @@ export default function ResumeTemplateManagementPage() {
   const [selectedTemplateForEdit, setSelectedTemplateForEdit] =
     useState<ResumeTemplateAdmin | null>(null);
   const [initialEditorHtml, setInitialEditorHtml] = useState<string | undefined>(undefined);
+  // Mỗi lần mở form tăng số này để form dựng lại từ đầu, nạp đúng mẫu đang sửa (không giữ dữ liệu lần trước).
+  const [editorSession, setEditorSession] = useState(0);
 
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [selectedTemplateForPreview, setSelectedTemplateForPreview] =
@@ -105,7 +107,11 @@ export default function ResumeTemplateManagementPage() {
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] });
       setIsEditorOpen(false);
-      showToast(`Đã tạo mẫu CV "${created.name}" thành công.`);
+      showToast(
+        created.is_active
+          ? `Đã tạo mẫu CV "${created.name}" và bật cho ứng viên.`
+          : `Đã lưu bản nháp "${created.name}". Ứng viên chưa thấy mẫu này cho tới khi bạn bật.`,
+      );
     },
     onError: (err: unknown) => {
       alert('Lỗi tạo mẫu CV: ' + (err instanceof Error ? err.message : String(err)));
@@ -241,18 +247,21 @@ export default function ResumeTemplateManagementPage() {
   const handleOpenCreate = () => {
     setSelectedTemplateForEdit(null);
     setInitialEditorHtml(undefined);
+    setEditorSession((n) => n + 1);
     setIsEditorOpen(true);
   };
 
   const handleOpenEdit = (t: ResumeTemplateAdmin) => {
     setSelectedTemplateForEdit(t);
     setInitialEditorHtml(undefined);
+    setEditorSession((n) => n + 1);
     setIsEditorOpen(true);
   };
 
   const handleApplyImportedDraft = (draftHtml: string, suggestedName: string) => {
     setSelectedTemplateForEdit(null);
     setInitialEditorHtml(draftHtml);
+    setEditorSession((n) => n + 1);
     setIsEditorOpen(true);
     showToast(`Đã tải bản nháp "${suggestedName}". Hãy kiểm tra các slot và lưu lại.`);
   };
@@ -492,6 +501,7 @@ export default function ResumeTemplateManagementPage() {
 
       {/* Editor Modal (Create / Edit) */}
       <TemplateEditorModal
+        key={editorSession}
         isOpen={isEditorOpen}
         template={selectedTemplateForEdit}
         initialHtmlContent={initialEditorHtml}

@@ -33,6 +33,11 @@ import { templateKeywordLabels } from '../../../utils/templateMatching';
 import { SECTION_TITLES, defaultDesign, generateTemplateHtml, parseDesign, type TemplateDesign } from '../../../utils/templateDesign';
 import { TemplateDesignForm } from './TemplateDesignForm';
 
+/** Giới hạn độ dài giống BE (ResumeTemplateRequest). */
+const NAME_MAX = 150;
+const CAREER_PATH_MAX = 150;
+const DESCRIPTION_MAX = 2000;
+
 /** Mẫu dựng sẵn để chọn làm điểm bắt đầu: bộ mẫu theo ngành trước, rồi các mẫu cũ. */
 const PRESETS = [...CV_TEMPLATE_LIBRARY, ...SEED_TEMPLATES];
 
@@ -162,8 +167,9 @@ export function TemplateEditorModal({
   const [careerPath, setCareerPath] = useState(template?.career_path ?? '');
   const [language, setLanguage] = useState<TemplateLanguage>(template?.language ?? 'vi');
   const [description, setDescription] = useState(template?.description ?? '');
-  const [active, setActive] = useState(template?.is_active ?? true);
-  const [trialEnabled, setTrialEnabled] = useState(template?.is_trial_enabled ?? true);
+  // Mẫu mới mặc định là bản nháp: ứng viên và khách chưa thấy cho tới khi admin bật.
+  const [active, setActive] = useState(template?.is_active ?? false);
+  const [trialEnabled, setTrialEnabled] = useState(template?.is_trial_enabled ?? false);
   const [tierCodes, setTierCodes] = useState<string[]>(() => templateTierCodes(template));
   const tierOptions = useQuery({ queryKey: ['template-tier-options'], queryFn: getTemplateTierOptions, staleTime: 5 * 60_000 });
   const toggleTier = (code: string) =>
@@ -184,6 +190,18 @@ export function TemplateEditorModal({
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
   const [previewLanguage, setPreviewLanguage] = useState<'vi' | 'en'>(language);
   const [previewData, setPreviewData] = useState<'sample' | 'blank'>('sample');
+
+  // Có thay đổi chưa lưu không: so với ảnh chụp lúc mở form.
+  const snapshot = JSON.stringify([name, careerPath, language, description, active, trialEnabled, tierCodes, effectiveHtml]);
+  const initialSnapshot = useRef(snapshot);
+  const isDirty = snapshot !== initialSnapshot.current;
+
+  /** Đóng form (Esc, bấm ra ngoài, nút X, Huỷ): hỏi lại nếu còn thay đổi chưa lưu. */
+  const requestClose = () => {
+    if (isSaving) return;
+    if (isDirty && !window.confirm('Bạn có thay đổi chưa lưu. Đóng form và bỏ các thay đổi này?')) return;
+    onClose();
+  };
 
   // Real-time validation
   const validation = useMemo(() => validateTemplateHtml(effectiveHtml), [effectiveHtml]);
@@ -266,6 +284,10 @@ export function TemplateEditorModal({
       alert('Vui lòng nhập tên mẫu CV.');
       return;
     }
+    if (name.trim().length > NAME_MAX || careerPath.trim().length > CAREER_PATH_MAX || description.trim().length > DESCRIPTION_MAX) {
+      alert(`Tên mẫu và ngành nghề tối đa ${NAME_MAX} ký tự, mô tả tối đa ${DESCRIPTION_MAX.toLocaleString('vi-VN')} ký tự.`);
+      return;
+    }
     if (!validation.isValid) {
       alert('Mã HTML chưa hợp lệ: ' + validation.errors.join(' '));
       return;
@@ -291,7 +313,7 @@ export function TemplateEditorModal({
     <Modal
       title={isEditing ? `Chỉnh sửa: ${template?.name}` : 'Tạo mẫu CV mới'}
       eyebrow="Quản lý thư viện mẫu CV"
-      onClose={onClose}
+      onClose={requestClose}
       width="max-w-6xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-4">
@@ -307,7 +329,7 @@ export function TemplateEditorModal({
             )}
           </div>
           <div className="flex items-center gap-3">
-            <button type="button" onClick={onClose} disabled={isSaving} className={outlineButton}>
+            <button type="button" onClick={requestClose} disabled={isSaving} className={outlineButton}>
               Huỷ
             </button>
             <button
@@ -316,7 +338,7 @@ export function TemplateEditorModal({
               disabled={isSaving || !validation.isValid || !name.trim()}
               className={primaryButton}
             >
-              {isSaving ? 'Đang lưu…' : isEditing ? 'Lưu thay đổi' : 'Tạo mẫu CV'}
+              {isSaving ? 'Đang lưu…' : isEditing ? 'Lưu thay đổi' : active ? 'Tạo và bật mẫu' : 'Lưu bản nháp'}
             </button>
           </div>
         </div>
@@ -332,9 +354,13 @@ export function TemplateEditorModal({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
+              maxLength={NAME_MAX}
               placeholder="VD: Mẫu Tối Giản Công Nghệ"
               className={underlineInput}
             />
+            {name.length > NAME_MAX - 20 && (
+              <p className="mt-1 text-right text-[11px] tabular-nums text-slate-500">{name.length}/{NAME_MAX}</p>
+            )}
           </div>
 
           <div>
@@ -343,7 +369,7 @@ export function TemplateEditorModal({
               type="text"
               value={careerPath}
               onChange={(e) => setCareerPath(e.target.value)}
-              maxLength={150}
+              maxLength={CAREER_PATH_MAX}
               placeholder="VD: Kế toán, Kiểm toán, Accountant, Finance"
               className={underlineInput}
             />
@@ -373,6 +399,7 @@ export function TemplateEditorModal({
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              maxLength={DESCRIPTION_MAX}
               placeholder="Mô tả phong cách thiết kế, đối tượng phù hợp, điểm nổi bật..."
               className={underlineInput}
             />
@@ -382,8 +409,8 @@ export function TemplateEditorModal({
             <CheckBox
               checked={active}
               onChange={setActive}
-              label="Kích hoạt mẫu (Active)"
-              description="Hiển thị trong danh mục mẫu CV để ứng viên và khách có thể chọn."
+              label="Bật cho ứng viên"
+              description="Để tắt thì mẫu chỉ là bản nháp, chỉ admin thấy. Bật khi đã xem trước xong."
             />
             <CheckBox
               checked={trialEnabled}
