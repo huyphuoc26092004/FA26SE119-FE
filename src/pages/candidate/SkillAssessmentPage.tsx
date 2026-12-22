@@ -787,13 +787,13 @@ export default function SkillAssessmentPage() {
   const nextStep = nextIndex >= 0 ? { index: nextIndex, step: stepItems[nextIndex] } : null;
 
   const testInfo = (
-    <div className="flex flex-col gap-5 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-5 py-5 lg:flex-row lg:items-center lg:justify-between">
       <dl className="grid flex-1 gap-4 sm:grid-cols-3">
         {lc.testInfo.map((item, index) => {
           const Icon = testInfoIcons[index];
           return (
             <div key={item.label} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3">
-              <span className="row-span-2 grid h-9 w-9 place-items-center rounded-lg bg-brand/10 text-brand" aria-hidden="true">
+              <span className="row-span-2 pt-0.5 text-brand" aria-hidden="true">
                 <Icon size={16} />
               </span>
               <dt className="text-xs text-slate-600">{item.label}</dt>
@@ -965,7 +965,7 @@ export default function SkillAssessmentPage() {
               </div>
             )}
             {cvId && selectedCv.data && hasAssessmentTarget && (pastedMode ? pastedValid : !!job) && (
-              <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} className="mt-4" />
+              <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} flat />
             )}
             {!hasAssessmentTarget ? (
               <Muted>{targetHint}</Muted>
@@ -1010,16 +1010,16 @@ export default function SkillAssessmentPage() {
             ) : startingTest ? (
               <Working text={c.testCreating} />
             ) : !session ? (
-              <div className="mt-4 overflow-hidden rounded-xl border border-border bg-surface">
+              <div className="mt-2 border-b border-border">
                 {testInfo}
                 {!testReady ? (
-                  <p className="border-t border-border px-4 py-3 text-sm leading-6 text-ink sm:px-5">
+                  <p className="border-t border-border py-3 text-sm leading-6 text-ink">
                     {lc.testNeedsAnalysis}{' '}
                     <button type="button" onClick={() => document.getElementById('step-1')?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} text-[13px] text-ink`}>{lc.goStep1}</button>
                   </p>
                 ) : hasCvComparison ? (
                   // Danh sách kỹ năng đã có ở mục 02, ở đây chỉ nhắc lại số lượng.
-                  <p className="border-t border-border px-4 py-3 text-sm leading-6 text-slate-700 sm:px-5">
+                  <p className="border-t border-border py-3 text-sm leading-6 text-slate-700">
                     {lc.testFromFit}{' '}
                     {missingFromCv.length > 0 && (
                       <button type="button" onClick={() => document.getElementById('step-proficiency')?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} text-[13px] text-ink`}>
@@ -1028,7 +1028,7 @@ export default function SkillAssessmentPage() {
                     )}
                   </p>
                 ) : null}
-                <p className="flex items-start gap-2 border-t border-border bg-brand/5 px-4 py-3 text-[13px] leading-5 text-slate-700 sm:px-5">
+                <p className="flex items-start gap-2 border-t border-border py-3 text-[13px] leading-5 text-slate-600">
                   <Info size={15} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
                   <span>{lc.testNote}</span>
                 </p>
@@ -1111,7 +1111,7 @@ export default function SkillAssessmentPage() {
         {/* Cột phải dính theo khi cuộn để không bỏ trống; tự cuộn riêng nếu dài hơn màn hình. */}
         <aside className="min-w-0 lg:sticky lg:top-6 lg:mt-[clamp(3rem,6vw,4.5rem)] lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
           {nextStep && (
-            <div className="mt-[clamp(3rem,6vw,4.5rem)] rounded-xl border border-border bg-surface p-4 lg:mt-0">
+            <div className="mt-[clamp(3rem,6vw,4.5rem)] border-y border-border border-t-ink py-4 lg:mt-0">
               <p className="text-xs text-slate-500">{lc.nextStep}</p>
               <p className="mt-1 flex items-baseline gap-2 text-[15px] font-medium text-ink">
                 <span className="text-xs tabular-nums text-brand">{pad2(nextStep.index + 1)}</span>
@@ -1119,7 +1119,7 @@ export default function SkillAssessmentPage() {
               </p>
               {nextStep.step.value && <p className="mt-0.5 text-[13px] text-slate-600">{nextStep.step.value}</p>}
               {nextStep.step.id === 'step-2' && headAction ? (
-                <div className="mt-3 [&>*]:w-full">{headAction}</div>
+                <div className="mt-4 [&>*]:w-full">{headAction}</div>
               ) : (
                 <button type="button" onClick={() => document.getElementById(nextStep.step.id)?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} mt-3 text-[13px] text-ink`}>
                   {lc.goTo(pad2(nextStep.index + 1))}
@@ -1195,7 +1195,7 @@ function SkillGroup({ title, items, tone, label }: { title: string; items: strin
           <li
             key={normSkill(name)}
             className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] leading-5 ${
-              tone === 'good' ? 'border-brand/30 bg-brand/5 text-brand' : 'border-border bg-white text-ink'
+              tone === 'good' ? 'border-brand/40 text-brand' : 'border-border text-ink'
             }`}
           >
             {Icon && <Icon size={13} className={`shrink-0 ${tone === 'good' ? 'text-brand' : 'text-danger'}`} role="img" aria-label={label} />}
