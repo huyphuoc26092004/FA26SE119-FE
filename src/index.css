@@ -342,6 +342,11 @@
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
 }
+/* Thanh chạy qua lại khi tác vụ AI đang xử lý (chưa biết tiến độ thật). */
+@keyframes toast-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
 /* Toast dùng sẵn class animate-fade-in nhưng trước đây chưa có keyframes. */
 .animate-fade-in { animation: fade-in 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 
