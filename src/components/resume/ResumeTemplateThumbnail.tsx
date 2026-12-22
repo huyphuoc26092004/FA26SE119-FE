@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n';
 import { A4_HEIGHT_PX, A4_WIDTH_PX, needsServerTemplateRender } from '../../utils/resumeTemplateRender';
 import { renderTemplateWithSampleData } from '../../utils/resumeTemplatePreview';
 import type { TemplatePreview } from '../../types/resumeTemplate';
+import { DocumentTemplatePreview } from './DocumentTemplatePreview';
 
 interface Props {
   id: string;
@@ -13,14 +14,19 @@ interface Props {
   language: 'vi' | 'en';
   audience: 'admin' | 'candidate';
   loadSample: () => Promise<TemplatePreview>;
+  /** Word/PowerPoint templates: load the real document instead of the fallback HTML. */
+  hasWordDocument?: boolean;
+  loadDocument?: () => Promise<Blob>;
 }
 
-export function ResumeTemplateThumbnail({ id, name, htmlContent, cssContent, language, audience, loadSample }: Props) {
+export function ResumeTemplateThumbnail({ id, name, htmlContent, cssContent, language, audience, loadSample, hasWordDocument, loadDocument }: Props) {
   const { isVietnamese } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.3);
   const [visible, setVisible] = useState(false);
-  const serverRendered = needsServerTemplateRender(htmlContent, cssContent);
+  const documentTemplate = Boolean(hasWordDocument && loadDocument);
+  const serverRendered = !documentTemplate && needsServerTemplateRender(htmlContent, cssContent);
+  const lazyLoaded = serverRendered || documentTemplate;
   const preview = useQuery({
     queryKey: ['cv-template-sample', audience, id, htmlContent, cssContent, language],
     queryFn: loadSample,
@@ -40,7 +46,7 @@ export function ResumeTemplateThumbnail({ id, name, htmlContent, cssContent, lan
   }, []);
 
   useEffect(() => {
-    if (!serverRendered || !ref.current) return;
+    if (!lazyLoaded || !ref.current) return;
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) {
         setVisible(true);
@@ -49,9 +55,19 @@ export function ResumeTemplateThumbnail({ id, name, htmlContent, cssContent, lan
     });
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [serverRendered]);
+  }, [lazyLoaded]);
 
   const html = serverRendered ? preview.data?.html : renderTemplateWithSampleData(htmlContent, language);
+  if (documentTemplate) {
+    return (
+      <div ref={ref} className="pointer-events-none relative aspect-[4/5] w-full select-none overflow-hidden bg-white">
+        {visible && <div aria-hidden="true" className="absolute left-0 top-0 origin-top-left bg-white"
+          style={{ width: A4_WIDTH_PX, height: A4_HEIGHT_PX, transform: `scale(${scale})` }}>
+          <DocumentTemplatePreview queryKey={[audience, id, language]} loadDocument={loadDocument!} title={name} />
+        </div>}
+      </div>
+    );
+  }
   return (
     <div ref={ref} className="pointer-events-none relative aspect-[4/5] w-full select-none overflow-hidden bg-white">
       {html ? <iframe

@@ -250,7 +250,7 @@ export async function suggestCvText(params: CvSuggestParams, options?: { guest?:
     return text;
   }
 
-  const { data } = await apiClient.post<{ answer: string }>(
+  const { data } = await apiClient.post<{ answer?: string; suggestions?: { suggested_content?: string }[] }>(
     '/resumes/AI-support',
     {
       question: [params.field],
@@ -267,7 +267,10 @@ export async function suggestCvText(params: CvSuggestParams, options?: { guest?:
     },
     { timeout: 600_000 },
   );
-  const text = cleanSuggestion(data.answer ?? '', params.field);
+  // `answer` is the assistant's note about the change ("Here is the rewritten…"); the text to put in the CV
+  // is in `suggestions[].suggested_content`. Fall back to `answer` only when no suggestion came back.
+  const suggested = data.suggestions?.map((s) => s.suggested_content?.trim()).find(Boolean);
+  const text = cleanSuggestion(suggested ?? data.answer ?? '', params.field);
   if (!text) throw new Error(vi ? 'Trợ lý chưa trả về gợi ý nào.' : 'The assistant returned no suggestion.');
   return text;
 }

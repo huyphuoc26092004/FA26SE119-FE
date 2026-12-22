@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useRef } from 'react';
+import { Suspense, useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
@@ -16,6 +16,7 @@ import { formatDob } from '../../utils/resumeTemplateRender';
 import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
 import { AiSuggest } from './resume-builder/BuilderAssist';
+import { lazyDocument } from '../../components/resume/lazyDocument';
 
 const ACCEPTED_CV = /\.(pdf|docx|pptx)$/i;
 
@@ -214,7 +215,7 @@ function SectionHead({
   );
 }
 
-const WordDocumentEditor = lazy(() => import('../../components/resume/EditableCvDocument'));
+const WordDocumentEditor = lazyDocument(() => import('../../components/resume/EditableCvDocument'));
 
 export default function UploadResumePage() {
   const { t, isVietnamese } = useTranslation();

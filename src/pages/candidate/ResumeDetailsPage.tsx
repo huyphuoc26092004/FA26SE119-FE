@@ -121,6 +121,12 @@ function AsideHead({ children }: { children: string }) {
   return <h2 className="border-b border-ink pb-2.5 text-[17px] font-normal text-ink">{children}</h2>;
 }
 
+function formatUpdatedAt(value: string, vi: boolean): string {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(vi ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' });
+}
+
 export default function ResumeDetailsPage() {
   const { resumeId } = useParams<{ resumeId: string }>();
   const { t, isVietnamese } = useTranslation();
@@ -218,7 +224,7 @@ export default function ResumeDetailsPage() {
           <span className="block text-brand">{c.atsLine(cv.atsScore)}</span>
         </h1>
         <p className="mt-[clamp(1.25rem,2.5vw,1.75rem)] max-w-[44rem] text-[clamp(1rem,1.3vw,1.125rem)] leading-8 text-slate-600">
-          {cv.position} · {c.language}: {cv.language} · {c.updated} {cv.updatedAt}
+          {cv.position} · {c.language}: {cv.language} · {c.updated} {formatUpdatedAt(cv.updatedAt, isVietnamese)}
         </p>
 
         <div className="mt-[clamp(1.75rem,3.5vw,2.5rem)] flex flex-wrap items-center gap-x-7 gap-y-4">

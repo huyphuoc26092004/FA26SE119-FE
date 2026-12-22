@@ -189,6 +189,11 @@ export default function JobsPage() {
         return original ? { ...original, match: job.match, semanticMatch: job.semanticMatch } : job;
       });
   }, [allJobs, recommendationResult]);
+  // Recommendation v8 scores 90% on skill coverage: with no overlapping skill every job sits at a few percent.
+  const noSkillOverlap = rankedJobs.length > 0 && rankedJobs.every((job) => {
+    const match = job.semanticMatch;
+    return (match?.recommendationBreakdown?.matchedSkillCount ?? match?.matchedSkills.length ?? 0) === 0;
+  });
   const weights = rankedJobs.find((job) => job.semanticMatch?.recommendationBreakdown)?.semanticMatch?.recommendationBreakdown;
   const scoredCatalog = useMemo(() => {
     const ranked = new Map(rankedJobs.map((job) => [job.id, job]));
@@ -506,6 +511,15 @@ export default function JobsPage() {
               </div>
             ) : (
               <div>
+              {isRecommended && noSkillOverlap && (
+                <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
+                  {recommendationSourceNote} chưa có kỹ năng nào khớp với các việc làm, nên điểm phù hợp lúc này chỉ dựa vào tên vị trí và còn rất thấp.{' '}
+                  {selectedResumeId
+                    ? <Link to={`/candidate/resumes/${selectedResumeId}/edit`} className="underline">Thêm kỹ năng vào CV</Link>
+                    : <Link to="/candidate/profile/edit" className="underline">Thêm kỹ năng vào hồ sơ</Link>}
+                  {' '}để nhận đề xuất chính xác hơn.
+                </div>
+              )}
               <ul className="divide-y divide-ink/15">
                 {visibleJobs.map((job, index) => {
                   const isSaved = savedIds.includes(job.id);

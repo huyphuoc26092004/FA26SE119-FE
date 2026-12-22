@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Check, FileText, Loader2, Pencil, Upload } from 'lucide-react';
@@ -12,8 +12,9 @@ import { TemplateEditor } from './template/TemplateEditor';
 import { getWordTemplate, isPowerPoint, prepareWordTemplate, type PdfEditFormat } from '../../services/resumeWordService';
 import { authErrorMessage } from '../../services/authService';
 import { outlineButton, primaryButton } from '../../components/admin/AdminKit';
+import { lazyDocument } from '../../components/resume/lazyDocument';
 
-const WordDocumentEditor = lazy(() => import('../../components/resume/EditableCvDocument'));
+const WordDocumentEditor = lazyDocument(() => import('../../components/resume/EditableCvDocument'));
 
 /** Bản nháp từ "Nhập từ tài liệu" được chuyển sang qua state của router. */
 interface EditorLocationState {

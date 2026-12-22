@@ -1,4 +1,4 @@
-import { lazy, Suspense, useDeferredValue, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useDeferredValue, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Plus, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,7 +31,7 @@ import type {
 } from '../../types/domain';
 import { ErrorState, Loading } from '../../components/ui';
 import { ResumePaper } from '../../components/resume/ResumePaper';
-import { TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
+import { TemplateLockBadge, TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
 import { useTranslation } from '../../i18n';
 import { AiSuggest, StepTipsPanel } from './resume-builder/BuilderAssist';
@@ -45,8 +45,10 @@ import { getDocumentTemplateFields, openResumeWord, previewPowerPoint, previewRe
 import { PowerPointFieldsForm } from './resume-builder/PowerPointFieldsForm';
 import { readJdReview, type JdReview } from './resume-builder/jdSkills';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
+import { lazyDocument } from '../../components/resume/lazyDocument';
 
-const WordDocumentEditor = lazy(() => import('../../components/resume/EditableCvDocument'));
+const WordDocumentEditor = lazyDocument(() => import('../../components/resume/EditableCvDocument'));
+const WordDocumentPreview = lazyDocument(() => import('../../components/resume/WordDocumentPreview'));
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -741,6 +743,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     retry: false,
   });
   const isPowerPointTemplate = needsDocumentFields && documentFields.data?.format === 'pptx';
+  const isWordTemplate = needsDocumentFields && documentFields.data?.format === 'docx';
   const waitingForDocument = needsDocumentFields && !documentFields.isSuccess;
   const keepIndexedRows = isPowerPointTemplate || sawPowerPointTemplate || Boolean(draftCv?.powerPointFormTemplateId);
   useEffect(() => {
@@ -760,19 +763,27 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const deferredCv = useDeferredValue(cv);
   const cvLang = cv?.language ? toLanguageCode(cv.language) : isVietnamese ? 'vi' : 'en';
   const c = copy[cvLang];
-  const serverRendered = !isPowerPointTemplate && template != null && usesServerTemplatePreview(template);
+  const serverRendered = !isPowerPointTemplate && !isWordTemplate && template != null && usesServerTemplatePreview(template);
   const [previewDraft, setPreviewDraft] = useState<Partial<Resume>>();
   useEffect(() => {
-    if ((!serverRendered && !isPowerPointTemplate) || !deferredCv) return;
+    if ((!serverRendered && !isPowerPointTemplate && !isWordTemplate) || !deferredCv) return;
     const timeout = window.setTimeout(() => setPreviewDraft(cleanCv(deferredCv, keepIndexedRows)), 350);
     return () => window.clearTimeout(timeout);
-  }, [serverRendered, isPowerPointTemplate, keepIndexedRows, deferredCv]);
+  }, [serverRendered, isPowerPointTemplate, isWordTemplate, keepIndexedRows, deferredCv]);
   const powerPointDocument = useQuery({
     queryKey: ['candidate-pptx-document', template?.id, cvLang, previewDraft],
     queryFn: () => previewResumeWord(template!.id, previewDraft!, cvLang),
     enabled: isPowerPointTemplate && previewDraft != null,
     gcTime: 0,
     retry: false,
+  });
+  const wordPreview = useQuery({
+    queryKey: ['candidate-docx-document', template?.id, cvLang, previewDraft],
+    queryFn: () => previewResumeWord(template!.id, previewDraft!, cvLang),
+    enabled: isWordTemplate && previewDraft != null,
+    gcTime: 0,
+    retry: false,
+    placeholderData: (previous) => previous,
   });
   const powerPointPreview = useQuery({
     queryKey: ['candidate-pptx-slide', powerPointDocument.dataUpdatedAt, powerPointSlide],
@@ -1571,13 +1582,13 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 >
                   {templates.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.requiresPaidPlan ? '👑 ' : ''}{t.name}
+                      {!guest && !t.canUse ? '🔒 ' : t.requiresPaidPlan ? '👑 ' : ''}{t.name}
                     </option>
                   ))}
                 </select>
                 )}
               </label>
-              {!guest && template.requiresPaidPlan && <TemplatePlanBadge vi={cvLang === 'vi'} />}
+              {!guest && (template.canUse ? template.requiresPaidPlan && <TemplatePlanBadge vi={cvLang === 'vi'} /> : <TemplateLockBadge template={template} vi={cvLang === 'vi'} />)}
               {isPowerPointTemplate ? (
                 <label className="flex items-center gap-2 text-sm text-slate-600">Slide
                   <select value={powerPointSlide} onChange={(event) => setPowerPointSlide(Number(event.target.value))} className="rounded-md border border-border px-2 py-1">
@@ -1603,6 +1614,13 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                   powerPointPreview.data ? <img className="mx-auto block w-full bg-white" src={powerPointPreview.data.image} alt={`Slide ${powerPointSlide + 1}`} />
                     : <p className="bg-white p-5 text-sm" role={powerPointPreview.isError || powerPointDocument.isError ? 'alert' : 'status'}>
                       {powerPointPreview.isError || powerPointDocument.isError ? c.loadError : c.preview}
+                    </p>
+                ) : isWordTemplate ? (
+                  wordPreview.data ? <Suspense fallback={<Loading />}>
+                    <WordDocumentPreview word={wordPreview.data} title={c.preview} height="1123px" />
+                  </Suspense>
+                    : <p className="bg-white p-5 text-sm" role={wordPreview.isError ? 'alert' : 'status'}>
+                      {wordPreview.isError ? authErrorMessage(wordPreview.error, c.loadError) : c.preview}
                     </p>
                 ) : serverRendered && !previewHtml ? (
                   <p className="bg-white p-5 text-sm" role={serverPreview.isError ? 'alert' : 'status'}>

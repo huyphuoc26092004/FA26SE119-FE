@@ -20,7 +20,14 @@ interface Props {
 
 const telemetry = { enabled: false };
 const zoom = { mode: 'fit-width', fitWidth: { max: 100, padding: 24 } } as const;
-const fieldLabels: Record<string, string> = { github: 'GitHub', linkedin: 'LinkedIn', website: 'Website' };
+const fieldLabels: Record<string, [vi: string, en: string]> = {
+  fullName: ['Họ và tên', 'Full name'], position: ['Vị trí ứng tuyển', 'Position'], email: ['Email', 'Email'],
+  phone: ['Số điện thoại', 'Phone'], address: ['Địa chỉ', 'Address'], github: ['GitHub', 'GitHub'],
+  linkedin: ['LinkedIn', 'LinkedIn'], website: ['Website', 'Website'], dateOfBirth: ['Ngày sinh', 'Date of birth'],
+  professionalSummary: ['Giới thiệu', 'Summary'], skills: ['Kỹ năng', 'Skills'], experiences: ['Kinh nghiệm', 'Experience'],
+  education: ['Học vấn', 'Education'], projects: ['Dự án', 'Projects'], certifications: ['Chứng chỉ', 'Certifications'],
+  languages: ['Ngoại ngữ', 'Languages'],
+};
 
 export default function WordDocumentEditor({ word, title, onSave, onClose, template }: Props) {
   const { isVietnamese: vi } = useTranslation();
@@ -86,7 +93,7 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
   };
 
   return (
-    <Modal title={title} width="max-w-6xl" zIndex="z-[75]" onClose={close}
+    <Modal title={title} width="max-w-[min(1320px,96vw)]" zIndex="z-[75]" onClose={close}
       footer={<>
         {!template && <button type="button" className={outlineButton} disabled={!ready || busy} onClick={printWord}>
           {tr("In / Lưu PDF", "Print / Save as PDF")}
@@ -105,8 +112,9 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
             <button key={field} type="button" disabled={!ready || busy}
               onMouseDown={(event) => event.preventDefault()}
               className="rounded border border-border px-2 py-1 text-xs text-brand"
+              title={'{{' + field + '}}'}
               onClick={() => editor.current?.getInstance()?.activeEditor?.commands.insertContent({ type: 'text', text: '{{' + field + '}}' })}>
-              {fieldLabels[field] ?? field}
+              {fieldLabels[field]?.[vi ? 0 : 1] ?? field}
             </button>
           ))}
         </div>

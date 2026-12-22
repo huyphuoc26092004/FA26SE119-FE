@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useRef, useState } from 'react';
+import { Suspense, useId, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Modal, outlineButton, primaryButton } from '../admin/AdminKit';
 import { useTranslation } from '../../i18n';
@@ -11,8 +11,9 @@ import { boundFields, fields, indexedFieldPattern, powerPointFieldLabel, templat
 import { PowerPointFieldsForm } from '../../pages/candidate/resume-builder/PowerPointFieldsForm';
 import { constrainFrame, PowerPointFrameHandle } from './PowerPointFrameHandle';
 import { PowerPointBindingReview, replaceBindingFragment } from './PowerPointBindingReview';
+import { lazyDocument } from './lazyDocument';
 
-const WordDocumentEditor = lazy(() => import('./WordDocumentEditor'));
+const WordDocumentEditor = lazyDocument(() => import('./WordDocumentEditor'));
 type EditorFrame = PowerPointField & { id: string; shapeId?: number; paragraph?: number };
 interface Props {
   word: Blob;

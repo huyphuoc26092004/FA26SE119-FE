@@ -24,6 +24,8 @@ import {
 import { needsServerTemplateRender, renderTemplateWithResume } from '../../../utils/resumeTemplateRender';
 import { templateKeywordLabels } from '../../../utils/templateMatching';
 import { exportResumeTemplateHtml, previewAdminResumeTemplate } from '../../../services/resumeTemplateAdminService';
+import { getWordTemplate } from '../../../services/resumeWordService';
+import { DocumentTemplatePreview } from '../../../components/resume/DocumentTemplatePreview';
 import { authErrorMessage } from '../../../services/authService';
 
 interface TemplatePreviewModalProps {
@@ -44,7 +46,8 @@ export function TemplatePreviewModal({
   );
   const [viewMode, setViewMode] = useState<'sample' | 'blank' | 'raw'>('sample');
   const [zoom, setZoom] = useState<number>(0.85);
-  const serverRendered = Boolean(template && needsServerTemplateRender(template.html_content, template.css_content));
+  const documentTemplate = Boolean(template?.has_word_document);
+  const serverRendered = Boolean(template && !documentTemplate && needsServerTemplateRender(template.html_content, template.css_content));
   const preview = useQuery({
     queryKey: ['saved-template-preview', template?.id, template?.html_content, template?.css_content, previewLanguage, viewMode],
     queryFn: () => previewAdminResumeTemplate(template!.html_content, template!.css_content ?? '', previewLanguage, viewMode === 'sample'),
@@ -82,7 +85,7 @@ export function TemplatePreviewModal({
       width="max-w-6xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-4">
+          {documentTemplate ? <p className="text-xs text-slate-600">Mẫu tạo từ tài liệu Word/PowerPoint. Sửa nội dung trong trang chỉnh sửa mẫu.</p> : <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => exportResumeTemplateHtml(template)}
@@ -97,7 +100,7 @@ export function TemplatePreviewModal({
             >
               <Printer size={14} /> In ấn / Xuất PDF A4
             </button>
-          </div>
+          </div>}
           <div className="flex items-center gap-2.5">
             <button type="button" onClick={onClose} className={outlineButton}>
               Đóng
@@ -125,7 +128,7 @@ export function TemplatePreviewModal({
         )}
         {/* Top Controls Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-slate-50 p-2.5">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={documentTemplate ? 'hidden' : 'flex flex-wrap items-center gap-2'}>
             <button
               type="button"
               onClick={() => setViewMode('sample')}
@@ -273,7 +276,11 @@ export function TemplatePreviewModal({
               }}
               className="absolute top-0 rounded-xs bg-white shadow-[0_20px_50px_rgba(0,0,0,0.18),0_5px_15px_rgba(0,0,0,0.06)] ring-1 ring-slate-900/10"
             >
-              {viewMode === 'raw' ? (
+              {documentTemplate ? (
+                <div style={{ width: '794px', height: '1123px' }}>
+                  <DocumentTemplatePreview queryKey={['admin-full', template.id, template.updated_at]} loadDocument={() => getWordTemplate(template.id)} title={template.name} />
+                </div>
+              ) : viewMode === 'raw' ? (
                 <pre className="whitespace-pre-wrap break-words p-5 text-xs">{renderedHtml}{template.css_content && `\n\n<style>\n${template.css_content}\n</style>`}</pre>
               ) : serverRendered && !preview.data ? (
                 <p className="p-5 text-sm" role={preview.isError ? 'alert' : 'status'}>

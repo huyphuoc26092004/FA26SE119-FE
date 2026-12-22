@@ -23,6 +23,10 @@ export interface AiTask {
 
 export const AI_QUEUE_MUTATION = ['candidate-ai-queue'];
 const keyFor = (owner?: string) => ['candidate-ai-tasks', owner];
+const RECENT_RESULT_MS = 10 * 60_000;
+const readStored = (key: string) => {
+  try { return localStorage.getItem(key) ?? undefined; } catch { return undefined; }
+};
 const isActive = (task: AiTask) => task.status === 'QUEUED' || task.status === 'RUNNING';
 
 const AiContext = createContext<{ busy: boolean; active?: AiTask }>({ busy: false });
@@ -127,8 +131,16 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
     onSettled: () => client.invalidateQueries({ queryKey: keyFor(owner) }),
   });
   const active = query.data?.find(isActive);
-  const completed = query.data?.find((task) => !isActive(task) && task.completed_at);
-  const [dismissed, setDismissed] = useState<string>();
+  // Only announce a result that finished recently; older ones were seen already (the toast used to come back
+  // on every reload because the dismissal lived only in memory).
+  const completed = query.data?.find((task) => !isActive(task) && task.completed_at
+    && Date.now() - new Date(task.completed_at).getTime() < RECENT_RESULT_MS);
+  const dismissKey = 'candidate-ai-dismissed:' + (owner ?? '');
+  const [dismissed, setDismissedState] = useState<string | undefined>(() => readStored(dismissKey));
+  const setDismissed = (id?: string) => {
+    setDismissedState(id);
+    try { if (id) localStorage.setItem(dismissKey, id); } catch { /* storage unavailable */ }
+  };
   const seenResults = useRef(new Set<string>());
   useEffect(() => {
     const ready = new Set<TaskKind>();

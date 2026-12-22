@@ -28,6 +28,7 @@ import {
   templateTierCodes,
 } from '../../services/resumeTemplateAdminService';
 import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
+import { getWordTemplate } from '../../services/resumeWordService';
 
 import { CV_TEMPLATE_LIBRARY } from '../../services/cvTemplateLibrary';
 import { TemplateImportModal } from './template/TemplateImportModal';
@@ -227,7 +228,7 @@ export default function ResumeTemplateManagementPage() {
       <Toast message={toastMessage} />
 
       {/* Header */}
-      <header className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+      <header className="flex flex-col gap-6 2xl:flex-row 2xl:items-end 2xl:justify-between">
         <div className="min-w-0">
           <p className="text-[13px] text-slate-500">Nội dung</p>
           <h1 className="mt-2 text-[clamp(2rem,3.4vw,2.875rem)] font-normal leading-[1.12] tracking-[-0.03em] text-ink">
@@ -237,7 +238,7 @@ export default function ResumeTemplateManagementPage() {
             Mẫu CV cho ứng viên. {counts.active} mẫu đang bật, {counts.trial} mẫu cho khách dùng thử.
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 lg:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-3">
           {!isLoading && missingLibrary.length > 0 && (
             <button
               type="button"
@@ -367,7 +368,8 @@ export default function ResumeTemplateManagementPage() {
                 aria-label={`Xem trước ${item.name}`}
                 className="block w-full cursor-pointer border border-border bg-white transition-colors hover:border-ink"
               >
-                <ResumeTemplateThumbnail id={item.id} name={item.name} htmlContent={item.html_content} cssContent={item.css_content} language={item.language} audience="admin" loadSample={() => previewAdminResumeTemplate(item.html_content, item.css_content ?? '', item.language, true)} />
+                <ResumeTemplateThumbnail id={item.id} name={item.name} htmlContent={item.html_content} cssContent={item.css_content} language={item.language} audience="admin" loadSample={() => previewAdminResumeTemplate(item.html_content, item.css_content ?? '', item.language, true)}
+                  hasWordDocument={item.has_word_document} loadDocument={() => getWordTemplate(item.id)} />
               </button>
               <div className="mt-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">

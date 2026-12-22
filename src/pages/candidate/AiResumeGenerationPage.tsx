@@ -9,7 +9,8 @@ import { WorkflowGuide } from '../../components/common/WorkflowGuide';
 import { ProfileIdentityNotice } from '../../components/resume/ProfileIdentityNotice';
 import { missingIdentity, useCvIdentity } from '../../services/cvIdentity';
 import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
-import { TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
+import { previewResumeWord, sampleDocumentResume } from '../../services/resumeWordService';
+import { TemplateLockBadge, TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { JdSkillAssessment } from './resume-builder/JdSkillAssessment';
 import { jdAssessmentFields, jdRubricTargets, readJdReview, saveJdReview, type JdReview } from './resume-builder/jdSkills';
 import { useTranslation } from '../../i18n';
@@ -384,10 +385,11 @@ export default function AiResumeGenerationPage() {
                     <div className="relative">
                       {index === 0 && <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{tr("Hợp nhất", "Best fit")}</span>}
                       {analyzed.templateId === template.id && <span className="absolute right-3 top-3 z-10 rounded-full border border-ink bg-white px-3 py-1 text-xs font-medium text-ink">{tr("Đã chọn", "Selected")}</span>}
-                      <ResumeTemplateThumbnail {...template} audience="candidate" loadSample={() => getResumeTemplateSample(template.id)} />
+                      <ResumeTemplateThumbnail {...template} audience="candidate" loadSample={() => getResumeTemplateSample(template.id)}
+                      loadDocument={() => previewResumeWord(template.id, sampleDocumentResume(template.language), template.language)} />
                     </div>
                     <h3 className="mt-3 text-lg font-medium">{template.name}</h3>
-                    {template.requiresPaidPlan && <TemplatePlanBadge vi={vi} />}
+                    {template.canUse ? template.requiresPaidPlan && <TemplatePlanBadge vi={vi} /> : <TemplateLockBadge template={template} vi={vi} />}
                     {template.description && <p className="mt-1 text-sm text-slate-600">{template.description}</p>}
                     <button type="button" className={primaryButton + " mt-3"} disabled={choose.isPending} onClick={() => {
                       setError('');

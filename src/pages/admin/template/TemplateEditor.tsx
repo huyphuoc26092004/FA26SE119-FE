@@ -715,6 +715,17 @@ export function TemplateEditor({
                 ))}
               </div>
               <p className="mt-1 text-[12px] text-slate-500">Ứng viên ở gói không được chọn sẽ không dựng CV bằng mẫu này.</p>
+              {(() => {
+                // Plans are sorted cheapest first: an unticked plan above a ticked one locks out people who pay more.
+                const options = tierOptions.data ?? [];
+                const cheapestPicked = options.findIndex((tier) => tierCodes.includes(tier.code));
+                const lockedOut = cheapestPicked < 0 ? [] : options.slice(cheapestPicked + 1).filter((tier) => !tierCodes.includes(tier.code));
+                return lockedOut.length > 0 && (
+                  <p role="status" className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
+                    Gói {lockedOut.map((tier) => tier.name).join(', ')} trả phí cao hơn nhưng sẽ không dùng được mẫu này. Tick thêm nếu không cố ý.
+                  </p>
+                );
+              })()}
             </fieldset>
           </section>
 
