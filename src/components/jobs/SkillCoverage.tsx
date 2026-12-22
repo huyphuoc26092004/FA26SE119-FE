@@ -6,12 +6,14 @@ import { SkillRubricButton } from '../common/SkillRubric';
  * Phân tích dựa trên kỹ năng: gộp tên kỹ năng (ReactJS = React), đối chiếu kỹ năng JD với
  * mục Kỹ năng của CV và cả kỹ năng nhắc tới trong kinh nghiệm/dự án.
  */
-export function SkillCoverage({ cv, job, analysis, className = '' }: {
+export function SkillCoverage({ cv, job, analysis, className = '', flat = false }: {
   cv?: Partial<Resume>;
   job?: Job;
   /** Kết quả kỹ năng của ATS (BE). Có thì dùng luôn để con số khớp với điểm ATS. */
   analysis?: { name: string; status: 'matched' | 'partial' | 'missing' }[];
   className?: string;
+  /** Không khung: chỉ đường kẻ dưới, cho trang dùng bố cục kẻ mảnh. */
+  flat?: boolean;
 }) {
   const jdSkills = analysis?.length ? analysis.map((a) => a.name) : dedupeSkills((job?.skills ?? []).map(canonicalSkill));
   if (!cv || !jdSkills.length) return null;
@@ -37,7 +39,7 @@ export function SkillCoverage({ cv, job, analysis, className = '' }: {
   const pct = Math.round((have.length / rows.length) * 100);
 
   return (
-    <div className={`rounded-xl border border-border bg-surface p-4 sm:p-5 ${className}`}>
+    <div className={`${flat ? 'border-b border-border py-4' : 'rounded-xl border border-border bg-surface p-4 sm:p-5'} ${className}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="flex items-center gap-2 text-sm font-semibold text-ink">
           Kỹ năng so với JD <SkillRubricButton />

@@ -3,7 +3,7 @@ import { useState, useMemo, useEffect } from 'react';
 import axios from 'axios';
 import { useSearchParams, Link} from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, FileText, Loader2, X } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, Loader2, X } from 'lucide-react';
 import { getResumes, getJobs, getJobById, getCvJobFitAnalysis } from '../../services/candidateService';
 import {
   JOB_ACTIVITY_QUERY_KEY,
@@ -28,7 +28,6 @@ import { ExperienceFit } from '../../components/jobs/ExperienceFit';
 import { sameSkill } from '../../utils/skillTools';
 import { ScoreBreakdownDialog } from '../../components/jobs/ScoreBreakdownDialog';
 import { formatGain, skillGainPoints } from '../../utils/atsGain';
-import { WorkflowGuide } from '../../components/common/WorkflowGuide';
 
 const copy = {
   vi: {
@@ -162,6 +161,31 @@ const copy = {
       `Bản CV “${cv}” đạt độ phù hợp ${score}%. Hãy chuẩn bị sẵn tệp PDF của CV này để nộp trực tiếp trên website của doanh nghiệp.`,
     redirecting: 'Đang chuyển hướng…',
     close: 'Đóng',
+    resultsTitle: 'Kết quả so khớp',
+    statusIdle: 'Chưa so khớp cặp CV và công việc này',
+    statusRunning: 'Đang so khớp, có thể mất một lúc',
+    statusDone: (d: string) => `Đã so khớp lúc ${d}`,
+    statusFailed: 'So khớp chưa thành công',
+    previewSteps: [
+      { title: 'Điểm phù hợp ATS', body: 'Điểm 0–100 và mức khớp từ khoá giữa CV với JD.' },
+      { title: 'Điểm mạnh và điểm cần cải thiện', body: 'Đối chiếu yêu cầu JD với kinh nghiệm thật trong CV.' },
+      { title: 'Kỹ năng JD có và chưa có', body: 'Kỹ năng còn thiếu có thể đưa thẳng vào lộ trình học.' },
+      { title: 'Gợi ý viết lại CV', body: 'Từng câu gợi ý cụ thể, bạn chọn áp dụng hoặc bỏ qua.' },
+    ],
+    sumScore: (grade: string) => `Hạng ${grade}`,
+    sumStrengths: (s: number, g: number) => `${s} điểm mạnh · ${g} mục cần sửa`,
+    sumSkills: (have: number, total: number) => `${have}/${total} kỹ năng`,
+    sumSkillsNote: 'JD nêu, CV đã thể hiện.',
+    sumTips: (n: number) => (n ? `${n} gợi ý` : 'Chưa có gợi ý'),
+    sumTipsNote: 'Câu viết lại và vị trí chèn trong CV.',
+    jumpTo: 'Xem phần này',
+    noTips: 'Chưa có gợi ý viết lại nào cho cặp CV và công việc này.',
+    history: 'Lịch sử so khớp',
+    historyHide: 'Ẩn lịch sử',
+    historyNote: 'Các lần so khớp gần đây trên trình duyệt này. Chọn một dòng để mở lại kết quả.',
+    historyEmpty: 'Chưa có lần so khớp nào. Kết quả sẽ hiện ở đây sau lần bấm Bắt đầu so khớp đầu tiên.',
+    historyCurrent: 'Đang xem',
+    pairMark: 'So sánh CV với công việc',
   },
   en: {
     crumbResumes: 'My CVs',
@@ -289,6 +313,31 @@ const copy = {
       `Your CV “${cv}” scores ${score}% for this role. Keep a PDF of it ready to upload on the employer's website.`,
     redirecting: 'Redirecting…',
     close: 'Close',
+    resultsTitle: 'Match results',
+    statusIdle: 'This CV and job have not been matched yet',
+    statusRunning: 'Matching, this can take a while',
+    statusDone: (d: string) => `Matched at ${d}`,
+    statusFailed: 'Matching did not finish',
+    previewSteps: [
+      { title: 'ATS fit score', body: 'A 0–100 score and keyword match between your CV and the JD.' },
+      { title: 'Strengths and what to improve', body: 'JD requirements checked against real experience in your CV.' },
+      { title: 'JD skills found and missing', body: 'Missing skills can go straight into a learning path.' },
+      { title: 'CV rewrite tips', body: 'Concrete sentences you can apply or skip.' },
+    ],
+    sumScore: (grade: string) => `Grade ${grade}`,
+    sumStrengths: (s: number, g: number) => `${s} strengths · ${g} to fix`,
+    sumSkills: (have: number, total: number) => `${have}/${total} skills`,
+    sumSkillsNote: 'Listed in the JD and shown in your CV.',
+    sumTips: (n: number) => (n ? `${n} tips` : 'No tips yet'),
+    sumTipsNote: 'Rewritten lines and where to put them.',
+    jumpTo: 'Go to section',
+    noTips: 'No rewrite tips for this CV and job.',
+    history: 'Match history',
+    historyHide: 'Hide history',
+    historyNote: 'Recent matches in this browser. Pick a row to reopen its result.',
+    historyEmpty: 'No matches yet. Results appear here after you press Start matching.',
+    historyCurrent: 'Viewing',
+    pairMark: 'Compare CV with job',
   },
 };
 
@@ -410,6 +459,7 @@ export default function CvJobFitPage() {
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [storedFits, setStoredFits] = useState<Record<string, StoredFit>>(readStoredFits);
 
   useEffect(() => {
@@ -491,6 +541,34 @@ export default function CvJobFitPage() {
     || (!!queryJobId && !isJobsPending && (!needsExplicitJob || !explicitJob.isPending)
       && !jobs.some((job) => job.id === queryJobId));
   const selectionNotice = selectionError || (unavailableLink ? c.unavailableSelection : '');
+
+  // Lịch sử: các kết quả ATS đã chạy (BE trả về, lưu theo cặp CV + việc). Chỉ giữ cặp mà CV và việc còn tồn tại.
+  const historyItems = useMemo(() => Object.entries(storedFits)
+    .flatMap(([key, entry]) => {
+      const [cvId, jobId] = key.split(':');
+      const cv = resumes?.find((r) => r.id === cvId);
+      const job = jobs.find((j) => j.id === jobId);
+      if (!cv || !job || !entry?.fit) return [];
+      return [{
+        cvId,
+        jobId,
+        cvName: cv.name,
+        jobLabel: [job.title, job.company].filter(Boolean).join(' · '),
+        score: entry.fit.overallScore,
+        savedAt: entry.savedAt,
+      }];
+    })
+    .sort((a, b) => b.savedAt.localeCompare(a.savedAt)), [storedFits, resumes, jobs]);
+
+  const handleSelectPair = (cvId: string, jobId: string) => {
+    setSelectedCvId(cvId);
+    setSelectedJobId(jobId);
+    setJdOpen(false);
+    const newParams = new URLSearchParams(searchParams);
+    newParams.set('cvId', cvId);
+    newParams.set('jobId', jobId);
+    setSearchParams(newParams, { replace: true });
+  };
 
   const handleSelectCv = (id: string) => {
     setSelectedCvId(id);
@@ -608,6 +686,25 @@ export default function CvJobFitPage() {
       ].filter((m) => !!m.value)
     : [];
 
+  const resultStatus = runningThisPair
+    ? { dot: 'bg-brand animate-pulse', text: c.statusRunning }
+    : failedThisPair && !fitResult
+      ? { dot: 'bg-danger', text: c.statusFailed }
+      : stored
+        ? { dot: 'bg-brand', text: c.statusDone(formatStamp(stored.savedAt, isVietnamese)) }
+        : { dot: 'bg-slate-400', text: c.statusIdle };
+  const skillsHave = fitResult?.skillsAnalysis.filter((s) => s.status === 'matched').length ?? 0;
+  const tipCount = fitResult ? fitResult.tailoringTips.length + fitResult.suggestedBulletPoints.length : 0;
+  const summaries = fitResult
+    ? [
+        { href: '#fit-score', value: `${fitResult.overallScore}%`, tone: scoreText(fitResult.overallScore), note: c.sumScore(fitResult.fitGrade) },
+        { href: '#improve', value: c.sumStrengths(strengthList.length, fitResult.gaps.length), tone: 'text-ink', note: c.previewSteps[1].body },
+        { href: '#skills', value: fitResult.skillsAnalysis.length ? c.sumSkills(skillsHave, fitResult.skillsAnalysis.length) : '—', tone: 'text-ink', note: c.sumSkillsNote },
+        { href: '#tailor', value: c.sumTips(tipCount), tone: 'text-ink', note: c.sumTipsNote },
+      ]
+    : null;
+  const metaLink = `${textLink} text-[13px] text-ink`;
+
   return (
     <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
       {toastMessage && (
@@ -632,30 +729,76 @@ export default function CvJobFitPage() {
           {c.crumbResumes}
         </Link>
         <span>/</span>
-        <span className="text-brand">{c.crumbPage}</span>
+        <span className="font-medium text-brand">{c.crumbPage}</span>
       </nav>
 
       {/* Headline: chưa so khớp / đang so khớp / kết quả */}
       <header className="mt-3">
-        <h1 className="text-[clamp(2rem,3.6vw,3.25rem)] font-normal leading-[1.12] tracking-[-0.03em] text-ink">
-          {runningThisPair ? c.loadingTitle : fitResult ? c.fitHead(fitResult.overallScore) : c.idleTitle}
-          <span className={`block ${fitResult && !runningThisPair ? scoreText(fitResult.overallScore) : 'text-brand'}`}>
+        <h1 className="max-w-[22ch] text-[clamp(2.5rem,5.2vw,4.5rem)] font-normal leading-[1.06] tracking-[-0.035em] text-ink">
+          {runningThisPair ? c.loadingTitle : fitResult ? c.fitHead(fitResult.overallScore) : c.idleTitle}{' '}
+          <span className={fitResult && !runningThisPair ? scoreText(fitResult.overallScore) : 'text-brand'}>
             {runningThisPair ? c.loadingLine : fitResult ? c.verdictLine(fitResult.overallScore) : c.idleLine}
           </span>
         </h1>
-        <p className="mt-4 max-w-[36rem] text-[15px] leading-7 text-slate-600">
-          {fitResult && currentCv && currentJob ? c.introResult(currentCv.name, currentJob.title) : c.intro}
-        </p>
+        <div className="mt-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between md:gap-10">
+          <p className="max-w-[40rem] text-[clamp(1rem,1.25vw,1.125rem)] leading-8 text-slate-600">
+            {fitResult && currentCv && currentJob ? c.introResult(currentCv.name, currentJob.title) : c.intro}
+          </p>
+          <button
+            type="button"
+            onClick={() => setHistoryOpen((o) => !o)}
+            aria-expanded={historyOpen}
+            aria-controls="fit-history"
+            className={`${textLink} shrink-0 self-start text-ink md:self-auto`}
+          >
+            {historyOpen ? c.historyHide : c.history}
+            {historyItems.length > 0 && <span className="tabular-nums text-slate-500">({historyItems.length})</span>}
+          </button>
+        </div>
       </header>
 
-      {/* Chọn CV + việc làm + nút so khớp */}
-      <section className="mt-[clamp(2rem,4vw,2.75rem)] border-t border-ink pt-5">
-        <div className="grid items-start gap-x-[clamp(1.5rem,3vw,2.5rem)] gap-y-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
-          <div className="min-w-0">
-            <label htmlFor="fit-cv" className="block text-[13px] text-slate-600">
+      {/* Lịch sử so khớp: các kết quả đã chạy, mở lại không phải gọi AI */}
+      {historyOpen && (
+        <section id="fit-history" aria-label={c.history} className="mt-6 border-t border-border">
+          <p className="py-3 text-[13px] leading-6 text-slate-600">{c.historyNote}</p>
+          {historyItems.length === 0 ? (
+            <p className="border-t border-border py-4 text-sm text-slate-600">{c.historyEmpty}</p>
+          ) : (
+            <ul className="border-t border-border">
+              {historyItems.map((item) => {
+                const current = item.cvId === selectedCvId && item.jobId === selectedJobId;
+                return (
+                  <li key={`${item.cvId}:${item.jobId}`} className="border-b border-border">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPair(item.cvId, item.jobId)}
+                      aria-current={current || undefined}
+                      className="group grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-1 py-3 text-left sm:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_4rem_auto]"
+                    >
+                      <span className="truncate text-sm text-ink group-hover:text-brand">{item.cvName}</span>
+                      <span className={`text-right text-[15px] tabular-nums sm:order-3 ${scoreText(item.score)}`}>{item.score}%</span>
+                      <span className="truncate text-sm text-slate-600 sm:order-2">{item.jobLabel}</span>
+                      <span className="text-right text-[12px] tabular-nums text-slate-500 sm:order-4">
+                        {current ? <span className="text-brand">{c.historyCurrent}</span> : formatStamp(item.savedAt, isVietnamese)}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* Chọn CV + việc làm */}
+      <section className="mt-[clamp(2.25rem,4.5vw,3.25rem)] border-t border-ink">
+        <div className="grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <div className="min-w-0 py-6 md:pr-[clamp(1.5rem,3vw,2.5rem)]">
+            <label htmlFor="fit-cv" className="flex items-baseline gap-3 text-[13px] text-slate-600">
+              <span className="font-medium tabular-nums text-brand">01</span>
               {c.cvLabel}
             </label>
-            <div className="relative mt-1">
+            <div className="relative mt-3">
               <select
                 id="fit-cv"
                 value={selectedCvId}
@@ -671,92 +814,105 @@ export default function CvJobFitPage() {
               </select>
               <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-slate-500" />
             </div>
-            <p className="mt-2 text-[13px] leading-6 text-slate-600">
-              {currentCv ? `${c.ats(currentCv.atsScore)} · ${c.updated(formatStamp(currentCv.updatedAt, isVietnamese) || currentCv.updatedAt)}` : c.cvHint}
+            <p className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[13px] leading-6 text-slate-600">
+              <span>
+                {currentCv ? `${c.ats(currentCv.atsScore)} · ${c.updated(formatStamp(currentCv.updatedAt, isVietnamese) || currentCv.updatedAt)}` : c.cvHint}
+              </span>
+              {currentCv && (
+                <Link to={`/candidate/resumes/${currentCv.id}`} className={metaLink}>
+                  {c.viewCv}
+                </Link>
+              )}
             </p>
           </div>
 
-          <div className="min-w-0">
-            <p className="text-[13px] text-slate-600">{c.jobLabel}</p>
-            <div className="mt-1">
+          {/* Dấu nối giữa hai lựa chọn (chỉ để nhìn, không phải nút) */}
+          <div className="relative flex items-center justify-center md:w-14" role="presentation">
+            <span className="absolute inset-x-0 top-1/2 h-px bg-border md:inset-x-auto md:inset-y-0 md:left-1/2 md:top-0 md:h-auto md:w-px" />
+            <span
+              title={c.pairMark}
+              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-border bg-canvas text-brand"
+            >
+              <ArrowLeftRight size={15} aria-hidden="true" />
+            </span>
+          </div>
+
+          <div className="min-w-0 py-6 md:pl-[clamp(1.5rem,3vw,2.5rem)]">
+            <p className="flex items-baseline gap-3 text-[13px] text-slate-600">
+              <span className="font-medium tabular-nums text-brand">02</span>
+              {c.jobLabel}
+            </p>
+            <div className="mt-3">
               <JobPicker jobs={jobs} selectedId={selectedJobId} activity={activity} includeTrackedJobs={false} onSelect={handleSelectJob} c={pickerCopy} label={c.jobLabel} />
             </div>
             {currentJob ? (
-              <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-[13px] leading-6 text-slate-600">
-                {currentTracked && (
-                  <span className="inline-flex items-center gap-1 text-brand">
-                    {currentTracked.status === 'applied' ? (
-                      <Check size={12} aria-hidden="true" />
-                    ) : (
-                      <Bookmark size={12} aria-hidden="true" className="fill-brand" />
-                    )}
-                    {currentTracked.status === 'applied'
-                      ? c.statusApplied(formatActivityDate(currentTracked.appliedAt, isVietnamese))
-                      : c.statusSaved(formatActivityDate(currentTracked.savedAt, isVietnamese))}
-                  </span>
-                )}
-                {currentJob.location && <span>{currentJob.location} ·</span>}
-                <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={`${textLink} text-[13px] text-ink`}>
-                  {jdOpen ? c.hideJd : c.readJd}
-                </button>
-              </p>
+              <>
+                <p className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[13px] leading-6 text-slate-600">
+                  {currentTracked && (
+                    <span className="inline-flex items-center gap-1 font-medium text-brand">
+                      {currentTracked.status === 'applied' ? (
+                        <Check size={12} aria-hidden="true" />
+                      ) : (
+                        <Bookmark size={12} aria-hidden="true" className="fill-brand" />
+                      )}
+                      {currentTracked.status === 'applied'
+                        ? c.statusApplied(formatActivityDate(currentTracked.appliedAt, isVietnamese))
+                        : c.statusSaved(formatActivityDate(currentTracked.savedAt, isVietnamese))}
+                    </span>
+                  )}
+                  {currentJob.location && <span>{currentJob.location}</span>}
+                </p>
+                <p className="mt-1 flex flex-wrap items-baseline gap-x-5 gap-y-2">
+                  <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={metaLink}>
+                    {jdOpen ? c.hideJd : c.readJd}
+                  </button>
+                  <Link to={`/candidate/jobs/${currentJob.id}`} className={metaLink}>
+                    {c.viewJob}
+                  </Link>
+                  {!isApplied && !isSaved && (
+                    <button
+                      type="button"
+                      onClick={() => saveMutation.mutate()}
+                      disabled={saveMutation.isPending}
+                      className={`${metaLink} disabled:opacity-50`}
+                    >
+                      {c.save}
+                    </button>
+                  )}
+                  {isApplied ? (
+                    <span className="inline-flex items-center gap-1 text-[13px] text-brand">
+                      <Check size={13} aria-hidden="true" />
+                      {c.appliedBtn}
+                    </span>
+                  ) : (
+                    <button type="button" onClick={() => setRedirectModalOpen(true)} className={metaLink}>
+                      {c.applyAt(currentJob.externalSource?.sourceName || c.sourceFallback)}
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </button>
+                  )}
+                </p>
+              </>
             ) : (
-              <p className="mt-2 text-[13px] text-slate-500">{c.jobHint}</p>
+              <p className="mt-3 text-[13px] text-slate-500">{c.jobHint}</p>
             )}
-          </div>
-
-          <div className="md:pt-5">
-            <button
-              type="button"
-              onClick={startMatch}
-              disabled={aiBusy || !currentCv || !currentJob || matchMutation.isPending}
-              className={`${primaryButton} w-full shrink-0 md:w-auto`}
-            >
-              {runningThisPair && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
-              {runningThisPair ? c.matching : fitResult ? c.rematch : c.startMatch}
-            </button>
           </div>
         </div>
 
-        <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-baseline lg:justify-between">
-          <p className="text-[13px] leading-6 text-slate-500">
+        {/* Ghi chú + nút so khớp */}
+        <div className="flex flex-col gap-4 border-y border-border py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+          <p className="text-[13px] leading-6 text-slate-600">
             {stored && !runningThisPair ? c.lastRun(formatStamp(stored.savedAt, isVietnamese)) : c.runNote}
           </p>
-          <div className="flex flex-wrap items-baseline gap-x-5 gap-y-2">
-            {currentCv && (
-              <Link to={`/candidate/resumes/${currentCv.id}`} className={`${textLink} text-[13px] text-ink`}>
-                {c.viewCv}
-              </Link>
-            )}
-            {currentJob && (
-              <Link to={`/candidate/jobs/${currentJob.id}`} className={`${textLink} text-[13px] text-ink`}>
-                {c.viewJob}
-              </Link>
-            )}
-            {currentJob && !isApplied && (
-              <button
-                type="button"
-                onClick={() => saveMutation.mutate()}
-                disabled={saveMutation.isPending}
-                aria-pressed={isSaved}
-                className={`${textLink} text-[13px] ${isSaved ? 'text-brand' : 'text-ink'} disabled:opacity-50`}
-              >
-                {isSaved ? pickerCopy.saved : c.save}
-              </button>
-            )}
-            {currentJob &&
-              (isApplied ? (
-                <span className="inline-flex items-center gap-1 text-[13px] text-brand">
-                  <Check size={13} aria-hidden="true" />
-                  {c.appliedBtn}
-                </span>
-              ) : (
-                <button type="button" onClick={() => setRedirectModalOpen(true)} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
-                  {c.applyAt(currentJob.externalSource?.sourceName || c.sourceFallback)}
-                  <ArrowUpRight size={13} aria-hidden="true" />
-                </button>
-              ))}
-          </div>
+          <button
+            type="button"
+            onClick={startMatch}
+            disabled={aiBusy || !currentCv || !currentJob || matchMutation.isPending}
+            className={`${primaryButton} group w-full shrink-0 px-7 sm:w-auto`}
+          >
+            {runningThisPair && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
+            {runningThisPair ? c.matching : fitResult ? c.rematch : c.startMatch}
+            {!runningThisPair && <ArrowRight size={15} aria-hidden="true" className="transition-transform duration-150 group-hover:translate-x-0.5" />}
+          </button>
         </div>
         {(selectionNotice || failedThisPair) && (
           <p role="alert" className="mt-3 text-[13px] leading-6 text-danger">
@@ -767,7 +923,7 @@ export default function CvJobFitPage() {
 
       {/* Mô tả công việc đầy đủ */}
       {jdOpen && currentJob && (
-        <section className="mt-6 border-t border-border pt-5" aria-label={c.jdTitle}>
+        <section className="mt-6 border-b border-border pb-6" aria-label={c.jdTitle}>
           <h2 className="text-[clamp(1.125rem,1.6vw,1.375rem)] font-normal text-ink">
             {c.jdTitle}: {currentJob.title}
           </h2>
@@ -796,18 +952,60 @@ export default function CvJobFitPage() {
         </section>
       )}
 
-      {/* Kết quả / chưa chạy / đang chạy */}
-      {runningThisPair && !fitResult ? (
-        <p role="status" className="mt-10 flex items-center gap-2 border-y border-border py-8 text-[15px] text-ink">
-          <Loader2 size={15} className="animate-spin text-brand" aria-hidden="true" />
-          {c.workingBody}
-        </p>
-      ) : !fitResult ? (
-        <WorkflowGuide title={c.idleBody} steps={c.idleSteps} />
-      ) : (
+      {/* Kết quả so khớp: 4 cột tóm tắt (chưa chạy: mô tả; đã chạy: số liệu thật, bấm để tới phần chi tiết) */}
+      <section aria-labelledby="fit-results-title" className="mt-[clamp(2.75rem,5.5vw,4rem)]">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b border-ink pb-4">
+          <h2 id="fit-results-title" className="text-[clamp(1.5rem,2.4vw,2.125rem)] font-normal tracking-[-0.02em] text-ink">
+            {c.resultsTitle}
+          </h2>
+          <p role="status" className="flex items-center gap-2 text-[13px] text-slate-600">
+            <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${resultStatus.dot}`} aria-hidden="true" />
+            {resultStatus.text}
+          </p>
+        </div>
+        <ol className={`grid border-b border-border sm:grid-cols-2 lg:grid-cols-4 ${runningThisPair ? 'opacity-60' : ''}`}>
+          {c.previewSteps.map((step, index) => {
+            const summary = summaries?.[index];
+            const cell = `${index > 0 ? 'border-t border-border sm:border-t-0' : ''} ${index % 2 === 1 ? 'sm:border-l sm:pl-6' : ''} ${index > 0 ? 'lg:border-l lg:pl-6' : ''} ${index >= 2 ? 'sm:border-t lg:border-t-0' : ''}`;
+            const body = (
+              <>
+                <span className="text-xs tabular-nums text-slate-500">{String(index + 1).padStart(2, '0')}</span>
+                <span className="mt-2 block text-[clamp(1.0625rem,1.35vw,1.25rem)] leading-snug text-ink transition-colors group-hover:text-brand">{step.title}</span>
+                {summary ? (
+                  <>
+                    <span className={`mt-3 block leading-tight tabular-nums ${index === 0 ? 'text-[clamp(1.75rem,2.6vw,2.25rem)]' : 'text-[clamp(1rem,1.3vw,1.125rem)]'} ${summary.tone}`}>{summary.value}</span>
+                    <span className="mt-1 block text-[13px] leading-6 text-slate-600">{summary.note}</span>
+                  </>
+                ) : (
+                  <span className="mt-2 block text-[14px] leading-6 text-slate-600">{step.body}</span>
+                )}
+              </>
+            );
+            return (
+              <li key={step.title} className={`min-w-0 pr-4 ${cell}`}>
+                {summary ? (
+                  <a href={summary.href} title={c.jumpTo} className="group block h-full py-6">
+                    {body}
+                  </a>
+                ) : (
+                  <div className="py-6">{body}</div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        {runningThisPair && !fitResult && (
+          <p className="flex items-center gap-2 py-5 text-[15px] text-ink">
+            <Loader2 size={15} className="animate-spin text-brand" aria-hidden="true" />
+            {c.workingBody}
+          </p>
+        )}
+      </section>
+
+      {fitResult && (
         <div className={`transition-opacity ${runningThisPair ? 'opacity-50' : ''}`}>
           {/* 01 Điểm phù hợp */}
-          <section id="fit-score" className={sectionGap}>
+          <section id="fit-score" className={`${sectionGap} scroll-mt-6`}>
             <SectionHead index="01" title={c.scoreTitle} />
             <div className="grid gap-x-[clamp(2rem,5vw,4.5rem)] gap-y-6 pt-4 md:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
               <div className="pt-2">
@@ -859,85 +1057,71 @@ export default function CvJobFitPage() {
               job={currentJob}
               learnHref={assessHref}
             />
-            <div className="mt-6 grid gap-4 lg:grid-cols-2">
-              <SkillCoverage cv={currentCv} job={currentJob} analysis={fitResult.skillsAnalysis} />
-              <ExperienceFit cv={currentCv} job={currentJob} />
-            </div>
-            <aside className="mt-6 rounded-2xl border border-border bg-surface">
-              <div className="border-b border-border px-4 py-4 sm:px-6">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
-                  <FileText size={16} className="shrink-0 text-brand" aria-hidden="true" />
-                  {c.analysisSources}
-                </h3>
-                <dl className="mt-3 grid gap-3 sm:grid-cols-2 sm:gap-x-8">
-                  <div className="min-w-0">
-                    <dt className="text-xs text-slate-600">{c.sourceCv}</dt>
-                    <dd className="mt-0.5 break-words text-sm font-medium text-ink">{fitResult.cvName || currentCv?.name || '—'}</dd>
-                  </div>
-                  <div className="min-w-0">
-                    <dt className="text-xs text-slate-600">{c.sourceJob}</dt>
-                    <dd className="mt-0.5 break-words text-sm font-medium text-ink">
-                      {[fitResult.jobTitle || currentJob?.title, fitResult.company || currentJob?.company].filter(Boolean).join(' · ') || '—'}
-                    </dd>
-                  </div>
-                </dl>
-                <p className="mt-3 text-sm leading-6 text-slate-600">{c.analysisNote}</p>
+
+            {/* Nguồn phân tích + nhận xét: hàng kẻ mảnh, không khung */}
+            <dl className="mt-8 grid border-t border-border sm:grid-cols-2 sm:gap-x-8">
+              <div className="min-w-0 border-b border-border py-3">
+                <dt className="text-[13px] text-slate-600">{c.sourceCv}</dt>
+                <dd className="mt-0.5 break-words text-sm text-ink">{fitResult.cvName || currentCv?.name || '—'}</dd>
               </div>
-              {(missingNames.length > 0 || fitResult.verdict) && (
-                <div className="space-y-5 p-4 sm:p-6">
-                  {missingNames.length > 0 && (
-                    <div>
-                      <h3 className="text-sm font-semibold text-ink">{c.missingKeywords}</h3>
-                      <ul className="mt-2 divide-y divide-border">
-                        {missingNames.map((item, index) => (
-                          <li key={index} className="flex items-baseline gap-3 py-2 text-sm leading-6 text-slate-700">
-                            <span className="h-1.5 w-1.5 shrink-0 self-start rounded-full bg-brand mt-2.5" aria-hidden="true" />
-                            <span className="min-w-0 flex-1 break-words">{item}</span>
-                            {(() => {
-                              const gain = skillGainPoints(fitResult, item);
-                              return gain ? <span className="shrink-0 text-[12px] tabular-nums text-brand">{isVietnamese ? 'khoảng' : 'about'} {formatGain(gain)}</span> : null;
-                            })()}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {fitResult.verdict && (
-                    <div className="rounded-xl border-l-2 border-brand bg-brand/5 px-4 py-3">
-                      <h3 className="text-sm font-semibold text-ink">{c.scoreVerdict}</h3>
-                      <p className="mt-1 break-words text-sm leading-6 text-slate-700">{fitResult.verdict}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </aside>
+              <div className="min-w-0 border-b border-border py-3">
+                <dt className="text-[13px] text-slate-600">{c.sourceJob}</dt>
+                <dd className="mt-0.5 break-words text-sm text-ink">
+                  {[fitResult.jobTitle || currentJob?.title, fitResult.company || currentJob?.company].filter(Boolean).join(' · ') || '—'}
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-[13px] leading-6 text-slate-600">{c.analysisNote}</p>
+            {fitResult.verdict && (
+              <div className="mt-5 border-l-2 border-brand pl-4">
+                <h3 className="text-[13px] font-medium text-ink">{c.scoreVerdict}</h3>
+                <p className="mt-1 max-w-4xl break-words text-[15px] leading-7 text-slate-700">{fitResult.verdict}</p>
+              </div>
+            )}
+            {missingNames.length > 0 && (
+              <div className="mt-6">
+                <h3 className="text-[13px] font-medium text-slate-600">{c.missingKeywords}</h3>
+                <ul className="mt-2 border-t border-border">
+                  {missingNames.map((item, index) => {
+                    const gain = skillGainPoints(fitResult, item);
+                    return (
+                      <li key={index} className="flex items-baseline justify-between gap-4 border-b border-border py-2.5 text-sm leading-6 text-ink">
+                        <span className="min-w-0 break-words">{item}</span>
+                        {gain ? <span className="shrink-0 text-[12px] tabular-nums text-brand">{isVietnamese ? 'khoảng' : 'about'} {formatGain(gain)}</span> : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
           </section>
 
-          {/* 02 Điểm mạnh */}
-          {strengthList.length > 0 && (
-            <section className={sectionGap}>
-              <SectionHead index="02" title={c.strengths} />
-              <ul>
-                {strengthList.map((str, idx) => (
-                  <li key={idx} className="border-b border-border py-3 text-[15px] leading-7 text-ink">
-                    {str}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {/* 03 Cần sửa trong CV */}
+          {/* 02 Điểm mạnh và điểm cần cải thiện */}
           <section id="improve" className={`${sectionGap} scroll-mt-6`}>
-            <SectionHead index={strengthList.length > 0 ? '03' : '02'} title={c.gaps} />
-            <p className="mt-3 text-[13px] leading-6 text-slate-600">
+            <SectionHead index="02" title={c.previewSteps[1].title} />
+            {strengthList.length > 0 && (
+              <div className="mt-5">
+                <p className="text-[13px] font-medium text-brand">{c.strengths}</p>
+                <ul className="mt-1">
+                  {strengthList.map((str, idx) => (
+                    <li key={idx} className="flex items-baseline gap-3 border-b border-border py-3 text-[15px] leading-7 text-ink">
+                      <Check size={14} aria-hidden="true" className="shrink-0 translate-y-0.5 text-brand" />
+                      <span className="min-w-0">{str}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <p className="mt-6 text-[13px] font-medium text-slate-600">{c.gaps}</p>
+            <p className="mt-1 text-[13px] leading-6 text-slate-600">
               {c.gapsNoteA}{' '}
               <Link to={assessHref} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
                 {c.nextLink}
               </Link>
               .
             </p>
-            {fitResult.gaps.length === 0 && !hasTailoring && <p className="mt-4 text-[15px] text-ink">{c.noGaps}</p>}
+            {fitResult.gaps.length === 0 && <p className="mt-4 border-b border-border pb-3 text-[15px] text-ink">{c.noGaps}</p>}
             {(['critical', 'moderate', 'minor'] as const).map((level) => {
               const items = fitResult.gaps.filter((g) => g.impact === level);
               if (items.length === 0) return null;
@@ -955,29 +1139,29 @@ export default function CvJobFitPage() {
                         <span className="text-brand">{c.fix}</span> {c.skillFix}
                       </p>
                       <ul className="mt-2 border-t border-border">
-                        {skillItems.map((g) => (
-                          <li key={g.title} className="flex items-baseline justify-between gap-4 border-b border-border py-2 text-sm last:border-b-0">
-                            <span className="text-ink">
-                              {g.skill}
-                              {(() => {
-                                const gain = g.skill ? skillGainPoints(fitResult, g.skill) : null;
-                                return gain ? (
-                                  <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[12px] tabular-nums text-brand" title={isVietnamese ? 'Ước tính điểm tăng nếu CV có kỹ năng này trong kinh nghiệm/dự án' : 'Estimated gain if your CV shows this skill'}>
+                        {skillItems.map((g) => {
+                          const gain = g.skill ? skillGainPoints(fitResult, g.skill) : null;
+                          return (
+                            <li key={g.title} className="flex items-baseline justify-between gap-4 border-b border-border py-2 text-sm last:border-b-0">
+                              <span className="text-ink">
+                                {g.skill}
+                                {gain ? (
+                                  <span className="ml-2 text-[12px] tabular-nums text-brand" title={isVietnamese ? 'Ước tính điểm tăng nếu CV có kỹ năng này trong kinh nghiệm/dự án' : 'Estimated gain if your CV shows this skill'}>
                                     {isVietnamese ? 'khoảng' : 'about'} {formatGain(gain)}
                                   </span>
-                                ) : null;
-                              })()}
-                            </span>
-                            <span className="flex shrink-0 gap-x-5">
-                              <Link to={editCvHref} className={`${textLink} text-[13px] text-ink`}>
-                                {c.fixCv}
-                              </Link>
-                              <Link to={assessHref} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
-                                {c.learnSkill}
-                              </Link>
-                            </span>
-                          </li>
-                        ))}
+                                ) : null}
+                              </span>
+                              <span className="flex shrink-0 gap-x-5">
+                                <Link to={editCvHref} className={`${textLink} text-[13px] text-ink`}>
+                                  {c.fixCv}
+                                </Link>
+                                <Link to={assessHref} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
+                                  {c.learnSkill}
+                                </Link>
+                              </span>
+                            </li>
+                          );
+                        })}
                       </ul>
                     </div>
                   )}
@@ -1000,48 +1184,22 @@ export default function CvJobFitPage() {
                 </div>
               );
             })}
-
-            {hasTailoring && (
-              <div className="mt-6">
-                <p className="text-[13px] font-medium text-slate-600">{c.tailorTitle}</p>
-                <ul className="mt-1">
-                  {fitResult.tailoringTips.map((tip, idx) => (
-                    <li key={idx} className="flex items-start justify-between gap-6 border-b border-border py-3 text-sm leading-6 text-ink">
-                      <span>{tip}</span>
-                      <Link to={editCvHref} className={`${textLink} shrink-0 text-[13px] text-ink`}>
-                        {c.fixCv}
-                      </Link>
-                    </li>
-                  ))}
-                  {fitResult.suggestedBulletPoints.map((bp, idx) => (
-                    <li key={`bp-${idx}`} className="border-b border-border py-3">
-                      <p className="text-[13px] text-slate-600">{c.insertAt(bp.section)}</p>
-                      <p className="mt-1 max-w-4xl text-sm leading-6 text-ink">“{bp.text}”</p>
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(bp.text, idx)}
-                        className={`${textLink} mt-1.5 text-[13px] ${copiedIndex === idx ? 'text-brand' : 'text-ink'}`}
-                      >
-                        {copiedIndex === idx ? c.copied : c.copy}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
           </section>
 
-          {/* 04 Bước tiếp theo */}
-          <section className={sectionGap}>
-            <SectionHead index={strengthList.length > 0 ? '04' : '03'} title={c.nextTitle} />
-            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b border-border py-3">
-              <p className="text-[13px] leading-6 text-slate-700">{c.skillsNote(missingRequired, missingPreferred)}</p>
-              {fitResult.skillsAnalysis.length > 0 && (
+          {/* 03 Kỹ năng JD có và chưa có */}
+          <section id="skills" className={`${sectionGap} scroll-mt-6`}>
+            <SectionHead index="03" title={c.previewSteps[2].title} note={c.skillsNote(missingRequired, missingPreferred)} />
+            <div className="grid gap-x-[clamp(1.5rem,3vw,2.5rem)] lg:grid-cols-2">
+              <SkillCoverage cv={currentCv} job={currentJob} analysis={fitResult.skillsAnalysis} flat />
+              <ExperienceFit cv={currentCv} job={currentJob} flat />
+            </div>
+            {fitResult.skillsAnalysis.length > 0 && (
+              <div className="flex justify-end border-b border-border py-3">
                 <button type="button" onClick={() => setSkillsOpen((o) => !o)} aria-expanded={skillsOpen} className={`${textLink} text-[13px] text-ink`}>
                   {skillsOpen ? c.hideSkills : c.showSkills(fitResult.skillsAnalysis.length)}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
             {skillsOpen && (
               <div>
                 <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,2fr)] gap-6 border-b border-border py-2.5 text-[13px] text-slate-500 md:grid">
@@ -1072,8 +1230,48 @@ export default function CvJobFitPage() {
                 <span className="block text-[15px] text-ink transition-colors group-hover:text-brand">{c.nextLink}</span>
                 <span className="mt-0.5 block text-[13px] leading-6 text-slate-600">{c.nextBody}</span>
               </span>
-              <ArrowRight size={17} aria-hidden="true" className="shrink-0 text-ink transition-colors group-hover:text-brand" />
+              <ArrowRight size={17} aria-hidden="true" className="shrink-0 text-ink transition-all group-hover:translate-x-0.5 group-hover:text-brand" />
             </Link>
+          </section>
+
+          {/* 04 Gợi ý viết lại CV */}
+          <section id="tailor" className={`${sectionGap} scroll-mt-6`}>
+            <SectionHead
+              index="04"
+              title={c.tailorTitle}
+              action={
+                <Link to={editCvHref} className={`${textLink} text-[13px] text-ink`}>
+                  {c.editCv}
+                </Link>
+              }
+            />
+            {!hasTailoring ? (
+              <p className="border-b border-border py-4 text-[15px] text-slate-600">{c.noTips}</p>
+            ) : (
+              <ul>
+                {fitResult.tailoringTips.map((tip, idx) => (
+                  <li key={idx} className="flex items-start justify-between gap-6 border-b border-border py-3 text-[15px] leading-7 text-ink">
+                    <span>{tip}</span>
+                    <Link to={editCvHref} className={`${textLink} shrink-0 text-[13px] text-ink`}>
+                      {c.fixCv}
+                    </Link>
+                  </li>
+                ))}
+                {fitResult.suggestedBulletPoints.map((bp, idx) => (
+                  <li key={`bp-${idx}`} className="border-b border-border py-4">
+                    <p className="text-[13px] text-slate-600">{c.insertAt(bp.section)}</p>
+                    <p className="mt-1 max-w-4xl text-[15px] leading-7 text-ink">“{bp.text}”</p>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(bp.text, idx)}
+                      className={`${textLink} mt-1.5 text-[13px] ${copiedIndex === idx ? 'text-brand' : 'text-ink'}`}
+                    >
+                      {copiedIndex === idx ? c.copied : c.copy}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
 
           {/* Kết bài */}
