@@ -75,6 +75,7 @@ import AnnouncementsPage from '../pages/admin/AnnouncementsPage';
 import AdminSupportPage from '../pages/admin/AdminSupportPage';
 import SystemLogsPage from '../pages/admin/SystemLogsPage';
 import { NotFoundPage, UnauthorizedPage } from '../pages/errors/ErrorPages';
+import { SiteFooter } from '../components/common/SiteFooter';
 /** Old job match links now open the CV fit page for the same job. */
 function JobMatchRedirect() {
   const { jobId } = useParams();
@@ -292,6 +293,11 @@ export const router = createBrowserRouter([
       },
     ],
   },
-  { path: '/unauthorized', element: <UnauthorizedPage /> },
-  { path: '*', element: <NotFoundPage /> },
+  {
+    element: <><Outlet /><SiteFooter /></>,
+    children: [
+      { path: '/unauthorized', element: <UnauthorizedPage /> },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
 ]);

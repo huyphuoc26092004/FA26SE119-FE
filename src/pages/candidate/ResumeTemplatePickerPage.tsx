@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Briefcase, File, Folder, Image, Palette, ShieldCheck, Star, X } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getJobById, getJobs, getResumeTemplates, type CvTemplate } from '../../services/candidateService';
+import { getJobById, getJobs, getResumeTemplates, getResumeTemplateSample, type CvTemplate } from '../../services/candidateService';
 import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivityService';
 import { JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
-import { rankTemplatesForJob } from '../../utils/templateMatching';
+import { rankTemplatesForJob, templateCategories, type TemplateCategory } from '../../utils/templateMatching';
 import { ErrorState, Loading } from '../../components/ui';
-import { ResumePaper } from '../../components/resume/ResumePaper';
-import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
+import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
+import { TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { useTranslation } from '../../i18n';
 
 // Short page-only strings that have no i18n key yet.
@@ -39,8 +39,11 @@ const copy = {
     en: 'English',
     count: (n: number) => `${n} mẫu`,
     use: 'Dùng mẫu này',
+    plansRequired: 'Xem gói yêu cầu',
     blank: 'Bắt đầu với mẫu đầu tiên',
     empty: 'Chưa có mẫu CV nào đang bật.',
+    noFilterResults: 'Không có mẫu CV phù hợp với bộ lọc đang chọn.',
+    categoryLabel: 'Kiểu mẫu CV',
     error: 'Không tải được danh sách mẫu CV.',
     jdLabel: 'Tạo CV theo việc làm',
     jdHint: 'Chọn tin tuyển dụng bạn muốn ứng tuyển, các mẫu hợp ngành nghề của JD sẽ được xếp lên đầu và chức danh được điền sẵn.',
@@ -76,8 +79,11 @@ const copy = {
     en: 'English',
     count: (n: number) => `${n} templates`,
     use: 'Use this template',
+    plansRequired: 'View required plans',
     blank: 'Start with the first template',
     empty: 'No templates are enabled yet.',
+    noFilterResults: 'No CV templates match the selected filters.',
+    categoryLabel: 'CV template style',
     error: 'Could not load CV templates.',
     jdLabel: 'Build a CV for a job',
     jdHint: 'Pick the job posting you are applying to: templates that fit its field move to the top and the job title is prefilled.',
@@ -90,6 +96,17 @@ const copy = {
 };
 
 type LangFilter = 'all' | 'vi' | 'en';
+type CategoryFilter = 'all' | TemplateCategory;
+
+const categoryFilters = [
+  { key: 'all', vi: 'Tất cả mẫu', en: 'All templates', icon: Folder },
+  { key: 'simple', vi: 'Đơn giản', en: 'Simple', icon: Star },
+  { key: 'modern', vi: 'Hiện đại', en: 'Modern', icon: Palette },
+  { key: 'single', vi: 'Một cột', en: 'One column', icon: File },
+  { key: 'photo', vi: 'Có ảnh', en: 'With photo', icon: Image },
+  { key: 'professional', vi: 'Chuyên nghiệp', en: 'Professional', icon: Briefcase },
+  { key: 'ats', vi: 'ATS', en: 'ATS', icon: ShieldCheck },
+] as const;
 
 const textLink =
   'inline-flex items-center gap-1 border-b border-current pb-px text-sm transition-colors duration-150 hover:text-brand cursor-pointer';
@@ -163,6 +180,8 @@ function ResumeTemplateCatalog() {
   const c = copy[isVietnamese ? 'vi' : 'en'];
   const navigate = useNavigate();
   const [filter, setFilter] = useState<LangFilter>('all');
+  const [category, setCategory] = useState<CategoryFilter>('all');
+  const [lockedId, setLockedId] = useState<string>();
   const [searchParams, setSearchParams] = useSearchParams();
   const jobId = searchParams.get('jobId') ?? '';
   const selectJob = (id: string) => setSearchParams(id ? { mode: 'templates', jobId: id } : { mode: 'templates' }, { replace: true });
@@ -180,21 +199,28 @@ function ResumeTemplateCatalog() {
   const { data: templates = [], isLoading, error } = useQuery({
     queryKey: ['resume-templates'],
     queryFn: getResumeTemplates,
-    staleTime: 5 * 60_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
   });
 
   const shown = useMemo(
     () => rankTemplatesForJob(
-      templates.filter((template) => filter === 'all' || template.language === filter)
+      templates.filter((template) => (filter === 'all' || template.language === filter)
+          && (category === 'all' || templateCategories(template).has(category)))
         .sort((a, b) => b.usageCount - a.usageCount),
       job,
     ),
-    [templates, filter, job],
+    [templates, filter, category, job],
   );
   const matchCount = shown.filter((s) => s.score > 0).length;
 
-  const open = (template: CvTemplate) =>
+  const open = (template: CvTemplate) => {
+    if (!template.canUse) {
+      setLockedId(template.id);
+      return;
+    }
     navigate(`/candidate/resumes/create/${template.id}${job ? `?jobId=${encodeURIComponent(job.id)}` : ''}`);
+  };
 
   if (isLoading) return <Loading />;
   if (error) return <ErrorState message={c.error} />;
@@ -250,7 +276,20 @@ function ResumeTemplateCatalog() {
         {job && <p className="text-sm text-brand lg:col-span-2">{matchCount ? c.jdMatches(matchCount) : c.jdNone}</p>}
       </section>
 
-      <div className="mt-[clamp(2rem,4vw,3rem)] flex flex-wrap items-end justify-between gap-4 border-b border-border">
+      <div role="group" aria-label={c.categoryLabel}
+        className="mt-[clamp(2rem,4vw,3rem)] flex max-w-full overflow-x-auto border-b border-border">
+        {categoryFilters.map(({ key, vi, en, icon: Icon }) => (
+          <button key={key} type="button" aria-pressed={category === key} onClick={() => setCategory(key)}
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 pb-3 pt-1 text-sm transition-colors sm:px-4 ${
+              category === key ? 'border-brand text-brand' : 'border-transparent text-slate-500 hover:text-ink'
+            }`}>
+            <Icon size={16} aria-hidden="true" />
+            {isVietnamese ? vi : en}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-end justify-between gap-4 border-b border-border">
         <div role="tablist" className="flex gap-6">
           {filters.map((f) => (
             <button
@@ -271,7 +310,7 @@ function ResumeTemplateCatalog() {
       </div>
 
       {shown.length === 0 ? (
-        <p className="mt-10 text-[15px] text-slate-600">{c.empty}</p>
+        <p className="mt-10 text-[15px] text-slate-600">{templates.length ? c.noFilterResults : c.empty}</p>
       ) : (
         <ul className="mt-8 grid gap-x-[clamp(1.25rem,2.5vw,2rem)] gap-y-10 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
           {shown.map(({ template, score }, index) => (
@@ -280,26 +319,24 @@ function ResumeTemplateCatalog() {
                 type="button"
                 onClick={() => open(template)}
                 className="group block w-full cursor-pointer text-left"
-                aria-label={`${c.use}: ${template.name}`}
+                aria-label={`${template.canUse ? c.use : c.plansRequired}: ${template.name}`}
               >
                 <div className={`relative overflow-hidden border bg-white transition-colors group-hover:border-ink ${job && score > 0 ? 'border-brand' : 'border-border'}`}>
                   {job && score > 0 && (
                     <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{c.jdBadge}</span>
                   )}
-                  <div className="aspect-[210/297] overflow-hidden">
-                    <ResumePaper
-                      html={renderTemplateWithResume(template.htmlContent, {}, { lang: template.language, placeholders: true })}
-                      title={template.name}
-                    />
+                  <div className="overflow-hidden">
+                    <ResumeTemplateThumbnail {...template} audience="candidate" loadSample={() => getResumeTemplateSample(template.id)} />
                   </div>
                   <span className="pointer-events-none absolute inset-x-4 bottom-4 inline-flex translate-y-2 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white opacity-0 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
-                    {c.use}
+                    {template.canUse ? c.use : c.plansRequired}
                     <ArrowRight size={15} aria-hidden="true" />
                   </span>
                 </div>
                 <div className="mt-4 flex items-baseline gap-3">
                   <div className="min-w-0">
                     <p className="text-[15px] font-medium leading-6 text-ink group-hover:text-brand">{template.name}</p>
+                    {template.requiresPaidPlan && <TemplatePlanBadge vi={isVietnamese} />}
                     {index < 3 && template.usageCount > 0 && <p className="mt-1 text-sm text-brand">{c.popular}</p>}
                     <p className="mt-1 text-sm text-slate-500">
                       {[template.careerPath, template.language === 'en' ? 'English' : 'Tiếng Việt'].filter(Boolean).join(' · ')}
@@ -307,6 +344,7 @@ function ResumeTemplateCatalog() {
                   </div>
                 </div>
               </button>
+              {lockedId === template.id && !template.canUse && <TemplatePlanNotice template={template} vi={isVietnamese} />}
             </li>
           ))}
         </ul>

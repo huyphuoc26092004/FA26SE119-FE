@@ -11,6 +11,7 @@ import {
 } from '../../../services/skillPathService';
 import { useTranslation } from '../../../i18n';
 import { Loading } from '../../../components/ui';
+import { SiteFooter } from '../../../components/common/SiteFooter';
 import { AssessmentResult, ErrorLine, skillPathCopy, type Copy } from '../SkillAssessmentPage';
 
 const copy = {
@@ -432,6 +433,9 @@ export default function SkillTestPage() {
       ) : (
         <TestRunner key={session.id} session={session} c={c} t={t} onSubmit={onSubmit} submitting={submit.isPending} submitError={submit.error} />
       )}
+      <div className={`mx-auto mt-auto w-full max-w-[72rem] px-4 sm:px-8 ${session && session.status !== 'completed' ? 'pb-32' : ''}`}>
+        <SiteFooter variant="workspace" role="CANDIDATE" />
+      </div>
     </div>
   );
 }

@@ -518,3 +518,31 @@ test('deferred matching evidence does not affect the ATS result', async () => {
   assert.deepEqual(fit.skillsAnalysis, []);
   assert.deepEqual(fit.gaps, []);
 });
+
+test('recommendations use the weighted score, rank and breakdown sent by the backend', async () => {
+  respond = () => ({ data: matchingRun({ basis: 'CAREER_PROFILE', results: [matchedJob({
+    final_score: 0.55,
+    vector_similarity_score: 0.91,
+    rank_position: 1,
+    match_reason_json: { assessment: {
+      score_kind: 'RECOMMENDATION_SKILLS_POSITION',
+      suitability_score_available: true,
+      skill_weight: 0.9,
+      position_weight: 0.1,
+      skill_match_count: 2,
+      skill_total: 4,
+      skill_coverage: 0.5,
+      position_similarity: 1,
+    } },
+  })] }) });
+  const { jobs: [job] } = await service.getRecommendationResult({ basis: 'CAREER_PROFILE' });
+  assert.equal(job.match, 55);
+  assert.equal(job.semanticMatch.rankPosition, 1);
+  assert.deepEqual(job.semanticMatch.recommendationBreakdown, {
+    skillWeight: 0.9,
+    positionWeight: 0.1,
+    matchedSkillCount: 2,
+    totalSkillCount: 4,
+    positionScore: 100,
+  });
+});

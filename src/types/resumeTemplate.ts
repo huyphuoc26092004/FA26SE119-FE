@@ -1,5 +1,21 @@
 export type TemplateLanguage = 'vi' | 'en';
 
+export interface TemplatePlaceholder {
+  id: string;
+  name: string;
+  type: 'TEXT' | 'DATE' | 'ARRAY';
+  required: boolean;
+}
+
+export interface TemplatePlaceholderLibraryEntry extends TemplatePlaceholder {
+  properties: string[];
+}
+
+export interface TemplatePreview {
+  html: string;
+  placeholders: TemplatePlaceholder[];
+}
+
 export interface ResumeTemplateAdmin {
   id: string;
   name: string;
@@ -11,6 +27,9 @@ export interface ResumeTemplateAdmin {
   /** Gói đăng ký được dùng mẫu này (BE V44: resume_templates.allowed_tier_codes, mặc định FREE/BASIC/PRO). */
   allowed_tier_codes?: string[] | string | null;
   html_content: string;
+  css_content?: string | null;
+  has_word_document?: boolean;
+  placeholders?: TemplatePlaceholder[] | null;
   created_at?: string;
   updated_at?: string;
 }
@@ -23,6 +42,8 @@ export interface ResumeTemplateInput {
   active: boolean;
   trialEnabled: boolean;
   htmlContent: string;
+  cssContent?: string;
+  wordDocument?: Blob;
   /** Bỏ trống thì BE đặt mặc định FREE, BASIC, PRO. */
   allowedTierCodes?: string[];
 }

@@ -1,5 +1,6 @@
 import type { AssessmentQuestion, AssessmentResult, AssessmentAttempt, AssessmentGrade, SkillGapAnalysis, SkillGapItem, LearningRoadmap, LearningResource, ResourceType } from '../types/assessment';
 import axios from 'axios';
+import { needsServerTemplateRender } from '../utils/resumeTemplateRender';
 import type {
   CandidateProfile,
   CvJobFitGapItem,
@@ -16,7 +17,8 @@ import { authErrorMessage } from './authService';
 import { pending } from './apiPending';
 import { SEED_TEMPLATES } from './resumeTemplateAdminService';
 import { CV_TEMPLATE_LIBRARY } from './cvTemplateLibrary';
-import { getGuestTemplateRows } from './guestService';
+import { getGuestTemplateRows, previewGuestResumeTemplate } from './guestService';
+import type { TemplatePreview } from '../types/resumeTemplate';
 import {
   type ApiRow,
   num,
@@ -30,6 +32,7 @@ import {
   toMatchedJob,
   toResume,
   toResumeWrite,
+  toStructuredData,
   toSemanticMatch,
 } from './candidateMappers';
 
@@ -269,6 +272,11 @@ export interface CvTemplate {
   description: string;
   language: 'vi' | 'en';
   htmlContent: string;
+  cssContent?: string;
+  canUse: boolean;
+  requiresPaidPlan: boolean;
+  hasWordDocument?: boolean;
+  allowedTierCodes: string[];
   usageCount: number;
   source: 'api' | 'local';
 }
@@ -281,6 +289,11 @@ const toTemplate = (row: ApiRow, source: CvTemplate['source']): CvTemplate => ({
     description: String(row.description ?? ''),
     language: /^en/i.test(String(row.language ?? '')) ? 'en' : 'vi',
     htmlContent: String(row.html_content),
+    cssContent: typeof row.css_content === 'string' ? row.css_content : undefined,
+    canUse: row.can_use !== false,
+    requiresPaidPlan: row.requires_paid_plan === true,
+    hasWordDocument: row.has_word_document === true,
+    allowedTierCodes: texts(row.allowed_tier_codes),
     usageCount: Number(row.usage_count) || 0,
     source,
   });
@@ -295,8 +308,30 @@ export async function getGuestResumeTemplates(): Promise<CvTemplate[]> {
 }
 
 export async function getResumeTemplates(): Promise<CvTemplate[]> {
-  const rows = (await get<ApiRow[]>('/resumes/templates')).filter((row) => typeof row.html_content === 'string' && row.html_content);
-  return rows.length ? rows.map((row) => toTemplate(row, 'api')) : getLocalResumeTemplates();
+  const rows = await get<ApiRow[]>('/resumes/templates/access');
+  return rows.filter((row) => typeof row.html_content === 'string' && row.html_content).map((row) => toTemplate(row, 'api'));
+}
+
+export function usesServerTemplatePreview(template: CvTemplate): boolean {
+  return template.source === 'api' && needsServerTemplateRender(template.htmlContent, template.cssContent);
+}
+
+export function getResumeTemplateSample(
+  id: string,
+): Promise<TemplatePreview> {
+  return get<TemplatePreview>(`/resumes/templates/${encodeURIComponent(id)}/sample-preview`);
+}
+
+export function previewResumeTemplate(
+  id: string,
+  cv: Partial<Resume>,
+  language: 'vi' | 'en',
+  guest = false,
+): Promise<TemplatePreview> {
+  const body = { language, structuredData: toStructuredData(cv) };
+  return guest
+    ? previewGuestResumeTemplate(id, body)
+    : post<TemplatePreview>(`/resumes/templates/${encodeURIComponent(id)}/preview`, body);
 }
 
 export interface ResumeGeneration {

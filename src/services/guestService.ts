@@ -1,6 +1,7 @@
 /** Phiên dùng thử của khách: BE cấp khoá X-Guest-Session (24 giờ, hạn mức token riêng) cho các API /guest/*. */
 import axios, { isAxiosError } from 'axios';
 import { authErrorMessage } from './authService';
+import type { TemplatePreview } from '../types/resumeTemplate';
 
 const STORAGE_KEY = 'ccv.guestSession';
 // Chờ tối đa 10 phút cho tác vụ AI giống trợ lý của ứng viên.
@@ -122,6 +123,18 @@ export async function getGuestTemplateRows(): Promise<Record<string, unknown>[]>
     const usable = data.filter((row) => typeof row.html_content === 'string' && row.html_content);
     const trial = usable.filter((row) => row.is_trial_enabled === true);
     return trial.length ? trial : usable;
+  });
+}
+
+export async function previewGuestResumeTemplate(
+  id: string,
+  body: { language: 'vi' | 'en'; structuredData: Record<string, unknown> },
+): Promise<TemplatePreview> {
+  return withSession(async (key) => {
+    const { data } = await guestClient.post<TemplatePreview>(
+      `/guest/templates/${encodeURIComponent(id)}/preview`, body, { headers: { 'X-Guest-Session': key } },
+    );
+    return data;
   });
 }
 

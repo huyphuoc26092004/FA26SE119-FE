@@ -61,7 +61,12 @@ export default function PublicLayout() {
 
   // The guest trial page brings its own sidebar shell.
   if (isAuthPage || location.pathname === '/guest-trial') {
-    return <Outlet />;
+    return (
+      <>
+        <Outlet />
+        <SiteFooter />
+      </>
+    );
   }
 
   const linkClass =

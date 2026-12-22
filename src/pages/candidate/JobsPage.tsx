@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo, type CSSProperties, type MouseEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Bookmark, Check, ChevronDown, LocateFixed, MapPin, RotateCcw, Search, X } from 'lucide-react';
+import { ArrowRight, Bookmark, Check, RotateCcw, X } from 'lucide-react';
 import {
   getJobs,
   getSavedJobIds,
@@ -22,162 +22,41 @@ import {
 import type { Job } from '../../types/domain';
 import { ErrorState, Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
-import { CheckGroup } from '../../components/common/FilterChips';
+import { DistanceTag, JobCatalogFilters, JobCatalogSort, useJobCatalogFilters } from './jobs/JobCatalogFilters';
 import { useCandidateAi } from '../../layouts/CandidateAiTasks';
-import { rankBm25, type SearchField } from '../../utils/textSearch';
-import { VN_LOCATIONS, displayLocation, locationKeys, nearestDistanceKm } from '../../utils/vnLocation';
-import { useUserLocation } from '../../utils/useUserLocation';
+import { displayLocation } from '../../utils/vnLocation';
 import { formatSalaryRange } from '../../utils/salary';
-import { blendedFit, type FitBreakdown } from '../../utils/fitScore';
 
-// Design tokens (CCV template): ink #14231e, accent #0b6b52, muted #5d6b65, rule #14231e/15
-const LEVEL_OPTIONS = [
-  { value: 'Fresher', label: 'Fresher' },
-  { value: 'Junior', label: 'Junior (1–2 năm)' },
-  { value: 'Middle', label: 'Middle (2–4 năm)' },
-  { value: 'Senior', label: 'Senior (4+ năm)' },
-  { value: 'Lead', label: 'Lead / Architect' },
-];
-const TYPE_OPTIONS = [
-  { value: 'Full-time', label: 'Toàn thời gian' },
-  { value: 'Hybrid', label: 'Linh hoạt (Hybrid)' },
-  { value: 'Remote', label: 'Từ xa (Remote)' },
-];
-/** Độ trễ cho hiệu ứng hiện dần (.jd-rise / .jd-item trong index.css). */
-const jdDelay = (ms: number) => ({ '--jd-delay': `${ms}ms` }) as CSSProperties;
+const jdDelay = (ms: number) => ({ "--jd-delay": ms + "ms" }) as CSSProperties;
 
-function matchesLocation(job: Job, value: string) {
-  return locationKeys(job.location).includes(value);
-}
+const scoreFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 
-/** Trường dùng cho BM25: tiêu đề và kỹ năng nặng hơn mô tả. */
-const JOB_SEARCH_FIELDS: SearchField<Job>[] = [
-  { get: (job) => job.title, weight: 3 },
-  { get: (job) => job.skills, weight: 2 },
-  { get: (job) => job.company, weight: 1.5 },
-  { get: (job) => displayLocation(job.location), weight: 1 },
-  { get: (job) => job.description, weight: 0.5 },
-];
-
-type SortKey = 'relevance' | 'match' | 'salary' | 'newest' | 'distance';
-
-/** Mức lương nhập theo triệu đồng/tháng. */
-const SALARY_PRESETS = [10, 20, 30, 50];
-
-function SalaryFilter({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(value ? String(value) : '');
-  const apply = (next: number) => {
-    onChange(next);
-    setDraft(next ? String(next) : '');
-    setOpen(false);
-  };
+function RecommendationScore({ job }: { job: Job }) {
+  const match = job.semanticMatch;
+  const breakdown = match?.recommendationBreakdown;
+  const have = breakdown?.matchedSkillCount ?? match?.matchedSkills.length ?? 0;
+  const total = breakdown?.totalSkillCount ?? have + (match?.missingSkills.length ?? 0);
+  const position = breakdown?.positionScore;
   return (
-    <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false); }}>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => { setDraft(value ? String(value) : ''); setOpen((o) => !o); }}
-        className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-4 text-sm tabular-nums transition-colors ${
-          value ? 'border-brand bg-brand/5 text-brand' : 'border-ink/20 text-ink hover:border-ink'
-        }`}
-      >
-        {value ? `Lương từ ${value} triệu` : 'Mức lương'}
-        <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-      </button>
-      {open && (
-        <form
-          onSubmit={(e) => { e.preventDefault(); apply(Math.max(0, Math.round(Number(draft) || 0))); }}
-          className="absolute left-0 top-full z-30 mt-2 w-72 rounded-xl border border-ink/15 bg-canvas p-4 shadow-lg"
-        >
-          <label htmlFor="jobs-salary-min" className="block text-xs text-slate-600">Lương tối thiểu (triệu đồng / tháng)</label>
-          <div className="mt-2 flex items-center gap-2 border-b border-ink/40 focus-within:border-brand">
-            <input
-              id="jobs-salary-min"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              step={1}
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="Ví dụ: 15"
-              className="w-full border-0 bg-transparent py-2 text-lg tabular-nums text-ink outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-            />
-            <span className="shrink-0 text-sm text-slate-500">triệu</span>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {SALARY_PRESETS.map((preset) => (
-              <button
-                key={preset}
-                type="button"
-                onClick={() => apply(preset)}
-                className={`rounded-full border px-3 py-1 text-xs tabular-nums transition-colors ${
-                  value === preset ? 'border-brand bg-brand/5 text-brand' : 'border-ink/15 text-slate-700 hover:border-ink'
-                }`}
-              >
-                {preset}+ triệu
-              </button>
-            ))}
-          </div>
-          <div className="mt-4 flex items-center justify-between">
-            <button type="button" onClick={() => apply(0)} className="text-sm text-slate-600 underline underline-offset-4 hover:text-ink">
-              Bỏ lọc
-            </button>
-            <button type="submit" className="rounded-full bg-ink px-4 py-1.5 text-sm text-white transition hover:bg-brand">Áp dụng</button>
-          </div>
-        </form>
-      )}
-    </div>
-  );
-}
-
-function FitBreakdownList({ fit }: { fit: FitBreakdown }) {
-  const rows = [
-    fit.skills && { label: 'Kỹ năng', value: `${fit.skills.have}/${fit.skills.total}`, pct: fit.skills.pct },
-    fit.experience && { label: 'Kinh nghiệm', value: `${fit.experience.pct}%`, pct: fit.experience.pct },
-    { label: 'Tương đồng', value: `${fit.similarity}%`, pct: fit.similarity },
-  ].filter(Boolean) as { label: string; value: string; pct: number }[];
-  return (
-    <dl className="mt-3 space-y-1.5 text-xs">
-      {rows.map((row) => (
-        <div key={row.label} className="grid grid-cols-[4.75rem_minmax(0,1fr)_2.5rem] items-center gap-2">
-          <dt className="text-slate-500">{row.label}</dt>
-          <span className="h-[3px] rounded-full bg-ink/10"><span className="block h-full rounded-full bg-brand/70" style={{ width: `${row.pct}%` }} /></span>
-          <dd className="text-right tabular-nums text-ink">{row.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function DistanceTag({ km }: { km: number }) {
-  if (!Number.isFinite(km)) return null;
-  return (
-    <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-brand/5 px-2 py-0.5 text-xs tabular-nums text-brand">
-      <MapPin size={11} aria-hidden="true" />
-      {km === 0 ? 'Từ xa' : km < 1 ? 'Dưới 1 km' : `~${Math.round(km)} km`}
-    </span>
-  );
-}
-
-function LocationNote({ state, onRetry }: { state: ReturnType<typeof useUserLocation>['state']; onRetry: () => void }) {
-  if (state.status === 'ready') {
-    return (
-      <p className="mt-4 flex items-center gap-2 text-sm text-slate-600">
-        <LocateFixed size={14} className="text-brand" aria-hidden="true" />
-        Sắp xếp theo khoảng cách từ vị trí của bạn{state.near ? ` (gần ${state.near.label})` : ''}. Việc từ xa được xếp đầu.
+    <div>
+      <p className="text-[clamp(2rem,3vw,2.75rem)] font-light leading-none tabular-nums text-brand">
+        {`${scoreFormat.format(job.match)}%`}
       </p>
-    );
-  }
-  if (state.status === 'asking' || state.status === 'idle') {
-    return <p role="status" className="mt-4 text-sm text-slate-600">Đang xin quyền vị trí từ trình duyệt…</p>;
-  }
-  return (
-    <p className="mt-4 flex flex-wrap items-center gap-x-3 text-sm text-slate-600">
-      {state.message}
-      <button type="button" onClick={onRetry} className="text-ink underline underline-offset-4 hover:text-brand">Thử lại</button>
-    </p>
+      <p className="mt-2 text-sm text-slate-600">Độ tương đồng</p>
+        <div role="progressbar" aria-label="Độ tương đồng" aria-valuenow={job.match} className="mt-2.5 h-0.5 bg-ink/10">
+          <div className="jd-bar h-full bg-brand" style={{ width: `${job.match}%` }} />
+        </div>
+      <dl className="mt-3 space-y-1 text-xs">
+        <div className="flex flex-wrap justify-between gap-x-3">
+          <dt className="text-slate-600">Kỹ năng khớp</dt>
+          <dd className="tabular-nums text-ink">{total > 0 ? `${have}/${total}` : 'Chưa có dữ liệu'}</dd>
+        </div>
+        <div className="flex flex-wrap justify-between gap-x-3">
+          <dt className="text-slate-600">Vị trí</dt>
+          <dd className="tabular-nums text-ink">{position == null ? 'Chưa có dữ liệu' : `${scoreFormat.format(position)}%`}</dd>
+        </div>
+      </dl>
+    </div>
   );
 }
 
@@ -213,8 +92,12 @@ export default function JobsPage() {
     navigate(url);
   };
 
+  const entry = new URLSearchParams(locationState.search);
+  const openRecommended = isCandidate && entry.get('tab') === 'recommended';
+  const openWithProfile = openRecommended && entry.get('basis') === 'CAREER_PROFILE';
+
   // Tabs: 'all' | 'recommended' | 'saved' | 'applied'
-  const [activeTab, setActiveTab] = useState<'all' | 'recommended' | 'saved' | 'applied'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'recommended' | 'saved' | 'applied'>(openRecommended ? 'recommended' : 'all');
   const [visibleCount, setVisibleCount] = useState(20);
   const isRecommended = activeTab === 'recommended';
   const { busy: aiBusy } = useCandidateAi();
@@ -222,26 +105,7 @@ export default function JobsPage() {
     setActiveTab(tab);
     setVisibleCount(20);
   };
-  const [chosenRecommendationSource, setChosenRecommendationSource] = useState<string | null>(null);
-
-  // Multi-criteria filters
-  const [search, setSearch] = useState('');
-  // Bộ lọc dạng checkbox: chọn nhiều giá trị trong một nhóm (OR), giữa các nhóm là AND.
-  const [locations, setLocations] = useState<string[]>([]);
-  const [levels, setLevels] = useState<string[]>([]);
-  const [jobTypes, setJobTypes] = useState<string[]>([]);
-  const [skillsPicked, setSkillsPicked] = useState<string[]>([]);
-  /** Lương tối thiểu, đơn vị triệu đồng/tháng (0 = không lọc). */
-  const [salaryMin, setSalaryMin] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<SortKey>('newest');
-  const { state: userLocation, request: requestUserLocation } = useUserLocation();
-  const userLat = userLocation.status === 'ready' ? userLocation.lat : null;
-  const userLng = userLocation.status === 'ready' ? userLocation.lng : null;
-  const userCoords = useMemo(() => (userLat != null && userLng != null ? { lat: userLat, lng: userLng } : null), [userLat, userLng]);
-  const chooseSort = (value: SortKey) => {
-    setSortBy(value);
-    if (value === 'distance' && userLocation.status !== 'ready') requestUserLocation();
-  };
+  const [chosenRecommendationSource, setChosenRecommendationSource] = useState<string | null>(openWithProfile ? "CAREER_PROFILE" : null);
 
   // External Application Redirect Modal State
   const [redirectJob, setRedirectJob] = useState<Job | null>(null);
@@ -290,7 +154,7 @@ export default function JobsPage() {
     error: recommendationError,
     refetch: refreshRecommendations,
   } = useQuery({
-    queryKey: ['jobRecommendations', userId, recommendationSource, 'RECOMMENDATION_VECTOR_V4', sourceVersion, catalogUpdatedAt],
+    queryKey: ['jobRecommendations', userId, recommendationSource, 'RECOMMENDATION_SKILLS_POSITION', sourceVersion, catalogUpdatedAt],
     queryFn: () => getRecommendationResult({
       basis: selectedResumeId ? 'SELECTED_CV' : 'CAREER_PROFILE',
       resumeId: selectedResumeId,
@@ -320,29 +184,12 @@ export default function JobsPage() {
     return (recommendationResult?.jobs ?? [])
       .filter((job) => (!job.status || job.status === 'ACTIVE') && job.semanticMatch?.scoreAvailable === true
         && Number.isFinite(job.match) && job.match >= 0 && job.match <= 100)
-      .sort((a, b) => {
-        const aRank = a.semanticMatch?.rankPosition;
-        const bRank = b.semanticMatch?.rankPosition;
-        if (aRank != null && bRank != null && aRank !== bRank) return aRank - bRank;
-        return (b.semanticMatch?.aiRerankScore ?? b.match / 100) - (a.semanticMatch?.aiRerankScore ?? a.match / 100)
-          || a.id.localeCompare(b.id);
-      })
-      .slice(0, 10)
       .map((job) => {
         const original = catalog.get(job.id);
         return original ? { ...original, match: job.match, semanticMatch: job.semanticMatch } : job;
       });
   }, [allJobs, recommendationResult]);
-  // Điểm tổng hợp dựa trên kỹ năng + kinh nghiệm + tương đồng (xem utils/fitScore.ts).
-  const fitSource = useMemo(() => {
-    const cv = resumes.find((resume) => resume.id === selectedResumeId);
-    if (cv) return { skills: cv.skills ?? [], experience: cv.experience };
-    return { skills: [...(profile?.skills ?? []), ...(profile?.detailedSkills ?? []).map((d) => d.name)] };
-  }, [resumes, selectedResumeId, profile]);
-  const fitByJob = useMemo(
-    () => new Map<string, FitBreakdown>(rankedJobs.map((job) => [job.id, blendedFit(job, fitSource)])),
-    [rankedJobs, fitSource],
-  );
+  const weights = rankedJobs.find((job) => job.semanticMatch?.recommendationBreakdown)?.semanticMatch?.recommendationBreakdown;
   const scoredCatalog = useMemo(() => {
     const ranked = new Map(rankedJobs.map((job) => [job.id, job]));
     return (allJobs ?? []).map((job) => ranked.get(job.id) ?? job);
@@ -394,113 +241,14 @@ export default function JobsPage() {
     applyMutation.mutate(job.id);
   };
 
-  const isFilterActive = useMemo(() => {
-    return (
-      search.trim() !== '' ||
-      locations.length > 0 ||
-      levels.length > 0 ||
-      jobTypes.length > 0 ||
-      skillsPicked.length > 0 ||
-      salaryMin > 0
-    );
-  }, [search, locations, levels, jobTypes, skillsPicked, salaryMin]);
-
-  const resetFilters = () => {
-    setSearch('');
-    setLocations([]);
-    setLevels([]);
-    setJobTypes([]);
-    setSkillsPicked([]);
-    setSalaryMin(0);
-    if (sortBy === 'relevance') setSortBy('newest');
-  };
-  const toggleIn = (setter: (fn: (prev: string[]) => string[]) => void, value: string) =>
-    setter((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
-
-  // Filtered and sorted jobs list
-  const filteredJobs = useMemo(() => {
-    if (isRecommended) return [...rankedJobs].sort((a, b) => (fitByJob.get(b.id)?.score ?? 0) - (fitByJob.get(a.id)?.score ?? 0));
-    const source = activeTab === 'saved' ? savedJobs : scoredCatalog;
-    // Tìm kiếm: BM25 trên tiêu đề, kỹ năng, công ty, địa điểm, mô tả (không phân biệt dấu).
-    const relevance = new Map(
-      search.trim() ? rankBm25(source, search, JOB_SEARCH_FIELDS).map(({ item, score }) => [item.id, score]) : [],
-    );
-    let list = source.filter((job) => {
-      const searchMatch = !search.trim() || relevance.has(job.id);
-
-      const locationMatch = !locations.length || locations.some((value) => matchesLocation(job, value));
-      const expMatch = !levels.length || (!!job.experienceLevel && levels.includes(job.experienceLevel));
-      const typeMatch = !jobTypes.length || jobTypes.some((value) => job.type.toLowerCase().includes(value.toLowerCase()));
-      const skillMatch = !skillsPicked.length || skillsPicked.every((skill) => job.skills.some((s) => s.toLowerCase() === skill.toLowerCase()));
-
-      // Salary Min
-      const salaryMatch = !salaryMin || (job.salaryMax ?? job.salaryMin ?? 0) >= salaryMin * 1_000_000;
-
-      // Active tab
-      let tabMatch = true;
-      if (activeTab === 'saved') {
-        tabMatch = savedIds.includes(job.id);
-      } else if (activeTab === 'applied') {
-        tabMatch = appliedIds.includes(job.id);
-      }
-
-      return searchMatch && locationMatch && expMatch && typeMatch && skillMatch && salaryMatch && tabMatch;
-    });
-
-    // Sort
-    if (sortBy === 'relevance' && search.trim()) {
-      list.sort((a, b) => (relevance.get(b.id) ?? 0) - (relevance.get(a.id) ?? 0));
-    } else if (sortBy === 'distance' && userCoords) {
-      const dist = new Map(list.map((job) => [job.id, nearestDistanceKm(job.location, userCoords)]));
-      list.sort((a, b) => (dist.get(a.id) ?? Infinity) - (dist.get(b.id) ?? Infinity)
-        || (Date.parse(b.postedAt ?? '') || 0) - (Date.parse(a.postedAt ?? '') || 0));
-    } else if (sortBy === 'newest' && activeTab === 'all') {
-      list.sort((a, b) => (Date.parse(b.postedAt ?? '') || 0) - (Date.parse(a.postedAt ?? '') || 0));
-    } else if (sortBy === 'salary') {
-      list.sort((a, b) => (b.salaryMax ?? b.salaryMin ?? 0) - (a.salaryMax ?? a.salaryMin ?? 0));
-    } else if (sortBy === 'match') {
-      list = [...list].sort((a, b) => {
-        const aRank = a.semanticMatch?.rankPosition;
-        const bRank = b.semanticMatch?.rankPosition;
-        return aRank != null && bRank != null ? aRank - bRank : b.match - a.match;
-      });
-    }
-
-    return list;
-  }, [rankedJobs, fitByJob, scoredCatalog, savedJobs, search, locations, levels, jobTypes, skillsPicked, salaryMin, activeTab, isRecommended, savedIds, appliedIds, sortBy, userCoords]);
-
-  // Số việc cho từng ô checkbox, tính trên kết quả sau khi tìm kiếm (và tab đang xem).
-  const facetBase = useMemo(() => {
-    const source = activeTab === 'recommended' ? rankedJobs : activeTab === 'saved' ? savedJobs : scoredCatalog;
-    const hits = search.trim() ? new Set(rankBm25(source, search, JOB_SEARCH_FIELDS).map(({ item }) => item.id)) : null;
-    return source.filter((job) => {
-      if (activeTab === 'saved' && !savedIds.includes(job.id)) return false;
-      if (activeTab === 'applied' && !appliedIds.includes(job.id)) return false;
-      return !hits || hits.has(job.id);
-    });
-  }, [rankedJobs, scoredCatalog, savedJobs, search, activeTab, savedIds, appliedIds]);
-  const topSkills = useMemo(() => {
-    const counts = new Map<string, number>();
-    facetBase.forEach((job) => new Set(job.skills).forEach((skill) => counts.set(skill, (counts.get(skill) ?? 0) + 1)));
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
-  }, [facetBase]);
-
-  // Địa điểm có trong danh mục, đã gom cách viết khác nhau về một tên chuẩn.
-  const locationOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    facetBase.forEach((job) => locationKeys(job.location).forEach((key) => counts.set(key, (counts.get(key) ?? 0) + 1)));
-    return VN_LOCATIONS
-      .filter((loc) => counts.has(loc.key) || locations.includes(loc.key) || ['hcm', 'hanoi', 'danang', 'remote'].includes(loc.key))
-      .map((loc) => ({ value: loc.key, label: loc.label, count: counts.get(loc.key) ?? 0 }))
-      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'vi'));
-  }, [facetBase, locations]);
-
-  // Gõ từ khóa thì tự chuyển sang "Liên quan nhất"; xoá từ khóa thì quay về "Mới nhất".
-  const onSearchChange = (value: string) => {
-    if (value.trim() && !search.trim() && sortBy === 'newest') setSortBy('relevance');
-    if (!value.trim() && sortBy === 'relevance') setSortBy('newest');
-    setSearch(value);
-  };
+  const filterSource = useMemo(() => {
+    if (activeTab === 'saved') return savedJobs.filter((job) => savedIds.includes(job.id));
+    if (activeTab === 'applied') return scoredCatalog.filter((job) => appliedIds.includes(job.id));
+    return scoredCatalog;
+  }, [activeTab, savedJobs, scoredCatalog, savedIds, appliedIds]);
+  const filters = useJobCatalogFilters(filterSource, activeTab === 'all');
+  const { sortBy, resetFilters, distanceFor } = filters;
+  const filteredJobs = isRecommended ? rankedJobs : filters.jobs;
 
   const modes = [
     { key: 'all', label: 'Tất cả việc làm', description: 'Khám phá các cơ hội việc làm và tìm kiếm theo nhu cầu của bạn.' },
@@ -511,76 +259,6 @@ export default function JobsPage() {
     { key: 'applied', label: `Đã ứng tuyển (${appliedIds.length})` },
   ] as const;
   const visibleJobs = activeTab === 'all' ? filteredJobs.slice(0, visibleCount) : filteredJobs;
-
-  const filters = (
-    <div className="space-y-4">
-      <div className="relative">
-        <Search
-          size={18}
-          className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 text-ink"
-        />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Vị trí, công nghệ (React, Node, AI...), công ty hoặc địa điểm"
-          className="w-full border-0 border-b border-ink bg-transparent py-3.5 pl-8 pr-8 text-base text-ink outline-none placeholder:text-slate-500 focus:border-brand md:text-[1.0625rem]"
-        />
-        {search && (
-          <button
-            onClick={() => onSearchChange('')}
-            className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-slate-600 transition hover:text-ink cursor-pointer"
-            title="Xóa từ khóa"
-          >
-            <X size={16} />
-          </button>
-        )}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2.5">
-        <span className="mr-1 text-[13px] text-slate-500">
-          {search.trim() ? `Lọc ${facetBase.length} kết quả:` : 'Lọc nhanh:'}
-        </span>
-        <CheckGroup
-          title="Địa điểm"
-          options={locationOptions}
-          selected={locations}
-          onToggle={(value) => toggleIn(setLocations, value)}
-        />
-        <CheckGroup
-          title="Cấp bậc"
-          options={LEVEL_OPTIONS.map((o) => ({ ...o, count: facetBase.filter((job) => job.experienceLevel === o.value).length }))}
-          selected={levels}
-          onToggle={(value) => toggleIn(setLevels, value)}
-        />
-        <CheckGroup
-          title="Hình thức làm việc"
-          options={TYPE_OPTIONS.map((o) => ({ ...o, count: facetBase.filter((job) => job.type.toLowerCase().includes(o.value.toLowerCase())).length }))}
-          selected={jobTypes}
-          onToggle={(value) => toggleIn(setJobTypes, value)}
-        />
-        {topSkills.length > 0 && (
-          <CheckGroup
-            title="Kỹ năng"
-            options={topSkills.map(([skill, count]) => ({ value: skill, label: skill, count }))}
-            selected={skillsPicked}
-            onToggle={(value) => toggleIn(setSkillsPicked, value)}
-          />
-        )}
-        <SalaryFilter value={salaryMin} onChange={setSalaryMin} />
-        {isFilterActive && (
-          <button
-            type="button"
-            onClick={resetFilters}
-            className={`${textLink} ml-1 inline-flex items-center gap-1.5`}
-          >
-            <RotateCcw size={13} />
-            <span>Đặt lại</span>
-          </button>
-        )}
-      </div>
-    </div>
-  );
 
   return (
     <div className={!isCandidate ? 'min-h-[calc(var(--vh100)-theme(spacing.18))] bg-canvas' : ''}>
@@ -683,16 +361,18 @@ export default function JobsPage() {
 
         <div className="space-y-8">
           {/* Search & Filters: một thanh ngang phía trên danh sách việc làm */}
-          {!isRecommended && <div className="border-b border-ink/15 pb-5">{filters}</div>}
+          {!isRecommended && <div className="border-b border-ink/15 pb-5"><JobCatalogFilters filters={filters} /></div>}
 
           <section className="@container min-w-0">
             {isRecommended && (
               <div className="mb-5">
                 <h2 className="text-2xl font-medium text-ink">Top 10 công việc phù hợp nhất với bạn</h2>
-                <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
-                  Điểm % chủ yếu dựa trên kỹ năng: 60% số kỹ năng JD bạn đã có, 20% số năm kinh nghiệm so với JD,
-                  20% độ tương đồng nội dung CV và JD.
-                </p>
+                {weights && (
+                  <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
+                    Điểm tương đồng = {scoreFormat.format(weights.skillWeight * 100)}% kỹ năng khớp với JD
+                    {' + '}{scoreFormat.format(weights.positionWeight * 100)}% mức tương đồng vị trí.
+                  </p>
+                )}
               </div>
             )}
             {isRecommended && canRecommend && (
@@ -753,28 +433,9 @@ export default function JobsPage() {
                   Tìm thấy <strong className="font-medium text-ink">{filteredJobs.length}</strong>{' '}
                   việc làm
                 </span>
-                {!isRecommended && <div className="flex items-center gap-2">
-                  <span className="hidden whitespace-nowrap text-sm text-slate-600 md:inline md:text-[0.9375rem]">
-                    {t('jobs.sortBy')}:
-                  </span>
-                  <select
-                    value={sortBy}
-                    onChange={(e) => chooseSort(e.target.value as SortKey)}
-                    className="border-0 bg-transparent text-sm text-ink underline underline-offset-4 outline-none cursor-pointer md:text-[0.9375rem]"
-                  >
-                    {search.trim() && <option value="relevance">Liên quan nhất</option>}
-                    <option value="newest">{t('jobs.sortNewest')}</option>
-                    <option value="distance">Gần tôi nhất</option>
-                    <option value="salary">{t('jobs.sortSalaryDesc')}</option>
-                    <option value="match">{t('jobs.sortMatchDesc')}</option>
-                  </select>
-                </div>}
+                {!isRecommended && <JobCatalogSort filters={filters} showMatch />}
               </div>
             </div>
-
-            {!isRecommended && sortBy === 'distance' && (
-              <LocationNote state={userLocation} onRetry={requestUserLocation} />
-            )}
 
             {/* Main Jobs Listing */}
             {activeTab === 'recommended' && !canRecommend ? (
@@ -854,8 +515,6 @@ export default function JobsPage() {
                   const vectorMatch = job.semanticMatch?.scoreKind === 'RECOMMENDATION_VECTOR_SIMILARITY';
                   const insufficientRequirements = !vectorMatch && (job.semanticMatch?.requirementCoverageAvailable === false
                     || (quickMatch && ['MISSING_SOURCE', 'TRUNCATED'].includes(job.semanticMatch?.extractionStatus ?? '')));
-                  const fit = isRecommended ? fitByJob.get(job.id) : undefined;
-                  const displayedScore = fit?.score ?? job.match;
                   const externalSource = job.externalSource || {
                     sourceName: 'ITviec',
                     sourceUrl: 'https://itviec.com',
@@ -869,7 +528,9 @@ export default function JobsPage() {
                       className="jd-item group/job -mx-3 cursor-pointer rounded-xl px-3 py-6 transition-colors hover:bg-ink/[0.03]"
                       style={jdDelay(Math.min(index % 20, 12) * 45)}
                     >
-                      <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_10rem] lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_10rem] lg:gap-8">
+                      <div className={isRecommended
+                        ? "grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)] lg:gap-8"
+                        : "grid gap-5 md:grid-cols-[minmax(0,1fr)_10rem] lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_10rem] lg:gap-8"}>
                         {/* Title, company, description */}
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-baseline gap-x-3">
@@ -882,8 +543,8 @@ export default function JobsPage() {
                           </div>
                           <p className="mt-1 text-[15px] text-slate-600">
                             {[job.company, displayLocation(job.location), job.posted].filter(Boolean).join(' · ')}
-                            {sortBy === 'distance' && userCoords && !isRecommended && (
-                              <DistanceTag km={nearestDistanceKm(job.location, userCoords)} />
+                            {sortBy === 'distance' && !isRecommended && (
+                              <DistanceTag km={distanceFor(job)} />
                             )}
                           </p>
                           {isRecommended && (job.semanticMatch?.requiredYears != null || job.experienceLevel) && (
@@ -895,14 +556,16 @@ export default function JobsPage() {
                           <p className="mt-2 line-clamp-2 text-[15px] leading-6 text-slate-600">
                             {job.description}
                           </p>
+                          {isRecommended && (
+                            <p className="mt-2 flex flex-wrap items-baseline gap-x-3 text-sm text-slate-600">
+                              <span className="text-ink">{formatSalaryRange(job.salaryMin, job.salaryMax, job.salary)}</span>
+                              <span>Nguồn: {externalSource.sourceName}</span>
+                            </p>
+                          )}
                         </div>
 
                         {/* Skills, source, salary */}
-                        <div className="min-w-0 text-[15px] md:col-span-2 md:row-start-2 lg:col-span-1 lg:row-start-auto">
-                          {isRecommended && job.semanticMatch && (job.semanticMatch.matchedSkills.length > 0 || job.semanticMatch.missingSkills.length > 0) ? (
-                            // recommendation-v7: BE so kỹ năng của tin với kỹ năng trong CV/hồ sơ.
-                            <RecommendationSkills matched={job.semanticMatch.matchedSkills} missing={job.semanticMatch.missingSkills} />
-                          ) : (
+                        {!isRecommended && <div className="min-w-0 text-[15px] md:col-span-2 md:row-start-2 lg:col-span-1 lg:row-start-auto">
                           <div className="flex flex-wrap gap-1.5">
                             {job.skills.slice(0, 5).map((skill) => (
                               <span key={skill} className="jd-skill rounded-full border border-ink/15 px-2.5 py-0.5 text-[13px] text-ink">{skill}</span>
@@ -911,31 +574,29 @@ export default function JobsPage() {
                               <span className="px-1 py-0.5 text-[13px] text-slate-600">+{job.skills.length - 5}</span>
                             )}
                           </div>
-                          )}
                           <p className="mt-2.5 tabular-nums text-ink">{formatSalaryRange(job.salaryMin, job.salaryMax, job.salary)}</p>
                           <p className="mt-1 text-sm text-slate-600 md:text-[0.9375rem]">
                             Nguồn: {externalSource.sourceName}
                           </p>
-                        </div>
+                        </div>}
 
                         {/* Match */}
                         <div>
-                          {job.semanticMatch ? (
+                          {isRecommended ? <RecommendationScore job={job} /> : job.semanticMatch ? (
                             <>
-                              <p className="text-[clamp(1.75rem,2vw,2.25rem)] font-light leading-none text-brand">{insufficientRequirements ? 'Chưa đủ dữ liệu' : `${displayedScore}%`}</p>
+                              <p className="text-[clamp(1.75rem,2vw,2.25rem)] font-light leading-none text-brand">{insufficientRequirements ? 'Chưa đủ dữ liệu' : `${job.match}%`}</p>
                               <div
                                 className="mt-3 h-0.5 w-full bg-ink/10"
                                 role={isRecommended ? 'progressbar' : undefined}
                                 aria-label={isRecommended ? 'Điểm phù hợp' : undefined}
-                                aria-valuenow={isRecommended ? displayedScore : undefined}
+                                aria-valuenow={isRecommended ? job.match : undefined}
                               >
-                                <div className="jd-bar h-full bg-brand" style={{ width: `${insufficientRequirements ? 0 : displayedScore}%` }} />
+                                <div className="jd-bar h-full bg-brand" style={{ width: `${insufficientRequirements ? 0 : job.match}%` }} />
                               </div>
                               <p className="mt-2 text-sm text-slate-600">
-                                {fit ? 'Độ phù hợp tổng hợp' : vectorMatch ? 'Độ tương đồng vị trí và kỹ năng' : recommendationMatch ? 'Độ bao phủ yêu cầu' : job.semanticMatch.evidenceReport?.verificationDeferred ? 'Độ bao phủ đã xác minh · còn yêu cầu chờ AI' : job.semanticMatch.evidenceReport ? 'Độ bao phủ yêu cầu bắt buộc' : quickMatch ? 'Đối chiếu yêu cầu' : <>Độ phù hợp · {job.match >= 85 ? 'Rất phù hợp'
+                                {vectorMatch ? 'Độ tương đồng vị trí và kỹ năng' : recommendationMatch ? 'Độ bao phủ yêu cầu' : job.semanticMatch.evidenceReport?.verificationDeferred ? 'Độ bao phủ đã xác minh · còn yêu cầu chờ AI' : job.semanticMatch.evidenceReport ? 'Độ bao phủ yêu cầu bắt buộc' : quickMatch ? 'Đối chiếu yêu cầu' : <>Độ phù hợp · {job.match >= 85 ? 'Rất phù hợp'
                                   : job.match >= 70 ? 'Phù hợp tốt' : job.match >= 50 ? 'Phù hợp một phần' : 'Cần bổ sung kỹ năng'}</>}
                               </p>
-                              {fit && <FitBreakdownList fit={fit} />}
                               {!vectorMatch && job.semanticMatch.recommendation && (
                                 <p className="mt-2 text-xs leading-5 text-slate-500">{job.semanticMatch.recommendation}</p>
                               )}
@@ -1076,30 +737,6 @@ export default function JobsPage() {
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-/** Kỹ năng đã có / còn thiếu so với tin tuyển dụng, lấy từ kết quả gợi ý việc làm của BE. */
-function RecommendationSkills({ matched, missing }: { matched: string[]; missing: string[] }) {
-  const LIMIT = 4;
-  const group = (label: string, skills: string[], chip: string) => skills.length > 0 && (
-    <div>
-      <p className="text-[13px] text-slate-600">{label} ({skills.length})</p>
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        {skills.slice(0, LIMIT).map((skill) => (
-          <span key={skill} className={`jd-skill rounded-full px-2.5 py-0.5 text-[13px] ${chip}`}>{skill}</span>
-        ))}
-        {skills.length > LIMIT && (
-          <span className="px-1 py-0.5 text-[13px] text-slate-600" title={skills.slice(LIMIT).join(', ')}>+{skills.length - LIMIT}</span>
-        )}
-      </div>
-    </div>
-  );
-  return (
-    <div className="space-y-2.5">
-      {group('Bạn đã có', matched, 'border border-brand/40 bg-brand-50 text-brand')}
-      {group('Còn thiếu', missing, 'border border-dashed border-ink/30 text-ink')}
     </div>
   );
 }

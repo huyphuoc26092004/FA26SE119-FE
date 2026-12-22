@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Download,
   Printer,
@@ -20,9 +21,10 @@ import type { ResumeTemplateAdmin } from '../../../types/resumeTemplate';
 import {
   renderTemplateWithSampleData,
 } from '../../../utils/resumeTemplatePreview';
-import { renderTemplateWithResume } from '../../../utils/resumeTemplateRender';
+import { needsServerTemplateRender, renderTemplateWithResume } from '../../../utils/resumeTemplateRender';
 import { templateKeywordLabels } from '../../../utils/templateMatching';
-import { exportResumeTemplateHtml } from '../../../services/resumeTemplateAdminService';
+import { exportResumeTemplateHtml, previewAdminResumeTemplate } from '../../../services/resumeTemplateAdminService';
+import { authErrorMessage } from '../../../services/authService';
 
 interface TemplatePreviewModalProps {
   template: ResumeTemplateAdmin | null;
@@ -42,14 +44,22 @@ export function TemplatePreviewModal({
   );
   const [viewMode, setViewMode] = useState<'sample' | 'blank' | 'raw'>('sample');
   const [zoom, setZoom] = useState<number>(0.85);
+  const serverRendered = Boolean(template && needsServerTemplateRender(template.html_content, template.css_content));
+  const preview = useQuery({
+    queryKey: ['saved-template-preview', template?.id, template?.html_content, template?.css_content, previewLanguage, viewMode],
+    queryFn: () => previewAdminResumeTemplate(template!.html_content, template!.css_content ?? '', previewLanguage, viewMode === 'sample'),
+    enabled: isOpen && serverRendered && viewMode !== 'raw',
+    retry: false,
+  });
 
   const renderedHtml = useMemo(() => {
     if (!template) return '';
+    if (serverRendered && viewMode !== 'raw') return '';
     if (viewMode === 'sample') return renderTemplateWithSampleData(template.html_content, previewLanguage);
     // Đúng như ứng viên thấy khi mới chọn mẫu: ô trống kèm chữ gợi ý.
     if (viewMode === 'blank') return renderTemplateWithResume(template.html_content, {}, { lang: previewLanguage, placeholders: true });
     return template.html_content;
-  }, [template, viewMode, previewLanguage]);
+  }, [template, viewMode, previewLanguage, serverRendered]);
 
   if (!isOpen || !template) return null;
 
@@ -263,14 +273,20 @@ export function TemplatePreviewModal({
               }}
               className="absolute top-0 rounded-xs bg-white shadow-[0_20px_50px_rgba(0,0,0,0.18),0_5px_15px_rgba(0,0,0,0.06)] ring-1 ring-slate-900/10"
             >
-              <iframe
+              {viewMode === 'raw' ? (
+                <pre className="whitespace-pre-wrap break-words p-5 text-xs">{renderedHtml}{template.css_content && `\n\n<style>\n${template.css_content}\n</style>`}</pre>
+              ) : serverRendered && !preview.data ? (
+                <p className="p-5 text-sm" role={preview.isError ? 'alert' : 'status'}>
+                  {preview.isError ? authErrorMessage(preview.error, 'Không thể dựng bản xem trước.') : 'Đang dựng bản xem trước…'}
+                </p>
+              ) : <iframe
                 id="preview-iframe"
                 title={template.name}
-                srcDoc={renderedHtml}
+                srcDoc={serverRendered ? preview.data?.html : renderedHtml}
                 sandbox="allow-same-origin allow-modals"
                 style={{ width: '794px', minHeight: '1123px', height: '100%' }}
                 className="block border-0 bg-white"
-              />
+              />}
             </div>
           </div>
         </div>

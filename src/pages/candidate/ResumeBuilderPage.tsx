@@ -1,6 +1,6 @@
-import { useDeferredValue, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Plus, X } from 'lucide-react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTasks';
 import {
@@ -13,7 +13,9 @@ import {
   getResumeTemplates,
   getGuestResumeTemplates,
   getLocalResumeTemplates,
+  previewResumeTemplate,
   updateResume,
+  usesServerTemplatePreview,
   type CvTemplate,
 } from '../../services/candidateService';
 import { toIsoDate, toLanguageCode } from '../../services/candidateMappers';
@@ -29,6 +31,7 @@ import type {
 } from '../../types/domain';
 import { ErrorState, Loading } from '../../components/ui';
 import { ResumePaper } from '../../components/resume/ResumePaper';
+import { TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
 import { useTranslation } from '../../i18n';
 import { AiSuggest, StepTipsPanel } from './resume-builder/BuilderAssist';
@@ -38,7 +41,12 @@ import { ProfileIdentityNotice } from '../../components/resume/ProfileIdentityNo
 import { ContactFields, emailError, phoneError } from './resume-builder/ContactFields';
 import { ResumePhotoField } from './resume-builder/ResumePhotoField';
 import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
+import { getDocumentTemplateFields, openResumeWord, previewPowerPoint, previewResumeWord, readResumeWordFields, saveResumeWord, type PdfEditFormat } from '../../services/resumeWordService';
+import { PowerPointFieldsForm } from './resume-builder/PowerPointFieldsForm';
+import { readJdReview, type JdReview } from './resume-builder/jdSkills';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
+
+const WordDocumentEditor = lazy(() => import('../../components/resume/EditableCvDocument'));
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -127,10 +135,11 @@ const copy = {
       addEducation: 'Thêm học vấn',
       skills: 'Kỹ năng',
       skillPh: 'React, TypeScript…',
+      gitSkillNote: 'Khi liệt kê Git, hãy ghi rõ GitHub hoặc GitLab nếu bạn đã dùng nền tảng đó để hệ thống đối chiếu đúng yêu cầu tuyển dụng.',
       add: 'Thêm',
       languages: 'Ngoại ngữ',
       langName: 'Ngôn ngữ',
-      langLevel: 'Trình độ',
+      langLevel: 'Chứng chỉ, điểm hoặc trình độ',
       langLevelPh: 'IELTS 7.0',
       addLanguage: 'Thêm ngoại ngữ',
       projectName: 'Tên dự án',
@@ -233,10 +242,11 @@ const copy = {
       addEducation: 'Add education',
       skills: 'Skills',
       skillPh: 'React, TypeScript…',
+      gitSkillNote: 'When listing Git, also name GitHub or GitLab if you have used it so your CV matches the right job requirements.',
       add: 'Add',
       languages: 'Languages',
       langName: 'Language',
-      langLevel: 'Level',
+      langLevel: 'Certificate, score or level',
       langLevelPh: 'IELTS 7.0',
       addLanguage: 'Add language',
       projectName: 'Project name',
@@ -298,13 +308,21 @@ const blankCv = (language: string): Partial<Resume> => ({
 const filled = (v?: string) => Boolean(v && v.trim());
 
 /** Bỏ các mục người dùng thêm nhưng để trống trước khi gửi lên backend. */
-function cleanCv(cv: Partial<Resume>): Partial<Resume> {
+function cleanCv(cv: Partial<Resume>, keepIndexedRows = false): Partial<Resume> {
+  const experienceHasContent = (e: WorkExperience) => [e.role, e.company, e.location, e.startDate, e.endDate, e.description, ...(e.highlights ?? [])].some(filled);
+  const educationHasContent = (e: EducationItem) => [e.school, e.degree, e.field, e.startDate, e.endDate, e.gpa, e.description, ...(e.highlights ?? [])].some(filled);
+  function cleanRows<T>(rows: T[] | undefined, hasContent: (row: T) => boolean) {
+    if (!rows || !keepIndexedRows) return rows?.filter(hasContent);
+    let end = rows.length;
+    while (end > 0 && !hasContent(rows[end - 1])) end -= 1;
+    return rows.slice(0, end);
+  }
   return {
     ...cv,
     email: cv.email?.trim(),
     phone: cv.phone?.trim(),
-    experience: cv.experience?.filter((e) => filled(e.role) || filled(e.company) || filled(e.description)),
-    education: cv.education?.filter((e) => filled(e.school) || filled(e.degree) || filled(e.field)),
+    experience: cleanRows(cv.experience, experienceHasContent),
+    education: cleanRows(cv.education, educationHasContent),
     projects: cv.projects?.filter((p) => filled(p.name) || filled(p.description)),
     certifications: cv.certifications?.filter((x) => filled(x.name)),
     awards: cv.awards?.filter((x) => filled(x.title)),
@@ -594,6 +612,20 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   // Mở từ trang Độ phù hợp CV: lưu xong quay lại đó để chấm lại.
   const [searchParams] = useSearchParams();
   const generationId = guest ? undefined : searchParams.get('generation') || undefined;
+  const location = useLocation();
+  const queuedWord = (location.state as { pendingWord?: { bytes: Blob; key: string } } | null)?.pendingWord;
+  const [wordDraft, setWordDraft] = useState<{ bytes: Blob; key: string } | undefined>(queuedWord);
+  const [editingWord, setEditingWord] = useState<Blob>();
+  const [loadingWord, setLoadingWord] = useState(false);
+  const [sawPowerPointTemplate, setSawPowerPointTemplate] = useState(false);
+  const [powerPointSlide, setPowerPointSlide] = useState(0);
+  const routeReview = (location.state as { jdSkillReview?: { sessionId: string; data: JdReview } } | null)?.jdSkillReview;
+  const jdReview = useMemo(() => {
+    if (!generationId) return undefined;
+    if (routeReview?.sessionId === generationId && routeReview.data) return routeReview.data;
+    const saved = readJdReview(generationId);
+    return saved?.needsConfirmation ? undefined : saved?.review;
+  }, [generationId, routeReview]);
   const targetJobId = !guest && !isEdit && !generationId ? searchParams.get('jobId') : null;
   const targetJobQuery = useQuery({
     queryKey: ['job', targetJobId],
@@ -627,7 +659,8 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const templatesQuery = useQuery({
     queryKey: guest ? ['resume-templates', 'guest'] : ['resume-templates'],
     queryFn: guest ? () => getGuestResumeTemplates().catch(getLocalResumeTemplates) : getResumeTemplates,
-    staleTime: 5 * 60_000,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: !guest && 'always',
   });
   const resumeQuery = useQuery({
     queryKey: ['resume', resumeId],
@@ -645,6 +678,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     isEdit || preparing ? null : { ...blankCv(isVietnamese ? 'Vietnamese' : 'English'), ...guest?.initialCv },
   );
   const [templateId, setTemplateId] = useState<string | undefined>(routeTemplateId);
+  const [lockedChoiceId, setLockedChoiceId] = useState<string>();
   const [step, setStep] = useState(0);
   const [openItem, setOpenItem] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'edit' | 'preview'>(isEdit && generationId ? 'preview' : 'edit');
@@ -665,10 +699,17 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   useEffect(() => {
     const seed = candidateQuery.data?.cv;
     if (seed && !draftCv) {
-      setCv({ ...blankCv(seed.language), ...seed, name: '' });
+      setCv({
+        ...blankCv(seed.language), ...seed, name: '',
+        ...(jdReview ? {
+          skills: jdReview.skills.map(({ name }) => name),
+          detailedSkills: jdReview.skills,
+          languages: jdReview.languages,
+        } : {}),
+      });
       setTemplateId(seed.templateId);
     }
-  }, [candidateQuery.data, draftCv]);
+  }, [candidateQuery.data, draftCv, jdReview]);
 
   useEffect(() => {
     const job = targetJobQuery.data;
@@ -689,7 +730,25 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const templates = useMemo(() => (guest ? (templatesQuery.data ?? []).slice(0, 1) : templatesQuery.data ?? []), [templatesQuery.data, guest]);
   const template: CvTemplate | undefined = templates.find((t) => t.id === (templateId ?? resumeQuery.data?.templateId))
-    ?? (generationId ? undefined : templates[0]);
+    ?? (generationId ? undefined : templates.find((t) => t.canUse) ?? templates[0]);
+  const lockedTemplate = !guest && template?.canUse === false;
+  const lockedChoice = templates.find((t) => t.id === lockedChoiceId && !t.canUse);
+  const needsDocumentFields = Boolean(!guest && !lockedTemplate && template?.hasWordDocument);
+  const documentFields = useQuery({
+    queryKey: ['document-template-fields', template?.id],
+    queryFn: () => getDocumentTemplateFields(template!.id),
+    enabled: needsDocumentFields,
+    retry: false,
+  });
+  const isPowerPointTemplate = needsDocumentFields && documentFields.data?.format === 'pptx';
+  const waitingForDocument = needsDocumentFields && !documentFields.isSuccess;
+  const keepIndexedRows = isPowerPointTemplate || sawPowerPointTemplate || Boolean(draftCv?.powerPointFormTemplateId);
+  useEffect(() => {
+    if (isPowerPointTemplate) setSawPowerPointTemplate(true);
+  }, [isPowerPointTemplate]);
+  useEffect(() => {
+    setPowerPointSlide(0);
+  }, [template?.id]);
 
   const cv = useMemo(() => draftCv && useProfileIdentity && account ? {
     ...draftCv,
@@ -701,17 +760,48 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const deferredCv = useDeferredValue(cv);
   const cvLang = cv?.language ? toLanguageCode(cv.language) : isVietnamese ? 'vi' : 'en';
   const c = copy[cvLang];
-  const previewHtml = useMemo(
+  const serverRendered = !isPowerPointTemplate && template != null && usesServerTemplatePreview(template);
+  const [previewDraft, setPreviewDraft] = useState<Partial<Resume>>();
+  useEffect(() => {
+    if ((!serverRendered && !isPowerPointTemplate) || !deferredCv) return;
+    const timeout = window.setTimeout(() => setPreviewDraft(cleanCv(deferredCv, keepIndexedRows)), 350);
+    return () => window.clearTimeout(timeout);
+  }, [serverRendered, isPowerPointTemplate, keepIndexedRows, deferredCv]);
+  const powerPointDocument = useQuery({
+    queryKey: ['candidate-pptx-document', template?.id, cvLang, previewDraft],
+    queryFn: () => previewResumeWord(template!.id, previewDraft!, cvLang),
+    enabled: isPowerPointTemplate && previewDraft != null,
+    gcTime: 0,
+    retry: false,
+  });
+  const powerPointPreview = useQuery({
+    queryKey: ['candidate-pptx-slide', powerPointDocument.dataUpdatedAt, powerPointSlide],
+    queryFn: () => previewPowerPoint(powerPointDocument.data!, powerPointSlide),
+    enabled: isPowerPointTemplate && powerPointDocument.isSuccess
+      && powerPointSlide < (documentFields.data?.slideCount ?? 0),
+    gcTime: 0,
+    retry: false,
+    placeholderData: (previous) => previous,
+  });
+  const serverPreview = useQuery({
+    queryKey: ['candidate-template-preview', Boolean(guest), template?.id, cvLang, previewDraft],
+    queryFn: () => previewResumeTemplate(template!.id, previewDraft!, cvLang, Boolean(guest)),
+    enabled: !lockedTemplate && serverRendered && previewDraft != null,
+    retry: false,
+    gcTime: 0,
+  });
+  const localPreviewHtml = useMemo(
     () =>
-      template && deferredCv
+      !lockedTemplate && !serverRendered && template && deferredCv
         ? renderTemplateWithResume(template.htmlContent, deferredCv, {
             lang: cvLang,
             namePlaceholder: c.namePlaceholder,
             placeholders: true,
           })
         : '',
-    [template, deferredCv, cvLang, c.namePlaceholder],
+    [lockedTemplate, serverRendered, template, deferredCv, cvLang, c.namePlaceholder],
   );
+  const previewHtml = serverRendered ? serverPreview.data?.html ?? '' : localPreviewHtml;
 
   if (templatesQuery.isLoading || (isEdit && resumeQuery.isLoading)) return <Loading />;
   if (generationQuery.isError || candidateQuery.isError) {
@@ -775,8 +865,44 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     .filter((field) => candidateQuery.data?.missing.includes(field) &&
       (field === 'summary' ? !cv.summary?.trim() : !cv[field]?.length));
 
+  const wordTemplate = template.hasWordDocument && (!isEdit || templateId === template.id || resumeQuery.data?.templateId === template.id);
+  const wordKey = wordTemplate ? template.id : "original";
+  const canOpenWord = !guest && !lockedTemplate && (wordTemplate || resumeQuery.data?.hasWordDocument || resumeQuery.data?.source === "UPLOAD");
+  const uploadedPdf = resumeQuery.data?.source === "UPLOAD" && resumeQuery.data.originalDocumentFormat === "pdf";
+  const openWord = async (fillAgain = false, format?: PdfEditFormat) => {
+    setNotice(null);
+    setLoadingWord(true);
+    try {
+      const draft = !fillAgain && wordDraft?.key === wordKey ? wordDraft.bytes : undefined;
+      const useSavedDocument = isEdit && !fillAgain && (!wordTemplate || resumeQuery.data?.templateId === template.id);
+      setEditingWord(draft ?? (useSavedDocument ? await openResumeWord(resumeId!, format) : await previewResumeWord(template.id, cv, cvLang)));
+    } catch (error) {
+      setNotice({ tone: "error", text: authErrorMessage(error, cvLang === "vi" ? "Không mở được tài liệu." : "Could not open the document.") });
+    } finally {
+      setLoadingWord(false);
+    }
+  };
+
+  const reviewWordFields = async () => {
+    if (!resumeId || !window.confirm(cvLang === "vi" ? "Đọc lại các mục CV từ tài liệu đã lưu? Hãy kiểm tra kết quả trước khi lưu CV." : "Read fields from the saved document? Review the results before saving the CV.")) return;
+    setLoadingWord(true);
+    try {
+      const data = await readResumeWordFields(resumeId);
+      setCv((previous) => ({
+        ...previous, position: data.position, summary: data.summary, skills: data.skills,
+        detailedSkills: data.detailedSkills, experience: data.experience, education: data.education,
+        projects: data.projects, certifications: data.certifications, languages: data.languages,
+      }));
+      setDirty(true);
+    } catch (error) {
+      setNotice({ tone: "error", text: authErrorMessage(error, c.loadError) });
+    } finally {
+      setLoadingWord(false);
+    }
+  };
+
   const save = async (asDraft: boolean, regenerate = false) => {
-    if (photoBusy) return;
+    if (photoBusy || lockedTemplate || waitingForDocument) return;
     if (guest) return guest.onRequireSignup();
     const generating = preparing || regenerate;
     if (generating && aiBusy) return;
@@ -795,7 +921,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
       setNotice({ tone: 'error', text: issue.message });
       return;
     }
-    const cleaned = cleanCv(cv);
+    const cleaned = cleanCv(cv, keepIndexedRows);
     const name =
       cleaned.name?.trim() ||
       [cleaned.position?.trim(), cleaned.fullName?.trim()].filter(Boolean).join(' – ') ||
@@ -804,6 +930,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
       ...cleaned,
       name,
       templateId: template.source === 'api' ? template.id : cleaned.templateId,
+      powerPointFormTemplateId: isPowerPointTemplate ? template.id : cleaned.powerPointFormTemplateId,
       status: asDraft ? 'Draft' : 'Ready',
     };
     setSaving(true);
@@ -811,6 +938,18 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     try {
       const saved = generating ? await generateMutation.mutateAsync({ data: payload, regenerate })
         : isEdit ? await updateResume(resumeId!, payload) : await createResume(payload);
+      const documentDraft = !isPowerPointTemplate && wordDraft?.key === wordKey ? wordDraft : undefined;
+      if (documentDraft) {
+        try {
+          await saveResumeWord(saved.id, documentDraft.bytes);
+          setWordDraft(undefined);
+        } catch (error) {
+          if (!isEdit) {
+            navigate("/candidate/resumes/" + saved.id + "/edit" + generationLink, { replace: true, state: { pendingWord: documentDraft } });
+          }
+          throw error;
+        }
+      }
       setDirty(false);
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
       queryClient.setQueryData(['resume', saved.id], saved);
@@ -988,6 +1127,22 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                   <Field label={f.start} value={e.startDate} error={dateError(e.startDate, cvLang)} placeholder={f.datePh} onChange={(v) => education.change(e.id, { startDate: v })} />
                   <Field label={f.end} value={e.endDate} error={endDateError(e.startDate,e.endDate, cvLang)} placeholder={f.datePh} onChange={(v) => education.change(e.id, { endDate: v })} />
                   <Field label={f.gpa} value={e.gpa} placeholder="3.5/4" onChange={(v) => education.change(e.id, { gpa: v })} />
+                  <div className="sm:col-span-2">
+                    <TextArea label={f.description} rows={5} value={e.description} onChange={(v) => education.change(e.id, { description: v })} />
+                    <AiSuggest
+                      guest={!!guest}
+                      lang={cvLang}
+                      onApply={(description) => education.change(e.id, { description })}
+                      params={() => ({
+                        resumeId,
+                        field: 'education',
+                        language: cvLang,
+                        title: e.school,
+                        subtitle: [e.degree, e.field].filter(Boolean).join(' · '),
+                        current: [e.description, ...(e.highlights ?? [])].filter(Boolean).join('\n'),
+                      })}
+                    />
+                  </div>
                 </ItemRow>
               ))}
             </ul>
@@ -1003,6 +1158,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
             </div>
             <SkillSuggestions suggestions={skillSuggestions} onAdd={(added) => update({ skills: dedupeSkills([...(cv.skills ?? []), ...added]) })} />
             <SkillLevelEditor skills={cv.skills ?? []} detailed={cv.detailedSkills} onChange={(detailedSkills) => update({ detailedSkills })} />
+            <p className="mt-2 text-[13px] text-slate-500">{f.gitSkillNote}</p>
             <p className="mt-10 text-[13px] text-slate-500">{f.languages}</p>
             <ul className="mt-2 border-t border-border">
               {languages.items.map((l) => (
@@ -1159,25 +1315,62 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
           ) : (
             dirty && <span className="hidden text-sm text-slate-500 sm:inline">{c.unsaved}</span>
           )}
-          {canRegenerate && <button type="button" onClick={() => save(false, true)} disabled={saving || photoBusy || aiBusy || missingIdentity} className={`${textLink} text-ink`}>
+          {canOpenWord && !isPowerPointTemplate && !waitingForDocument && (
+            <button type="button" onClick={() => void openWord()} disabled={saving || photoBusy || loadingWord} className={textLink + " text-ink"}>
+              {cvLang === "vi" ? "Chỉnh sửa tài liệu" : "Edit document"}
+            </button>
+          )}
+          {canOpenWord && uploadedPdf && !wordTemplate && (
+            <>
+              <button type="button" onClick={() => void openWord(false, "docx")} disabled={saving || photoBusy || loadingWord} className={textLink}>
+                {cvLang === "vi" ? "Mở dưới dạng Word" : "Open as Word"}
+              </button>
+              <button type="button" onClick={() => void openWord(false, "pptx")} disabled={saving || photoBusy || loadingWord} className={textLink}>
+                {cvLang === "vi" ? "Mở dưới dạng PowerPoint" : "Open as PowerPoint"}
+              </button>
+            </>
+          )}
+          {canOpenWord && !isPowerPointTemplate && !waitingForDocument && wordTemplate && (isEdit || wordDraft?.key === wordKey) && (
+            <button type="button" onClick={() => void openWord(true)} disabled={saving || photoBusy || loadingWord} className={textLink + " text-ink"}>
+              {cvLang === "vi" ? "Điền lại tài liệu từ form" : "Refill document from form"}
+            </button>
+          )}
+          {canOpenWord && !isPowerPointTemplate && !waitingForDocument && isEdit && !wordDraft && (
+            <button type="button" onClick={() => void reviewWordFields()} disabled={saving || loadingWord} className={textLink + " text-ink"}>
+              {cvLang === "vi" ? "Đọc lại từ tài liệu" : "Read fields from document"}
+            </button>
+          )}
+          {canRegenerate && <button type="button" onClick={() => save(false, true)} disabled={lockedTemplate || saving || photoBusy || aiBusy || missingIdentity} className={`${textLink} text-ink`}>
             {cvLang === 'vi' ? 'Tạo lại bằng AI' : 'Regenerate with AI'}
           </button>}
-          {!preparing && <button type="button" onClick={() => save(true)} disabled={saving || photoBusy || missingIdentity} className={`${textLink} text-ink`}>
+          {!preparing && <button type="button" onClick={() => save(true)} disabled={lockedTemplate || waitingForDocument || saving || photoBusy || missingIdentity} className={`${textLink} text-ink`}>
             {c.saveDraft}
           </button>}
-          <button type="button" onClick={() => save(false)} disabled={saving || photoBusy || missingIdentity || (preparing && aiBusy)} className={primaryButton}>
+          <button type="button" onClick={() => save(false)} disabled={lockedTemplate || waitingForDocument || saving || photoBusy || missingIdentity || (preparing && aiBusy)} className={primaryButton}>
             {generateMutation.isPending ? generatingLabel : preparing ? generateLabel : saving ? c.saving : c.save}
           </button>
         </div>
         )}
       </div>
-      <ProfileIdentityNotice
-        className="mt-4"
+      {editingWord && <Suspense fallback={<p role="status">{cvLang === "vi" ? "Đang tải trình chỉnh sửa…" : "Loading editor…"}</p>}>
+        <WordDocumentEditor title={cv.name || "CV"} word={editingWord}
+          onClose={() => setEditingWord(undefined)} onSave={async (bytes) => {
+            if (isEdit && (!wordTemplate || resumeQuery.data?.templateId === template.id)) {
+              await saveResumeWord(resumeId!, bytes);
+              setWordDraft(undefined);
+            } else {
+              setWordDraft({ bytes, key: wordKey });
+              setDirty(true);
+              setNotice({ tone: "ok", text: cvLang === "vi" ? "Đã giữ tài liệu trong bản nháp. Lưu CV để lưu lên hệ thống." : "Document changes are staged. Save the CV to store them." });
+            }
+          }} />
+      </Suspense>}
+      <ProfileIdentityNotice        className="mt-4"
         missing={missingIdentityNames}
         lang={cvLang}
         action={cvLang === 'vi' ? (preparing ? 'tạo CV theo JD' : 'lưu CV') : (preparing ? 'generate this CV' : 'save this CV')}
       />
-      {preparing && <div className="mt-4 space-y-2 rounded-lg border border-border bg-surface p-4 text-sm text-slate-700">
+      {preparing && !isPowerPointTemplate && !waitingForDocument && <div className="mt-4 space-y-2 rounded-lg border border-border bg-surface p-4 text-sm text-slate-700">
         <p>{cvLang === 'vi'
           ? 'Nhập những thông tin bạn có về kinh nghiệm, học vấn, kỹ năng, dự án, chứng chỉ, giải thưởng và ngoại ngữ. Vị trí ứng tuyển lấy từ JD. Thông tin liên hệ lấy từ hồ sơ cá nhân. AI sẽ viết phần Giới thiệu bản thân và sắp xếp nội dung từ thông tin bạn nhập. Bạn có thể chỉnh sửa bản nháp trước khi lưu.'
           : 'Enter any experience, education, skills, projects, certifications, awards and languages you have. The job title comes from the JD. Contact details come from your personal profile. AI will draft your professional summary and organize your entries. You can edit the draft before saving.'}</p>
@@ -1236,6 +1429,21 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
             </div>
           </div>
 
+          {waitingForDocument ? (
+            <div className="mt-8">
+              {documentFields.isError ? <>
+                <p role="alert" className="text-sm text-danger">{cvLang === 'vi' ? 'Không đọc được các trường của mẫu.' : 'Could not load the template fields.'}</p>
+                <button type="button" className={textLink} onClick={() => void documentFields.refetch()}>{cvLang === 'vi' ? 'Thử lại' : 'Retry'}</button>
+              </> : <Loading />}
+            </div>
+          ) : isPowerPointTemplate ? (
+            <div className="mt-8 space-y-4">
+              <h2 className="text-xl text-ink">{cvLang === 'vi' ? 'Thông tin theo mẫu' : 'Template fields'}</h2>
+              {documentFields.data!.fields.length ? <PowerPointFieldsForm fields={documentFields.data!.fields} cv={cv}
+                templateId={template.id} vi={cvLang === 'vi'} lockIdentity={lockIdentity} update={update} />
+                : <p className="text-sm text-slate-600">{cvLang === 'vi' ? 'Mẫu chưa có trường để điền.' : 'This template has no fillable fields.'}</p>}
+            </div>
+          ) : <>
           {/* Completeness */}
           <div className="mt-8">
             <div className="flex items-baseline justify-between text-sm">
@@ -1312,7 +1520,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
               <span />
             )}
             {isLast ? (
-              <button type="button" onClick={() => save(false)} disabled={saving || photoBusy || missingIdentity || (preparing && aiBusy)} className={primaryButton}>
+              <button type="button" onClick={() => save(false)} disabled={lockedTemplate || saving || photoBusy || missingIdentity || (preparing && aiBusy)} className={primaryButton}>
                 {guest ? c.guestSave : generateMutation.isPending ? generatingLabel : preparing ? generateLabel : saving ? c.saving : c.finish}
               </button>
             ) : (
@@ -1327,6 +1535,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
               </button>
             )}
           </div>
+          </>}
         </section>
 
         {/* Live preview */}
@@ -1348,7 +1557,13 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 <select
                   value={template.id}
                   onChange={(e) => {
-                    setTemplateId(e.target.value);
+                    const selected = templates.find((t) => t.id === e.target.value);
+                    if (!selected?.canUse) {
+                      setLockedChoiceId(e.target.value);
+                      return;
+                    }
+                    setLockedChoiceId(undefined);
+                    setTemplateId(selected.id);
                     setDirty(true);
                   }}
                   aria-label={c.changeTemplate}
@@ -1356,13 +1571,20 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 >
                   {templates.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.name}
+                      {t.requiresPaidPlan ? '👑 ' : ''}{t.name}
                     </option>
                   ))}
                 </select>
                 )}
               </label>
-              <span className="text-sm tabular-nums text-slate-500">{c.pages(pageCount)}</span>
+              {!guest && template.requiresPaidPlan && <TemplatePlanBadge vi={cvLang === 'vi'} />}
+              {isPowerPointTemplate ? (
+                <label className="flex items-center gap-2 text-sm text-slate-600">Slide
+                  <select value={powerPointSlide} onChange={(event) => setPowerPointSlide(Number(event.target.value))} className="rounded-md border border-border px-2 py-1">
+                    {Array.from({ length: documentFields.data?.slideCount ?? 0 }, (_, index) => <option key={index} value={index}>{index + 1}</option>)}
+                  </select>
+                </label>
+              ) : <span className="text-sm tabular-nums text-slate-500">{c.pages(pageCount)}</span>}
             </div>
             {template.source === 'local' && !guest && (
               <p className="mt-3 text-[13px] leading-6 text-slate-600">
@@ -1374,9 +1596,22 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 className={`mx-auto max-w-[794px] shadow-[0_1px_2px_rgba(23,32,28,0.08)] ${guest ? 'select-none print:hidden [&_iframe]:pointer-events-none' : ''}`}
                 onContextMenu={guest ? (e) => e.preventDefault() : undefined}
               >
-                <ResumePaper html={previewHtml} title={c.preview} showPageBreaks onPageCount={setPageCount} />
+                {lockedTemplate ? (
+                  <TemplatePlanNotice template={template} vi={cvLang === 'vi'} />
+                ) : waitingForDocument ? <Loading />
+                : isPowerPointTemplate ? (
+                  powerPointPreview.data ? <img className="mx-auto block w-full bg-white" src={powerPointPreview.data.image} alt={`Slide ${powerPointSlide + 1}`} />
+                    : <p className="bg-white p-5 text-sm" role={powerPointPreview.isError || powerPointDocument.isError ? 'alert' : 'status'}>
+                      {powerPointPreview.isError || powerPointDocument.isError ? c.loadError : c.preview}
+                    </p>
+                ) : serverRendered && !previewHtml ? (
+                  <p className="bg-white p-5 text-sm" role={serverPreview.isError ? 'alert' : 'status'}>
+                    {serverPreview.isError ? authErrorMessage(serverPreview.error, c.loadError) : c.preview}
+                  </p>
+                ) : <ResumePaper html={previewHtml} title={c.preview} showPageBreaks onPageCount={setPageCount} />}
               </div>
             </div>
+            {!lockedTemplate && lockedChoice && <TemplatePlanNotice template={lockedChoice} vi={cvLang === 'vi'} />}
           </div>
         </aside>
       </div>

@@ -67,6 +67,7 @@ export interface EducationItem {
   startDate: string;
   endDate: string;
   gpa?: string;
+  description?: string;
   highlights?: string[];
 }
 
@@ -150,6 +151,10 @@ export interface Resume {
   atsScoreAvailable?: boolean;
   status: 'Draft' | 'Processing' | 'Ready' | 'Needs Review';
   source?: string;
+  hasWordDocument?: boolean;
+  originalDocumentFormat?: string;
+  powerPointFields?: Record<string, Record<string, string>>;
+  powerPointFormTemplateId?: string;
   isDefault?: boolean;
   /** Mẫu CV (resume_templates.id) dùng để hiển thị. */
   templateId?: string;
@@ -268,6 +273,13 @@ export interface SemanticMatchingDetail {
   extractionStatus?: string;
   unverifiedRequirements?: number;
   scoreKind?: string;
+  recommendationBreakdown?: {
+    skillWeight: number;
+    positionWeight: number;
+    matchedSkillCount: number;
+    totalSkillCount: number;
+    positionScore: number | null;
+  };
   catalogVersion?: string;
   experienceStatus?: 'MATCHED' | 'INSUFFICIENT' | 'UNVERIFIED' | 'NOT_SPECIFIED';
   candidateYears?: number;
@@ -307,6 +319,7 @@ export interface Job {
   type: string;
   experienceLevel?: 'Fresher' | 'Junior' | 'Middle' | 'Senior' | 'Lead';
   skills: string[];
+  requiredSkills?: string[];
   match: number;
   posted: string;
   postedAt?: string;

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { lazy, Suspense, useState, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
@@ -11,13 +11,13 @@ import { useTranslation } from '../../i18n';
 import { normalizeDob } from '../../services/cvPersonalInfo';
 import { missingIdentity, useCvIdentity } from '../../services/cvIdentity';
 import { ProfileIdentityNotice } from '../../components/resume/ProfileIdentityNotice';
+import { openResumeWord, readResumeWordFields, saveResumeWord, type PdfEditFormat } from '../../services/resumeWordService';
 import { formatDob } from '../../utils/resumeTemplateRender';
 import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
 import { AiSuggest } from './resume-builder/BuilderAssist';
 
-/** Chỉ nhận CV dạng PDF hoặc DOCX (định dạng nhà tuyển dụng nhận phổ biến). */
-const ACCEPTED_CV = /\.(pdf|docx)$/i;
+const ACCEPTED_CV = /\.(pdf|docx|pptx)$/i;
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -27,11 +27,11 @@ const copy = {
     headline: 'Có sẵn CV rồi.',
     headlineAccent: 'Trích xuất thông tin để kiểm tra.',
     intro:
-      'Tải lên file PDF hoặc DOCX. AI tự trích xuất thông tin và chấm điểm ATS, bạn chỉ cần kiểm tra lại.',
+      'Tải lên PDF, DOCX hoặc PPTX để trích xuất thông tin CV và kiểm tra lại trước khi lưu.',
     choose: 'Chọn file CV từ máy của bạn',
     dropHint: 'hoặc kéo thả file vào đây',
-    formats: 'Chỉ nhận PDF hoặc DOCX · tối đa 10 MB',
-    wrongFormat: 'Chỉ nhận file CV dạng PDF hoặc DOCX.',
+    formats: 'PDF, DOCX hoặc PPTX · tối đa 10 MB',
+    wrongFormat: 'Chỉ nhận file CV dạng PDF, DOCX hoặc PPTX.',
     dob: 'Ngày sinh',
     syncNote: 'Họ tên, ngày sinh, số điện thoại và email lấy từ hồ sơ cá nhân và đã được đối chiếu với tệp CV. Muốn đổi, hãy sửa trong hồ sơ cá nhân.',
     convert: 'Lưu và chuyển sang mẫu của hệ thống',
@@ -94,11 +94,11 @@ const copy = {
     headline: 'Already have a CV?',
     headlineAccent: 'Extract the details for review.',
     intro:
-      'Upload a PDF or DOCX file. AI extracts the details and scores it for ATS — you only need to review.',
+      'Upload a PDF, DOCX, or PPTX to extract your CV details and review them before saving.',
     choose: 'Choose a CV file from your computer',
     dropHint: 'or drag and drop it here',
-    formats: 'PDF or DOCX only · up to 10 MB',
-    wrongFormat: 'Only PDF or DOCX CV files are accepted.',
+    formats: 'PDF, DOCX, or PPTX · up to 10 MB',
+    wrongFormat: 'Only PDF, DOCX, or PPTX CV files are accepted.',
     dob: 'Date of birth',
     syncNote: 'Full name, date of birth, phone and email come from your personal profile and were checked against the CV file. Edit them in your personal profile.',
     convert: 'Save and switch to a system template',
@@ -214,6 +214,8 @@ function SectionHead({
   );
 }
 
+const WordDocumentEditor = lazy(() => import('../../components/resume/EditableCvDocument'));
+
 export default function UploadResumePage() {
   const { t, isVietnamese } = useTranslation();
   const c = isVietnamese ? copy.vi : copy.en;
@@ -234,6 +236,16 @@ export default function UploadResumePage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [newSkillInput, setNewSkillInput] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [word, setWord] = useState<Blob>();
+  const wordQuery = useMutation({
+    mutationFn: ({ id, format }: { id: string; format?: PdfEditFormat }) => openResumeWord(id, format),
+    onSuccess: setWord,
+  });
+  const [wordSaved, setWordSaved] = useState(false);
+  const reviewWord = useMutation({
+    mutationFn: readResumeWordFields,
+    onSuccess: (parsed) => setExtractedData((previous) => ({ ...parsed, extractedMeta: previous.extractedMeta })),
+  });
 
   // Handle file selection
   // BE đối chiếu họ tên, ngày sinh, SĐT, email trong tệp với hồ sơ cá nhân; hồ sơ thiếu thì từ chối tải lên.
@@ -242,6 +254,9 @@ export default function UploadResumePage() {
   const [afterSave, setAfterSave] = useState<'details' | 'template'>('details');
 
   const handleStartParsing = async (file: File) => {
+    setWordSaved(false);
+    wordQuery.reset();
+    reviewWord.reset();
     if (!ACCEPTED_CV.test(file.name)) {
       setUploadError(c.wrongFormat);
       return;
@@ -445,7 +460,7 @@ export default function UploadResumePage() {
               type="file"
               ref={fileInputRef}
               onChange={handleFileInputChange}
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              accept=".pdf,.docx,.pptx"
               className="hidden"
             />
             <p className="text-[clamp(1.25rem,2vw,1.5rem)] font-normal tracking-[-0.01em] text-ink">
@@ -521,7 +536,30 @@ export default function UploadResumePage() {
       {/* STEP 3: REVIEW AND EDIT EXTRACTED INFORMATION */}
       {flowState === 'review' && (
         <form onSubmit={handleConfirmAndSave} className="mt-[clamp(1.75rem,3.5vw,2.5rem)]">
+          {word && extractedData.id && <Suspense fallback={<p role="status">Word…</p>}>
+            <WordDocumentEditor word={word} title={selectedFileName} onClose={() => setWord(undefined)}
+              onSave={async (bytes) => { await saveResumeWord(extractedData.id!, bytes); setWordSaved(true); }} />
+          </Suspense>}
+          {reviewWord.isError && <p role="alert" className="mb-3 text-sm text-danger">{authErrorMessage(reviewWord.error, c.uploadFailed)}</p>}
+          {wordSaved && <div className="mb-3 text-sm text-slate-600">
+            {isVietnamese ? "Đã lưu tài liệu chỉnh sửa. Bạn có thể đọc lại thông tin trước khi lưu CV." : "Edited document saved. You can read its fields again before saving the CV."}
+            {extractedData.id && <button type="button" className={textLink + " ml-2"} disabled={reviewWord.isPending}
+              onClick={() => reviewWord.mutate(extractedData.id!)}>{isVietnamese ? "Đọc lại từ tài liệu" : "Read fields from document"}</button>}
+          </div>}
+          {wordQuery.isError && <p role="alert" className="mb-3 text-sm text-danger">{authErrorMessage(wordQuery.error, isVietnamese ? "Không mở được tài liệu." : "Could not open the document.")}</p>}
           <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
+            {extractedData.id && (/\.pdf$/i.test(selectedFileName) ? (
+              <div className="flex flex-wrap items-center gap-3" aria-label={isVietnamese ? "Định dạng để chỉnh sửa PDF" : "PDF editing format"}>
+                <button type="button" className={textLink + " text-ink"} disabled={wordQuery.isPending || saveCvMutation.isPending}
+                  onClick={() => wordQuery.mutate({ id: extractedData.id!, format: 'docx' })}>{isVietnamese ? 'Chuyển sang Word' : 'Convert to Word'}</button>
+                <button type="button" className={textLink + " text-ink"} disabled={wordQuery.isPending || saveCvMutation.isPending}
+                  onClick={() => wordQuery.mutate({ id: extractedData.id!, format: 'pptx' })}>{isVietnamese ? 'Chuyển sang PowerPoint' : 'Convert to PowerPoint'}</button>
+              </div>
+            ) : <button type="button" className={textLink + " text-ink"}
+              disabled={wordQuery.isPending || saveCvMutation.isPending} onClick={() => wordQuery.mutate({ id: extractedData.id! })}>
+              {/\.pptx$/i.test(selectedFileName) ? (isVietnamese ? 'Chỉnh sửa PowerPoint' : 'Edit PowerPoint') : (isVietnamese ? 'Chỉnh sửa Word' : 'Edit Word')}
+            </button>)}
+            {wordQuery.isPending && <span role="status" className="text-sm">{isVietnamese ? 'Đang mở tài liệu…' : 'Opening document…'}</span>}
             <button type="submit" value="details" className={primaryButton} disabled={saveCvMutation.isPending || photoBusy}>
               {saveCvMutation.isPending ? t('resumes.saving') : t('resumes.confirmAndSave')}
               <ArrowRight size={16} aria-hidden="true" />

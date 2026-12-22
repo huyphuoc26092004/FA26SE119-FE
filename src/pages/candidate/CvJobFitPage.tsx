@@ -28,6 +28,7 @@ import { ExperienceFit } from '../../components/jobs/ExperienceFit';
 import { sameSkill } from '../../utils/skillTools';
 import { ScoreBreakdownDialog } from '../../components/jobs/ScoreBreakdownDialog';
 import { formatGain, skillGainPoints } from '../../utils/atsGain';
+import { WorkflowGuide } from '../../components/common/WorkflowGuide';
 
 const copy = {
   vi: {
@@ -802,17 +803,7 @@ export default function CvJobFitPage() {
           {c.workingBody}
         </p>
       ) : !fitResult ? (
-        <section className="mt-10 border-t border-slate-400 pt-6">
-          <p className="text-[15px] leading-7 text-ink">{c.idleBody}</p>
-          <ol className="mt-4 grid sm:grid-cols-2 lg:grid-cols-4">
-            {c.idleSteps.map((step, i) => (
-              <li key={step} className={`border-b border-border py-4 pr-4 ${i > 0 ? 'lg:border-l lg:pl-5' : ''} ${i % 2 === 1 ? 'sm:border-l sm:pl-5 lg:pl-5' : ''}`}>
-                <span className="text-xs tabular-nums text-slate-500">{String(i + 1).padStart(2, '0')}</span>
-                <span className="mt-1 block text-[15px] text-slate-700">{step}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
+        <WorkflowGuide title={c.idleBody} steps={c.idleSteps} />
       ) : (
         <div className={`transition-opacity ${runningThisPair ? 'opacity-50' : ''}`}>
           {/* 01 Điểm phù hợp */}

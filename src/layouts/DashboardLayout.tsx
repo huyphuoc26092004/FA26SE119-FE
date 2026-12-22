@@ -56,7 +56,7 @@ export function DashboardLayout({ nav, area }: { nav: NavItem[]; area: string })
   const [collapsed, toggleCollapsed] = useSidebarCollapsed('ccv.sidebar.collapsed');
   /** Ẩn phần tử khi sidebar thu gọn (desktop). */
   const full = collapsed ? 'lg:hidden' : '';
-  const { user, logout } = useAuthStore();
+  const { user, role, logout } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
   const { t, isVietnamese, toggleLanguage } = useTranslation();
@@ -382,7 +382,7 @@ export function DashboardLayout({ nav, area }: { nav: NavItem[]; area: string })
         </div>
       </aside>
 
-      <div className="min-h-[var(--vh100)] min-w-0">
+      <div className="flex min-h-[var(--vh100)] min-w-0 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-canvas px-4 sm:px-5 lg:hidden">
           <button
             type="button"
@@ -400,10 +400,12 @@ export function DashboardLayout({ nav, area }: { nav: NavItem[]; area: string })
           <span className="ml-auto truncate text-[13px] text-slate-600">{areaLabel}</span>
         </header>
 
-        <main className="mx-auto w-full max-w-[1680px] px-5 py-8 md:px-8 lg:px-[clamp(2rem,4vw,5rem)] lg:py-10">
+        <main className="mx-auto w-full max-w-[1680px] flex-1 px-5 pt-8 md:px-8 lg:px-[clamp(2rem,4vw,5rem)] lg:pt-10">
           <Outlet />
-          <SiteFooter variant="workspace" role={user?.role} />
         </main>
+        <div className="mx-auto w-full max-w-[1680px] px-5 md:px-8 lg:px-[clamp(2rem,4vw,5rem)]">
+          <SiteFooter variant="workspace" role={role} />
+        </div>
       </div>
     </div>
   );

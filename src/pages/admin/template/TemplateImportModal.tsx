@@ -16,11 +16,12 @@ import {
 } from '../../../components/admin/AdminKit';
 import type { TemplateImportResponse, TemplateLanguage } from '../../../types/resumeTemplate';
 import { importResumeTemplateDocument } from '../../../services/resumeTemplateAdminService';
+import { authErrorMessage } from '../../../services/authService';
 
 interface TemplateImportModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onApplyDraft: (htmlContent: string, suggestedName: string) => void;
+  onApplyDraft: (draft: TemplateImportResponse, suggestedName: string, language: TemplateLanguage) => void;
 }
 
 export function TemplateImportModal({
@@ -33,6 +34,7 @@ export function TemplateImportModal({
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<TemplateImportResponse | null>(null);
+  const [importLanguage, setImportLanguage] = useState<TemplateLanguage>('vi');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -67,10 +69,11 @@ export function TemplateImportModal({
       setIsProcessing(true);
       setError(null);
       const res = await importResumeTemplateDocument(file, language);
+      setImportLanguage(language);
       setImportResult(res);
     } catch (err: unknown) {
       setError(
-        err instanceof Error ? err.message : 'Không thể chuyển đổi tài liệu. Vui lòng kiểm tra lại định dạng file.'
+        authErrorMessage(err, 'Không thể chuyển đổi tài liệu. Vui lòng kiểm tra lại định dạng file.')
       );
     } finally {
       setIsProcessing(false);
@@ -83,14 +86,13 @@ export function TemplateImportModal({
       .replace(/\.[^/.]+$/, '')
       .replace(/[_-]+/g, ' ')
       .trim();
-    onApplyDraft(importResult.html_content, baseName);
+    onApplyDraft(importResult, baseName, importLanguage);
     onClose();
   };
 
   return (
     <Modal
-      title="Nhập mẫu CV từ tài liệu"
-      eyebrow="Tự động trích xuất cấu trúc HTML & CSS"
+      title="Nhập bố cục HTML từ tài liệu"
       onClose={onClose}
       width="max-w-3xl"
       footer={
@@ -131,6 +133,7 @@ export function TemplateImportModal({
       }
     >
       <div className="space-y-6">
+        <p className="text-sm leading-6 text-slate-600">Tạo bản nháp HTML/CSS từ tài liệu để chỉnh bố cục và gắn các trường CV trên web. Mẫu được lưu dưới dạng HTML.</p>
         {/* Step 1: Upload box */}
         {!importResult && (
           <>
