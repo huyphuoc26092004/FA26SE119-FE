@@ -8,7 +8,8 @@ import { JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
 import { rankTemplatesForJob, templateCategories, type TemplateCategory } from '../../utils/templateMatching';
 import { ErrorState, Loading } from '../../components/ui';
 import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
-import { TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
+import { previewResumeWord, sampleDocumentResume } from '../../services/resumeWordService';
+import { TemplateLockBadge, TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { useTranslation } from '../../i18n';
 
 // Short page-only strings that have no i18n key yet.
@@ -326,7 +327,8 @@ function ResumeTemplateCatalog() {
                     <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{c.jdBadge}</span>
                   )}
                   <div className="overflow-hidden">
-                    <ResumeTemplateThumbnail {...template} audience="candidate" loadSample={() => getResumeTemplateSample(template.id)} />
+                    <ResumeTemplateThumbnail {...template} audience="candidate" loadSample={() => getResumeTemplateSample(template.id)}
+                      loadDocument={() => previewResumeWord(template.id, sampleDocumentResume(template.language), template.language)} />
                   </div>
                   <span className="pointer-events-none absolute inset-x-4 bottom-4 inline-flex translate-y-2 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white opacity-0 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
                     {template.canUse ? c.use : c.plansRequired}
@@ -336,7 +338,7 @@ function ResumeTemplateCatalog() {
                 <div className="mt-4 flex items-baseline gap-3">
                   <div className="min-w-0">
                     <p className="text-[15px] font-medium leading-6 text-ink group-hover:text-brand">{template.name}</p>
-                    {template.requiresPaidPlan && <TemplatePlanBadge vi={isVietnamese} />}
+                    {template.canUse ? template.requiresPaidPlan && <TemplatePlanBadge vi={isVietnamese} /> : <TemplateLockBadge template={template} vi={isVietnamese} />}
                     {index < 3 && template.usageCount > 0 && <p className="mt-1 text-sm text-brand">{c.popular}</p>}
                     <p className="mt-1 text-sm text-slate-500">
                       {[template.careerPath, template.language === 'en' ? 'English' : 'Tiếng Việt'].filter(Boolean).join(' · ')}

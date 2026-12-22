@@ -180,6 +180,9 @@ export function authErrorMessage(error: unknown, fallback: string): string {
       return 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.';
     if (data?.errors?.length) return data.errors.join('\n');
     if (data?.detail) return translateDetail(data.detail);
+    // No readable body (e.g. a bare 500): axios' own "Request failed with status code …" is English and
+    // meaningless to users, so show the caller's message instead.
+    return fallback;
   }
   return error instanceof Error ? error.message : fallback;
 }

@@ -658,6 +658,8 @@ export function templateTierCodes(template: Pick<ResumeTemplateAdmin, 'allowed_t
 export interface TemplateTierOption {
   code: string;
   name: string;
+  /** Monthly price; missing for the built-in fallback list. */
+  price?: number;
 }
 
 /** Gói có thể gán cho mẫu CV: BE chỉ nhận tier_code của gói SUBSCRIPTION (không nhận gói nạp token). */
@@ -666,8 +668,14 @@ export async function getTemplateTierOptions(): Promise<TemplateTierOption[]> {
     const { data } = await apiClient.get<Array<Record<string, unknown>>>('/subscriptions/tiers');
     const options = (Array.isArray(data) ? data : [])
       .filter((t) => String(t.tier_type ?? t.tierType ?? 'SUBSCRIPTION') === 'SUBSCRIPTION')
-      .map((t) => ({ code: String(t.tier_code ?? t.tierCode ?? '').toUpperCase(), name: String(t.display_name ?? t.displayName ?? t.tier_code ?? '') }))
-      .filter((t) => t.code);
+      .map((t) => ({
+        code: String(t.tier_code ?? t.tierCode ?? '').toUpperCase(),
+        name: String(t.display_name ?? t.displayName ?? t.tier_code ?? ''),
+        price: Number(t.price_monthly ?? t.priceMonthly ?? NaN),
+      }))
+      .filter((t) => t.code)
+      // Cheapest plan first, so the checkboxes read Free → Basic → Pro.
+      .sort((a, b) => (Number.isFinite(a.price) ? a.price : Infinity) - (Number.isFinite(b.price) ? b.price : Infinity));
     if (options.length) return options;
   } catch {
     // Dùng danh sách mặc định của BE bên dưới.

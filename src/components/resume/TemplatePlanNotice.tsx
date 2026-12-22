@@ -20,3 +20,12 @@ export function TemplatePlanBadge({ vi }: { vi: boolean }) {
     <span aria-hidden="true">👑</span> {vi ? 'Gói trả phí' : 'Paid plan'}
   </span>;
 }
+
+/** Shown on a template the candidate's current plan cannot use (paid or not). */
+export function TemplateLockBadge({ template, vi }: { template: CvTemplate; vi: boolean }) {
+  if (template.canUse) return null;
+  if (template.requiresPaidPlan) return <TemplatePlanBadge vi={vi} />;
+  return <span className="text-xs text-slate-600" title={vi ? 'Mẫu không thuộc gói hiện tại' : 'Not included in your plan'}>
+    <span aria-hidden="true">🔒</span> {vi ? 'Không thuộc gói của bạn' : 'Not in your plan'}
+  </span>;
+}

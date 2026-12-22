@@ -109,3 +109,30 @@ export function downloadWord(word: Blob, name: string) {
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Sample candidate used to show what a Word/PowerPoint template looks like once filled. */
+export function sampleDocumentResume(language: 'vi' | 'en'): Partial<Resume> {
+  const vi = language === 'vi';
+  return {
+    fullName: vi ? 'Nguyễn Văn An' : 'Alex Morgan',
+    position: vi ? 'Kỹ sư phần mềm' : 'Software Engineer',
+    email: 'an.nguyen@example.com',
+    phone: '0912 345 678',
+    location: vi ? 'TP. Hồ Chí Minh' : 'Ho Chi Minh City',
+    linkedin: 'linkedin.com/in/an-nguyen',
+    dob: '15/08/1998',
+    summary: vi
+      ? 'Kỹ sư phần mềm 5 năm kinh nghiệm xây dựng ứng dụng web với React và Spring Boot.'
+      : 'Software engineer with 5 years of experience building web apps with React and Spring Boot.',
+    experience: [{
+      id: 'sample-exp', role: vi ? 'Kỹ sư phần mềm' : 'Software Engineer', company: 'Nexus Tech',
+      startDate: '03/2021', endDate: vi ? 'Hiện tại' : 'Present', isCurrent: true,
+      description: vi ? 'Phát triển và tối ưu hệ thống thanh toán, giảm 40% lỗi production.' : 'Built and tuned the payment system, cutting production bugs by 40%.',
+    }],
+    education: [{
+      id: 'sample-edu', school: vi ? 'Đại học Bách Khoa TP.HCM' : 'Ho Chi Minh City University of Technology',
+      degree: vi ? 'Kỹ sư' : 'B.Eng.', field: vi ? 'Khoa học máy tính' : 'Computer Science', startDate: '2016', endDate: '2020',
+    }],
+    skills: ['React', 'TypeScript', 'Spring Boot', 'PostgreSQL', 'Docker'],
+  };
+}
