@@ -126,7 +126,6 @@ const knownMessages: Record<string, string> = {
     'Backend đang tắt AI (AI_ENABLED=false). Bật Ollama và đặt AI_ENABLED=true trong .env của backend rồi chạy lại.',
   'AI token quota exceeded; upgrade your subscription or wait for the next quota period':
     'Bạn đã dùng hết lượt AI của gói hiện tại trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.',
-  'Feature token quota exceeded': 'Bạn đã dùng hết lượt AI cho tính năng này trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.',
   'Confirm the CV before analysis': 'Hãy xác nhận (lưu hoàn tất) CV trước khi đánh giá.',
   // Tạo CV theo JD (/resumes/generation) và kiểm tra thông tin cá nhân của CV.
   'JD files must be PDF or DOCX': 'Tệp JD phải là PDF hoặc DOCX.',
@@ -153,11 +152,49 @@ const patternMessages: [RegExp, (match: RegExpMatchArray) => string][] = [
     (m) => `Mẫu CV này không có trong gói hiện tại của bạn (${m[1].trim()}). Hãy nâng cấp gói hoặc chuyển CV sang mẫu khác.`],
 ];
 
-function translateDetail(detail: string): string {
+/**
+ * AI failures come from many places in the backend (task queue, provider gateway, quota checks) and their
+ * wording changes, so they are matched loosely. Order matters: the first match wins.
+ */
+const aiMessages: [RegExp, (match: RegExpMatchArray) => string][] = [
+  [/^Feature token quota exceeded/i,
+    () => 'Tính năng này đã dùng hết hạn mức AI riêng của gói trong kỳ này, nên chưa chạy được dù ví vẫn còn token. Hãy nâng cấp gói hoặc đợi kỳ sau.'],
+  [/^AI token quota exceeded/i,
+    () => 'Bạn đã dùng hết token AI của gói trong kỳ này. Hãy nâng cấp gói, nạp thêm token hoặc đợi kỳ sau.'],
+  [/^AI API call quota exceeded/i,
+    () => 'Bạn đã dùng hết số lượt gọi AI của gói trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.'],
+  [/quota is not configured/i, () => 'Gói hiện tại chưa được cấu hình hạn mức AI. Vui lòng liên hệ quản trị viên.'],
+  [/paid AI plan or sufficient purchased tokens/i,
+    () => 'Cần gói AI trả phí hoặc mua thêm token để dùng tính năng này.'],
+  [/temporarily unavailable \(HTTP (\d{3})\)/i,
+    (m) => `Dịch vụ AI đang tạm thời gián đoạn (mã ${m[1]}). Vui lòng thử lại sau ít phút.`],
+  [/AI provider (returned HTTP|request failed)/i, () => 'Dịch vụ AI đang gặp sự cố. Vui lòng thử lại sau ít phút.'],
+  [/timed out|timeout/i, () => 'AI xử lý quá lâu nên đã dừng. Vui lòng thử lại.'],
+  [/^AI task was cancelled/i, () => 'Tác vụ AI đã bị dừng.'],
+  [/exceeds [\d,]+ characters/i, () => 'Nội dung gửi cho AI quá dài. Hãy rút gọn rồi thử lại.'],
+  [/token limit before finishing/i, () => 'Kết quả AI quá dài nên chưa hoàn tất. Vui lòng thử lại.'],
+  [/\bAI\b.*\b(disabled|not configured|unavailable)\b|runtime configuration is unavailable/i,
+    () => 'Tính năng AI đang tắt hoặc chưa được cấu hình trên hệ thống. Vui lòng liên hệ quản trị viên.'],
+  [/invalid|validation failed|could not finish|returned/i, () => 'AI chưa trả về kết quả hợp lệ. Vui lòng thử lại.'],
+];
+
+/** True for an English backend sentence about AI (no Vietnamese letters, mentions AI/model/quota…). */
+const englishAiMessage = (text: string) =>
+  /\b(AI|model|provider|quota|token|embedding)\b/i.test(text)
+  && !/[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(text);
+
+export function translateDetail(detail: string): string {
   if (knownMessages[detail]) return knownMessages[detail];
   for (const [pattern, format] of patternMessages) {
     const match = detail.match(pattern);
     if (match) return format(match);
+  }
+  if (englishAiMessage(detail)) {
+    for (const [pattern, format] of aiMessages) {
+      const match = detail.match(pattern);
+      if (match) return format(match);
+    }
+    return 'AI chưa xử lý xong yêu cầu. Vui lòng thử lại sau.';
   }
   return detail;
 }

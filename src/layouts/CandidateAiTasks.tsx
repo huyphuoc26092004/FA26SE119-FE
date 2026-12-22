@@ -6,6 +6,7 @@ import { useTranslation } from '../i18n';
 import type { Job } from '../types/domain';
 import { apiClient } from '../services/apiClient';
 import { useAuthStore } from '../stores/authStore';
+import { translateDetail } from '../services/authService';
 
 type TaskKind = 'ROADMAP' | 'ASSESSMENT' | 'AI';
 type TaskStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED';
@@ -183,7 +184,7 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
     : t.done;
   const body = state === 'loading'
     ? (kind === 'ROADMAP' ? t.roadmapWait : kind === 'ASSESSMENT' ? t.assessmentWait : t.genericWait)
-    : state === 'error' ? (notice?.message || t.failedBody)
+    : state === 'error' ? (notice?.message ? (vi ? translateDetail(notice.message) : notice.message) : t.failedBody)
     : state === 'cancelled' ? t.cancelledBody
     : kind === 'ROADMAP' ? t.roadmapReady(jobTitle)
     : kind === 'ASSESSMENT' ? t.assessmentReady(jobTitle)
