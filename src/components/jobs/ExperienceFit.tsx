@@ -19,7 +19,7 @@ const fmt = (n: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigit
  * So số năm kinh nghiệm trong CV với JD: bao nhiêu %, còn thiếu bao nhiêu năm.
  * Tính ở FE từ các mốc thời gian trong CV (gộp khoảng chồng nhau).
  */
-export function ExperienceFit({ cv, job, jdText, className = '' }: { cv?: Partial<Resume>; job?: Job; jdText?: string; className?: string }) {
+export function ExperienceFit({ cv, job, jdText, className = '', flat = false }: { cv?: Partial<Resume>; job?: Job; jdText?: string; className?: string; /** Không khung: chỉ đường kẻ dưới, cho trang dùng bố cục kẻ mảnh. */ flat?: boolean }) {
   if (!cv) return null;
   const have = experienceYears(cv.experience);
   const { years: need, source } = jobRequiredYears(job, jdText);
@@ -29,7 +29,7 @@ export function ExperienceFit({ cv, job, jdText, className = '' }: { cv?: Partia
   const bar = pct == null ? 'bg-slate-300' : pct >= 100 ? 'bg-brand' : pct >= 60 ? 'bg-warning' : 'bg-danger';
 
   return (
-    <div className={`rounded-xl border border-border bg-surface p-4 sm:p-5 ${className}`}>
+    <div className={`${flat ? 'border-b border-border py-4' : 'rounded-xl border border-border bg-surface p-4 sm:p-5'} ${className}`}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <p className="text-sm font-semibold text-ink">Kinh nghiệm so với JD</p>
         <p className={`text-[clamp(1.5rem,2.2vw,1.875rem)] font-light leading-none tabular-nums ${tone}`}>

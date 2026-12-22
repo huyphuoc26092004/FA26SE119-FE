@@ -782,14 +782,18 @@ export default function SkillAssessmentPage() {
     },
   ];
 
+  // Bước đang làm (ô đầu tiên ở trạng thái current) hiện ở cột phải để luôn thấy việc cần làm tiếp.
+  const nextIndex = stepItems.findIndex((step) => step.state === 'current');
+  const nextStep = nextIndex >= 0 ? { index: nextIndex, step: stepItems[nextIndex] } : null;
+
   const testInfo = (
-    <div className="flex flex-col gap-5 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+    <div className="flex flex-col gap-5 py-5 lg:flex-row lg:items-center lg:justify-between">
       <dl className="grid flex-1 gap-4 sm:grid-cols-3">
         {lc.testInfo.map((item, index) => {
           const Icon = testInfoIcons[index];
           return (
             <div key={item.label} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3">
-              <span className="row-span-2 grid h-9 w-9 place-items-center rounded-lg bg-brand/10 text-brand" aria-hidden="true">
+              <span className="row-span-2 pt-0.5 text-brand" aria-hidden="true">
                 <Icon size={16} />
               </span>
               <dt className="text-xs text-slate-600">{item.label}</dt>
@@ -961,7 +965,7 @@ export default function SkillAssessmentPage() {
               </div>
             )}
             {cvId && selectedCv.data && hasAssessmentTarget && (pastedMode ? pastedValid : !!job) && (
-              <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} className="mt-4" />
+              <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} flat />
             )}
             {!hasAssessmentTarget ? (
               <Muted>{targetHint}</Muted>
@@ -970,28 +974,17 @@ export default function SkillAssessmentPage() {
             ) : !hasSkills ? (
               pastedMode && !previewIsCurrent ? null : <Muted>{isVietnamese ? 'Chưa nhận diện được kỹ năng từ JD.' : 'No skills have been identified from this job description.'}</Muted>
             ) : (
-              <table className="mt-5 w-full table-fixed border-collapse text-left">
-                <thead className="border-b border-ink text-[13px] text-slate-600">
-                  <tr>
-                    <th scope="col" className="pb-2 font-medium">{lc.colSkill}</th>
-                    {hasCvComparison && <th scope="col" className="w-28 pb-2 text-center font-medium">{lc.colCv}</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border border-b border-border">
-                  {jdSkills.map((name) => (
-                    <tr key={normSkill(name)}>
-                      <th scope="row" className="break-words py-3 pr-3 text-[15px] font-medium text-ink">{name}</th>
-                      {hasCvComparison && <td className="py-3 text-center">
-                        {cvSkills.has(normSkill(name)) ? (
-                          <Check size={17} className="inline text-brand" role="img" aria-label={lc.cvFound} />
-                        ) : (
-                          <X size={17} className="inline text-danger" role="img" aria-label={lc.cvUnknown} />
-                        )}
-                      </td>}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              // Gom kỹ năng thành nhóm chip (thiếu / đã có) thay cho bảng một kỹ năng mỗi dòng.
+              <div className={`mt-5 grid gap-x-8 gap-y-6 border-b border-border pb-6 ${hasCvComparison && matchedSkills.length > 0 ? 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
+                {hasCvComparison ? (
+                  <>
+                    {missingFromCv.length > 0 && <SkillGroup title={lc.groupMissing} items={missingFromCv} tone="bad" label={lc.cvUnknown} />}
+                    {matchedSkills.length > 0 && <SkillGroup title={lc.groupHave} items={matchedSkills} tone="good" label={lc.cvFound} />}
+                  </>
+                ) : (
+                  <SkillGroup title={lc.colSkill} items={jdSkills} />
+                )}
+              </div>
             )}
           </Section>
 
@@ -1017,31 +1010,25 @@ export default function SkillAssessmentPage() {
             ) : startingTest ? (
               <Working text={c.testCreating} />
             ) : !session ? (
-              <div className="mt-4 overflow-hidden rounded-xl border border-border bg-surface">
+              <div className="mt-2 border-b border-border">
                 {testInfo}
                 {!testReady ? (
-                  <p className="border-t border-border px-4 py-3 text-sm leading-6 text-ink sm:px-5">
+                  <p className="border-t border-border py-3 text-sm leading-6 text-ink">
                     {lc.testNeedsAnalysis}{' '}
                     <button type="button" onClick={() => document.getElementById('step-1')?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} text-[13px] text-ink`}>{lc.goStep1}</button>
                   </p>
                 ) : hasCvComparison ? (
-                  <div className="space-y-3 border-t border-border px-4 py-4 sm:px-5">
-                    <p className="text-sm leading-6 text-slate-700">{lc.testFromFit}</p>
+                  // Danh sách kỹ năng đã có ở mục 02, ở đây chỉ nhắc lại số lượng.
+                  <p className="border-t border-border py-3 text-sm leading-6 text-slate-700">
+                    {lc.testFromFit}{' '}
                     {missingFromCv.length > 0 && (
-                      <details className="group rounded-lg border border-border">
-                        <summary className="flex cursor-pointer list-none items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-ink focus-visible:outline focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
-                          <span>{lc.testWeak}</span>
-                          <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs tabular-nums text-brand">{missingFromCv.length}</span>
-                          <ChevronDown size={15} className="ml-auto shrink-0 text-slate-500 transition-transform group-open:rotate-180" aria-hidden="true" />
-                        </summary>
-                        <ul className="divide-y divide-border border-t border-border px-3 text-sm">
-                          {missingFromCv.map((name) => <li key={normSkill(name)} className="break-words py-2.5 text-ink">{name}</li>)}
-                        </ul>
-                      </details>
+                      <button type="button" onClick={() => document.getElementById('step-proficiency')?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} text-[13px] text-ink`}>
+                        {lc.testWeakCount(missingFromCv.length)}
+                      </button>
                     )}
-                  </div>
+                  </p>
                 ) : null}
-                <p className="flex items-start gap-2 border-t border-border bg-brand/5 px-4 py-3 text-[13px] leading-5 text-slate-700 sm:px-5">
+                <p className="flex items-start gap-2 border-t border-border py-3 text-[13px] leading-5 text-slate-600">
                   <Info size={15} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
                   <span>{lc.testNote}</span>
                 </p>
@@ -1121,11 +1108,30 @@ export default function SkillAssessmentPage() {
         </div>
 
         {/* Cột phải: độ phù hợp CV, lịch sử kiểm tra, lộ trình đã lưu */}
-        <aside className="min-w-0 lg:pt-[clamp(3rem,6vw,4.5rem)]">
+        {/* Cột phải dính theo khi cuộn để không bỏ trống; tự cuộn riêng nếu dài hơn màn hình. */}
+        <aside className="min-w-0 lg:sticky lg:top-6 lg:mt-[clamp(3rem,6vw,4.5rem)] lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
+          {nextStep && (
+            <div className="mt-[clamp(3rem,6vw,4.5rem)] border-y border-border border-t-ink py-4 lg:mt-0">
+              <p className="text-xs text-slate-500">{lc.nextStep}</p>
+              <p className="mt-1 flex items-baseline gap-2 text-[15px] font-medium text-ink">
+                <span className="text-xs tabular-nums text-brand">{pad2(nextStep.index + 1)}</span>
+                {nextStep.step.title}
+              </p>
+              {nextStep.step.value && <p className="mt-0.5 text-[13px] text-slate-600">{nextStep.step.value}</p>}
+              {nextStep.step.id === 'step-2' && headAction ? (
+                <div className="mt-4 [&>*]:w-full">{headAction}</div>
+              ) : (
+                <button type="button" onClick={() => document.getElementById(nextStep.step.id)?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} mt-3 text-[13px] text-ink`}>
+                  {lc.goTo(pad2(nextStep.index + 1))}
+                  <ArrowRight size={13} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
           {!pastedMode && job && (
             <Link
               to={`/candidate/cv-job-fit?jobId=${job.id}${cvId ? `&cvId=${cvId}` : ''}`}
-              className="group mt-[clamp(3rem,6vw,4.5rem)] flex items-center justify-between gap-4 border-y border-border border-t-ink py-5 lg:mt-0"
+              className="group mt-[clamp(2rem,4vw,2.5rem)] flex items-center justify-between gap-4 border-y border-border border-t-ink py-5"
             >
               <span className="min-w-0">
                 <span className="block text-[15px] font-medium text-ink transition-colors group-hover:text-brand">{lc.fitTitle}</span>
@@ -1175,6 +1181,32 @@ export default function SkillAssessmentPage() {
 
 // ─── Layout helpers (chỉ giao diện) ─────────────────────────────────────────
 
+/** Nhóm kỹ năng dạng chip, gọn hơn bảng một kỹ năng mỗi dòng. */
+function SkillGroup({ title, items, tone, label }: { title: string; items: string[]; tone?: 'good' | 'bad'; label?: string }) {
+  const Icon = tone === 'good' ? Check : tone === 'bad' ? X : null;
+  return (
+    <div className="min-w-0">
+      <p className="flex items-baseline gap-2 text-[13px] text-slate-600">
+        {title}
+        <span className={`tabular-nums ${tone === 'good' ? 'text-brand' : tone === 'bad' ? 'text-danger' : 'text-slate-500'}`}>{items.length}</span>
+      </p>
+      <ul className="mt-3 flex flex-wrap gap-2">
+        {items.map((name) => (
+          <li
+            key={normSkill(name)}
+            className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] leading-5 ${
+              tone === 'good' ? 'border-brand/40 text-brand' : 'border-border text-ink'
+            }`}
+          >
+            {Icon && <Icon size={13} className={`shrink-0 ${tone === 'good' ? 'text-brand' : 'text-danger'}`} role="img" aria-label={label} />}
+            <span className="break-words">{name}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 const boxField =
   'flex h-11 w-full min-w-0 cursor-pointer appearance-none items-center rounded-lg border border-border bg-white py-2 pl-4 pr-10 text-left text-[14px] text-ink outline-none transition-colors hover:border-slate-400 focus-visible:border-ink disabled:opacity-60';
 
@@ -1198,6 +1230,11 @@ const layoutCopy = {
     goStep1: 'Lên mục 01',
     testFromFit: 'Bài test dùng kỹ năng trong JD, với CV đã chọn làm ngữ cảnh.',
     testWeak: 'Kỹ năng chưa thấy trong CV',
+    testWeakCount: (n: number) => `Tập trung ${n} kỹ năng chưa thấy trong CV (mục 02)`,
+    groupMissing: 'Chưa thấy trong CV',
+    groupHave: 'Đã có trong CV',
+    nextStep: 'Bước tiếp theo',
+    goTo: (n: string) => `Đi tới mục ${n}`,
     analyze: 'Đánh giá kỹ năng',
     reanalyze: 'Đánh giá lại',
     analyzing: 'Đang đánh giá…',
@@ -1237,6 +1274,11 @@ const layoutCopy = {
     goStep1: 'Go to section 01',
     testFromFit: 'The assessment uses skills from the JD and the selected CV for context.',
     testWeak: 'Skills not listed in the CV',
+    testWeakCount: (n: number) => `Focus on ${n} skills not in the CV (section 02)`,
+    groupMissing: 'Not found in the CV',
+    groupHave: 'Already in the CV',
+    nextStep: 'Next step',
+    goTo: (n: string) => `Go to section ${n}`,
     analyze: 'Assess skills',
     reanalyze: 'Assess again',
     analyzing: 'Assessing…',
