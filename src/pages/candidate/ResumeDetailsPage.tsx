@@ -16,7 +16,8 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { getResumeById, deleteResume, setDefaultResume } from '../../services/candidateService';
+import { getResumeById, deleteResume, getResumeTemplates, setDefaultResume } from '../../services/candidateService';
+import { TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { downloadWord, openResumeWord } from '../../services/resumeWordService';
 import { downloadResumePdf } from '../../services/resumePdfService';
 import { authErrorMessage } from '../../services/authService';
@@ -40,6 +41,7 @@ const copy = {
     downloading: 'Đang tải PDF…',
     downloadError: 'Không tải được PDF. Vui lòng thử lại.',
     confirmBeforeDownload: 'Hoàn tất và xác nhận CV trước khi tải PDF.',
+    templateLocked: 'Mẫu của CV này không thuộc gói hiện tại nên chưa tải được.',
     closeToast: 'Đóng thông báo',
     statusReady: 'Sẵn sàng ứng tuyển',
     statusDraft: 'Bản nháp',
@@ -78,6 +80,7 @@ const copy = {
     downloading: 'Downloading PDF…',
     downloadError: 'Unable to download the PDF. Please try again.',
     confirmBeforeDownload: 'Finish and confirm the CV before downloading its PDF.',
+    templateLocked: 'This CV uses a template your current plan does not include, so it cannot be downloaded.',
     closeToast: 'Close notification',
     statusReady: 'Ready to apply',
     statusDraft: 'Draft',
@@ -138,6 +141,17 @@ export default function ResumeDetailsPage() {
     queryFn: () => getResumeById(resumeId || ''),
     enabled: !!resumeId,
   });
+
+  // BE chặn xác nhận, tải PDF và tệp chỉnh sửa khi mẫu của CV không thuộc gói hiện tại (403).
+  const { data: templates } = useQuery({
+    queryKey: ['resume-templates'],
+    queryFn: getResumeTemplates,
+    enabled: !!cv?.templateId,
+    staleTime: 60_000,
+  });
+  const lockedTemplate = cv?.templateId
+    ? templates?.find((template) => template.id === cv.templateId && !template.canUse)
+    : undefined;
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteResume(resumeId || ''),
@@ -232,14 +246,14 @@ export default function ResumeDetailsPage() {
           <button
             type="button"
             onClick={() => downloadMutation.mutate()}
-            disabled={downloadMutation.isPending || cv.status !== 'Ready'}
-            title={cv.status !== 'Ready' ? c.confirmBeforeDownload : undefined}
+            disabled={downloadMutation.isPending || cv.status !== 'Ready' || !!lockedTemplate}
+            title={cv.status !== 'Ready' ? c.confirmBeforeDownload : lockedTemplate ? c.templateLocked : undefined}
             aria-busy={downloadMutation.isPending}
             className={`${textLink} text-[15px] text-ink disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {downloadMutation.isPending ? c.downloading : t('resumes.downloadPdf')}
           </button>
-          {cv.hasWordDocument && <button type="button" disabled={wordDownload.isPending || cv.status !== "Ready"}
+          {cv.hasWordDocument && <button type="button" disabled={wordDownload.isPending || cv.status !== "Ready" || !!lockedTemplate}
             onClick={() => wordDownload.mutate({ id: cv.id, name: cv.name })} className={textLink + " text-ink"}>
             {wordDownload.isPending ? c.downloading : (isVietnamese ? "Tệp chỉnh sửa" : "Editable file")}
           </button>}
@@ -252,7 +266,8 @@ export default function ResumeDetailsPage() {
         </div>
       </header>
 
-      {cv.status !== 'Ready' && <p className="mt-4 text-sm text-slate-600">{c.confirmBeforeDownload}</p>}
+      {lockedTemplate && <div className="mt-4 max-w-[44rem]"><TemplatePlanNotice template={lockedTemplate} vi={isVietnamese} /></div>}
+      {cv.status !== 'Ready' && !lockedTemplate && <p className="mt-4 text-sm text-slate-600">{c.confirmBeforeDownload}</p>}
       {wordDownload.isError && <p role="alert" className="mt-4 text-sm text-danger">{authErrorMessage(wordDownload.error, isVietnamese ? "Không tải được tệp chỉnh sửa." : "Could not download the editable file.")}</p>}
       {downloadMutation.isError && (
         <p role="alert" className="mt-4 text-sm text-danger">
