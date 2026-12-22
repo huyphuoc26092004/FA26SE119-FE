@@ -145,6 +145,23 @@ const knownMessages: Record<string, string> = {
   'Review and complete CV content before confirmation': 'Hãy điền nội dung CV trước khi xác nhận.',
 };
 
+/** Backend messages that carry a variable part, such as the plan codes a CV template needs. */
+const patternMessages: [RegExp, (match: RegExpMatchArray) => string][] = [
+  [/^This CV template requires an active subscription: (.+)$/,
+    (m) => `Mẫu CV này chỉ dùng được với gói ${m[1].trim()}. Hãy nâng cấp gói hoặc chuyển CV sang mẫu khác.`],
+  [/^This CV template is not available in your current subscription package \((.+)\)$/,
+    (m) => `Mẫu CV này không có trong gói hiện tại của bạn (${m[1].trim()}). Hãy nâng cấp gói hoặc chuyển CV sang mẫu khác.`],
+];
+
+function translateDetail(detail: string): string {
+  if (knownMessages[detail]) return knownMessages[detail];
+  for (const [pattern, format] of patternMessages) {
+    const match = detail.match(pattern);
+    if (match) return format(match);
+  }
+  return detail;
+}
+
 /** Turns an Axios/ProblemDetail error from the backend into a message the auth pages can show. */
 export function authErrorMessage(error: unknown, fallback: string): string {
   if (axios.isAxiosError(error)) {
@@ -162,7 +179,7 @@ export function authErrorMessage(error: unknown, fallback: string): string {
     if (error.response.status === 409 && error.config?.url?.startsWith('/auth/register'))
       return 'Email này đã được đăng ký. Vui lòng đăng nhập hoặc dùng email khác.';
     if (data?.errors?.length) return data.errors.join('\n');
-    if (data?.detail) return knownMessages[data.detail] ?? data.detail;
+    if (data?.detail) return translateDetail(data.detail);
     // No readable body (e.g. a bare 500): axios' own "Request failed with status code …" is English and
     // meaningless to users, so show the caller's message instead.
     return fallback;
