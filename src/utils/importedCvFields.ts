@@ -17,7 +17,7 @@ const normalize = (text: string) => text.trim().toLowerCase().normalize('NFD')
 
 export const importedContactFields = [
   { key: 'email', label: 'Email', pattern: /[\w.+-]+@[\w.-]+\.[a-z]{2,}/i },
-  { key: 'phone', label: 'Số điện thoại', pattern: /(?:^|[\s:|(])(?:\+?\d[ .()\-]*){8,15}(?:$|[\s|])/u },
+  { key: 'phone', label: 'Số điện thoại', pattern: /(?:^|[\s:|(])(?:\+?\d[ .()-]*){8,15}(?:$|[\s|])/u },
   { key: 'address', label: 'Địa chỉ', pattern: /^(?:dia chi|address|location)\b/u },
 ] as const;
 
