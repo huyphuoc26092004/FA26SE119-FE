@@ -1,0 +1,73 @@
+/* ---- Chuyển động chung cho các trang ứng viên (/candidate/*) ----
+   Gắn bởi useCandidateMotion() trong CandidateLayout. Dùng thuộc tính translate/scale riêng
+   (không dùng transform) để không đè lên transform sẵn có của phần tử, và fill-mode backwards
+   nên sau khi chạy xong không còn giữ lại gì. */
+
+@keyframes cm-rise {
+  from { opacity: 0; translate: 0 14px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes cm-item {
+  from { opacity: 0; translate: 0 8px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes cm-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes cm-pop {
+  from { opacity: 0; translate: 0 10px; scale: 0.98; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+/* Chờ cuộn tới: ẩn tạm (JS chỉ gắn khi IntersectionObserver có sẵn). */
+[data-m='wait'] { opacity: 0; }
+
+/* Khối lớn của trang trượt lên nối tiếp nhau. */
+[data-m='block'] {
+  animation: cm-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: var(--m-delay, 0ms);
+}
+
+/* Mục danh sách / hàng bảng hiện lần lượt. */
+[data-m='item'] {
+  animation: cm-item 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: var(--m-delay, 0ms);
+}
+
+/* Hộp thoại: nền mờ dần, khung nổi lên nhẹ. */
+[data-motion-area='candidate'] .fixed[aria-modal='true'],
+[data-motion-area='candidate'] .fixed:has(> [aria-modal='true']) {
+  animation: cm-fade 0.2s ease-out backwards;
+}
+[data-motion-area='candidate'] .fixed[aria-modal='true'] > :not(.fixed, .absolute),
+[data-motion-area='candidate'] .fixed > [aria-modal='true']:not(.fixed, .absolute) {
+  animation: cm-pop 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+
+/* Nút dạng viên thuốc nhún nhẹ khi bấm. */
+[data-motion-area='candidate'] main button.rounded-full:not(:disabled):active,
+[data-motion-area='candidate'] main a.rounded-full:active {
+  scale: 0.97;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-m='wait'] { opacity: 1; }
+  [data-m='block'],
+  [data-m='item'],
+  [data-motion-area='candidate'] .fixed[aria-modal='true'],
+  [data-motion-area='candidate'] .fixed:has(> [aria-modal='true']),
+  [data-motion-area='candidate'] .fixed[aria-modal='true'] > *,
+  [data-motion-area='candidate'] .fixed > [aria-modal='true'] {
+    animation: none;
+  }
+  [data-motion-area='candidate'] main button.rounded-full:active,
+  [data-motion-area='candidate'] main a.rounded-full:active {
+    scale: none;
+  }
+}
+
+/* In / xuất PDF: luôn hiện đầy đủ. */
+@media print {
+  [data-m] { opacity: 1 !important; animation: none !important; }
+}

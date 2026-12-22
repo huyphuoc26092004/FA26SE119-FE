@@ -400,7 +400,7 @@ export function DashboardLayout({ nav, area }: { nav: NavItem[]; area: string })
           <span className="ml-auto truncate text-[13px] text-slate-600">{areaLabel}</span>
         </header>
 
-        <main className="mx-auto w-full max-w-[1680px] flex-1 px-5 pt-8 md:px-8 lg:px-[clamp(2rem,4vw,5rem)] lg:pt-10">
+        <main id="workspace-main" className="mx-auto w-full max-w-[1680px] flex-1 px-5 pt-8 md:px-8 lg:px-[clamp(2rem,4vw,5rem)] lg:pt-10">
           <Outlet />
         </main>
         <div className="mx-auto w-full max-w-[1680px] px-5 md:px-8 lg:px-[clamp(2rem,4vw,5rem)]">
