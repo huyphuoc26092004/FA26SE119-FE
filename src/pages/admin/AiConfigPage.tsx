@@ -349,6 +349,11 @@ export default function AiConfigPage() {
                             Cài số câu hỏi · {runtimeQuery.data.assessment.configuration.questionCount ?? 10} câu
                           </button>
                         )}
+                        {feature.featureCode === 'CV_TEMPLATE_BINDINGS' && (
+                          <button type="button" className={brandLink} onClick={() => setEditPrompt(active ?? featureDefaults(feature))}>
+                            Số đề xuất tối đa · {active?.maxSuggestions ?? 30}
+                          </button>
+                        )}
                       </div>
                       <div className="flex items-start gap-5">
                         <button
@@ -709,17 +714,24 @@ function PromptModal({
   const [form, setForm] = useState({
     featureCode: initial.featureCode ?? '',
     name: initial.name ?? '',
-    systemPrompt: initial.systemPrompt ?? '',
+    systemPrompt: initial.featureCode === 'CV_TEMPLATE_BINDINGS'
+      ? (initial.systemPrompt ?? '').replace(/\bReturn (?:at most|up to) \d+(?: (?:non-overlapping )?(?:suggestions|proposals)(?: in reading order)?)?\./gi, '').trim()
+      : initial.systemPrompt ?? '',
     userPromptTemplate: initial.userPromptTemplate ?? '',
   });
   const [error, setError] = useState('');
   const feature = features.find((item) => item.featureCode === form.featureCode);
+  const [suggestionLimit, setSuggestionLimit] = useState(String(initial.maxSuggestions ?? 30));
   const save = useMutation({
     mutationFn: () => {
       if (!feature) throw new Error('Chọn một chức năng được hỗ trợ.');
       if (!form.name.trim() || !form.systemPrompt.trim() || !form.userPromptTemplate.trim())
         throw new Error('Điền đầy đủ tên và nội dung hướng dẫn.');
-      return saveAiPrompt({ ...form, name: form.name.trim() });
+      const maxSuggestions = form.featureCode === 'CV_TEMPLATE_BINDINGS' ? Number(suggestionLimit) : undefined;
+      if (maxSuggestions !== undefined && (!Number.isInteger(maxSuggestions) || maxSuggestions < 1 || maxSuggestions > 100)) {
+        throw new Error('Số đề xuất tối đa phải là số nguyên từ 1 đến 100.');
+      }
+      return saveAiPrompt({ ...form, name: form.name.trim(), maxSuggestions });
     },
     onSuccess: onSaved,
     onError: (cause) => setError(errorText(cause)),
@@ -818,6 +830,14 @@ function PromptModal({
               </div>
             )}
           </div>
+        )}
+        {form.featureCode === 'CV_TEMPLATE_BINDINGS' && (
+          <label className="sm:col-span-2">
+            <span className={fieldLabel}>Số đề xuất tối đa mỗi lần chạy</span>
+            <input type="number" min={1} max={100} step={1} value={suggestionLimit}
+              onChange={(event) => setSuggestionLimit(event.target.value)} className={underlineInput} />
+            <span className="mt-1 block text-xs text-slate-600">Từ 1 đến 100. Giá trị này được dùng cho mỗi lần gọi AI.</span>
+          </label>
         )}
         <label className="sm:col-span-2">
           <span className={fieldLabel}>Hướng dẫn cho AI</span>

@@ -8,13 +8,14 @@ export type UserLocationState =
   | { status: 'denied' | 'unsupported' | 'error'; message: string };
 
 const CACHE_KEY = 'ccv-user-location-v1';
+const MAX_AGE_MS = 10 * 60_000;
 
 function cached(): UserLocationState {
   try {
     const raw = sessionStorage.getItem(CACHE_KEY);
     if (!raw) return { status: 'idle' };
-    const { lat, lng } = JSON.parse(raw) as { lat: number; lng: number };
-    if (Number.isFinite(lat) && Number.isFinite(lng)) return { status: 'ready', lat, lng, near: nearestLocation({ lat, lng }) };
+    const { lat, lng, timestamp } = JSON.parse(raw) as { lat: number; lng: number; timestamp?: number };
+    if (Number.isFinite(lat) && Number.isFinite(lng) && timestamp != null && Date.now() - timestamp < MAX_AGE_MS) return { status: 'ready', lat, lng, near: nearestLocation({ lat, lng }) };
   } catch {
     /* ignore */
   }
@@ -39,7 +40,7 @@ export function useUserLocation() {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
         try {
-          sessionStorage.setItem(CACHE_KEY, JSON.stringify({ lat, lng }));
+          sessionStorage.setItem(CACHE_KEY, JSON.stringify({ lat, lng, timestamp: pos.timestamp }));
         } catch {
           /* ignore */
         }
@@ -48,7 +49,7 @@ export function useUserLocation() {
       (err) => setState(err.code === err.PERMISSION_DENIED
         ? { status: 'denied', message: 'Bạn đã chặn quyền vị trí. Hãy cho phép trong cài đặt trình duyệt rồi thử lại.' }
         : { status: 'error', message: 'Không lấy được vị trí. Vui lòng thử lại.' }),
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 10 * 60_000 },
+      { enableHighAccuracy: false, timeout: 10_000, maximumAge: MAX_AGE_MS },
     );
   }, []);
 

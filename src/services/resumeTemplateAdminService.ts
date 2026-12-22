@@ -1,9 +1,13 @@
+import { editableExtension, getWordTemplate } from './resumeWordService';
 import { apiClient } from './apiClient';
 import type {
   ResumeTemplateAdmin,
   ResumeTemplateInput,
   TemplateFilterState,
   TemplateImportResponse,
+  TemplatePlaceholderLibraryEntry,
+  TemplatePreview,
+  TemplateLanguage,
 } from '../types/resumeTemplate';
 
 
@@ -630,6 +634,7 @@ const writeBody = (payload: ResumeTemplateInput) => ({
   active: payload.active,
   trialEnabled: payload.trialEnabled,
   htmlContent: payload.htmlContent,
+  cssContent: payload.cssContent,
   ...(payload.allowedTierCodes?.length ? { allowedTierCodes: payload.allowedTierCodes } : {}),
 });
 
@@ -681,19 +686,48 @@ export async function getAdminResumeTemplateById(id: string): Promise<ResumeTemp
   return res.data;
 }
 
+export async function getTemplatePlaceholders(): Promise<TemplatePlaceholderLibraryEntry[]> {
+  const { data } = await apiClient.get<TemplatePlaceholderLibraryEntry[]>('/admin/resume-templates/placeholders');
+  return data;
+}
+
+export async function previewAdminResumeTemplate(
+  htmlContent: string,
+  cssContent: string,
+  language: TemplateLanguage,
+  sample: boolean,
+): Promise<TemplatePreview> {
+  const { data } = await apiClient.post<TemplatePreview>('/admin/resume-templates/preview', {
+    htmlContent, cssContent, language, structuredData: sample ? undefined : {},
+  });
+  return data;
+}
+
+function writeTemplateDocument(payload: ResumeTemplateInput) {
+  if (!payload.wordDocument) return writeBody(payload);
+  const form = new FormData();
+  form.append("request", new Blob([JSON.stringify(writeBody(payload))], { type: "application/json" }));
+  form.append("file", payload.wordDocument, `template.${editableExtension(payload.wordDocument)}`);
+  return form;
+}
+
 export async function createAdminResumeTemplate(payload: ResumeTemplateInput): Promise<ResumeTemplateAdmin> {
-  const res = await apiClient.post<ResumeTemplateAdmin>('/admin/resume-templates', writeBody(payload));
+  const res = await apiClient.post<ResumeTemplateAdmin>('/admin/resume-templates', writeTemplateDocument(payload), payload.wordDocument ? { headers: { 'Content-Type': 'multipart/form-data' } } : undefined);
   return res.data;
 }
 
 export async function updateAdminResumeTemplate(id: string, payload: ResumeTemplateInput): Promise<ResumeTemplateAdmin> {
-  const res = await apiClient.put<ResumeTemplateAdmin>(`/admin/resume-templates/${encodeURIComponent(id)}`, writeBody(payload));
+  const res = await apiClient.put<ResumeTemplateAdmin>(`/admin/resume-templates/${encodeURIComponent(id)}`, writeTemplateDocument(payload), payload.wordDocument ? { headers: { "Content-Type": "multipart/form-data" } } : undefined);
   return res.data;
 }
 
 export async function toggleResumeTemplateStatus(id: string, active: boolean): Promise<ResumeTemplateAdmin> {
   const res = await apiClient.patch<ResumeTemplateAdmin>(`/admin/resume-templates/${encodeURIComponent(id)}/status`, { active });
   return res.data;
+}
+
+export async function deleteResumeTemplate(id: string): Promise<void> {
+  await apiClient.delete(`/admin/resume-templates/${encodeURIComponent(id)}`);
 }
 
 export async function duplicateResumeTemplate(id: string): Promise<ResumeTemplateAdmin> {
@@ -706,6 +740,8 @@ export async function duplicateResumeTemplate(id: string): Promise<ResumeTemplat
     active: false,
     trialEnabled: false,
     htmlContent: original.html_content,
+    cssContent: original.css_content ?? undefined,
+    wordDocument: original.has_word_document ? await getWordTemplate(id) : undefined,
     allowedTierCodes: templateTierCodes(original),
   });
 }
@@ -722,7 +758,10 @@ export async function importResumeTemplateDocument(file: File, language: 'vi' | 
 }
 
 export function exportResumeTemplateHtml(template: ResumeTemplateAdmin): void {
-  const blob = new Blob([template.html_content], { type: 'text/html;charset=utf-8' });
+  const html = template.css_content
+    ? template.html_content.replace(/<\/head>/i, () => `<style>${template.css_content}</style></head>`)
+    : template.html_content;
+  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

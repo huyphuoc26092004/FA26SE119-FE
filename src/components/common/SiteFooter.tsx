@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { CcvLogo } from '../brand/CcvLogo';
+import type { UserRole } from '../../types/domain';
 
 type FooterLink = { label: string; to: string };
 
@@ -31,12 +32,34 @@ const PUBLIC_COLUMNS: { title: string; links: FooterLink[] }[] = [
   },
 ];
 
-const CANDIDATE_LINKS: FooterLink[] = [
-  { label: 'Việc làm', to: '/candidate/jobs' },
-  { label: 'CV của tôi', to: '/candidate/resumes' },
-  { label: 'Gói dịch vụ', to: '/candidate/subscription' },
-  { label: 'Hỗ trợ', to: '/candidate/support' },
-];
+const WORKSPACE_LINKS: Record<UserRole, FooterLink[]> = {
+  CANDIDATE: [
+    { label: 'Việc làm', to: '/candidate/jobs' },
+    { label: 'CV của tôi', to: '/candidate/resumes' },
+    { label: 'Gói dịch vụ', to: '/candidate/subscription' },
+    { label: 'Hỗ trợ', to: '/candidate/support' },
+  ],
+  ADMIN: [
+    { label: 'Tổng quan', to: '/admin' },
+    { label: 'Người dùng', to: '/admin/users' },
+    { label: 'Hỗ trợ', to: '/admin/support' },
+  ],
+  MANAGER: [
+    { label: 'Tổng quan', to: '/manager' },
+    { label: 'Lịch làm việc', to: '/manager/work-schedule' },
+    { label: 'Hỗ trợ', to: '/manager/support' },
+  ],
+  CAREER_CONSULTANT: [
+    { label: 'Tổng quan', to: '/consultant' },
+    { label: 'Buổi tư vấn', to: '/consultant/consultations' },
+    { label: 'Lịch làm việc', to: '/consultant/work-schedule' },
+  ],
+  STAFF: [
+    { label: 'Tổng quan', to: '/staff' },
+    { label: 'Việc làm', to: '/staff/jobs' },
+    { label: 'Phản hồi', to: '/staff/feedback' },
+  ],
+};
 
 const year = new Date().getFullYear();
 const linkClass = 'text-slate-600 transition-colors hover:text-brand';
@@ -46,9 +69,9 @@ const linkClass = 'text-slate-600 transition-colors hover:text-brand';
  * - `public`: trang công khai, có logo, mô tả và các cột liên kết.
  * - `workspace`: khu vực sau đăng nhập, một dòng gọn để không chiếm chỗ.
  */
-export function SiteFooter({ variant = 'public', role }: { variant?: 'public' | 'workspace'; role?: string }) {
+export function SiteFooter({ variant = 'public', role }: { variant?: 'public' | 'workspace'; role?: UserRole | null }) {
   if (variant === 'workspace') {
-    const links = role === 'CANDIDATE' ? CANDIDATE_LINKS : [];
+    const links = role ? WORKSPACE_LINKS[role] : [];
     return (
       <footer className="mt-16 border-t border-ink/10 py-6 text-[13px] text-slate-500">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">

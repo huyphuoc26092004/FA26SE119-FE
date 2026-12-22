@@ -85,11 +85,10 @@ export function distanceKm(a: { lat: number; lng: number }, b: { lat: number; ln
 
 /**
  * Khoảng cách gần nhất từ người dùng tới một trong các địa điểm của tin.
- * Remote coi như 0 km; không xác định được thì trả về Infinity (xếp cuối).
+ * Tin không có địa điểm xác định được xếp cuối.
  */
 export function nearestDistanceKm(text: string | null | undefined, user: { lat: number; lng: number }): number {
   const keys = locationKeys(text);
-  if (keys.includes('remote')) return 0;
   const distances = keys
     .map((key) => BY_KEY.get(key))
     .filter((loc): loc is VnLocation & { lat: number; lng: number } => loc?.lat != null && loc.lng != null)

@@ -303,6 +303,7 @@ export interface AiPrompt {
   name: string;
   systemPrompt: string;
   userPromptTemplate: string;
+  maxSuggestions?: number;
   version: number;
   isActive: boolean;
   updatedAt: string;
@@ -314,6 +315,7 @@ const toAiPrompt = (row: ApiRow): AiPrompt => ({
   name: str(row.name),
   systemPrompt: str(row.system_prompt),
   userPromptTemplate: str(row.user_prompt_template),
+  maxSuggestions: row.max_suggestions == null ? undefined : num(row.max_suggestions),
   version: num(row.version),
   isActive: Boolean(row.is_active),
   updatedAt: formatDateTime(row.updated_at ?? row.created_at),
@@ -324,7 +326,7 @@ export async function getAiPrompts(): Promise<AiPrompt[]> {
   return data.map(toAiPrompt);
 }
 
-export async function saveAiPrompt(body: { featureCode: string; name: string; systemPrompt: string; userPromptTemplate: string }): Promise<AiPrompt> {
+export async function saveAiPrompt(body: { featureCode: string; name: string; systemPrompt: string; userPromptTemplate: string; maxSuggestions?: number }): Promise<AiPrompt> {
   const { data } = await apiClient.post<ApiRow>('/admin/ai/prompts', body);
   return toAiPrompt(data);
 }

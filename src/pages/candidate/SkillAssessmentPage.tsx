@@ -29,7 +29,6 @@ import { useTranslation } from '../../i18n';
 import { boxedPicker, JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
 import { JobDescription } from '../../components/jobs/JobContent';
 import { StepStrip, type StepItem } from '../../components/common/StepStrip';
-import { SkillRubricButton } from '../../components/common/SkillRubric';
 import { ExperienceFit } from '../../components/jobs/ExperienceFit';
 import { DeadlineFit } from '../../components/jobs/DeadlineFit';
 import { canonicalSkill } from '../../utils/skillTools';
@@ -712,9 +711,6 @@ export default function SkillAssessmentPage() {
   ];
 
   const lc = isVietnamese ? layoutCopy.vi : layoutCopy.en;
-  const [skillTableOpen, setSkillTableOpen] = useState(false);
-  const [fitListOpen, setFitListOpen] = useState(false);
-
   const cvSkills = new Set(selectedCv.data?.skills?.map(normSkill));
   const jdSkills = [...new Map(
     [...proficiencyRows.map((skill) => skill.skill_name), ...unassessedJobSkills]
@@ -724,10 +720,6 @@ export default function SkillAssessmentPage() {
   const hasCvComparison = !pastedMode && !!cvId && !!selectedCv.data && jdSkills.length > 0;
   const matchedSkills = jdSkills.filter((name) => cvSkills.has(normSkill(name)));
   const missingFromCv = jdSkills.filter((name) => !cvSkills.has(normSkill(name)));
-  const fitSkillGroups = [
-    { status: 'matched', label: lc.fitMatched, skills: matchedSkills },
-    { status: 'missing', label: lc.fitMissing, skills: missingFromCv },
-  ] as const;
   const analyzing = pastedMode && proficiencyPreview.isPending;
   const analyzed = previewIsCurrent && !!proficiencyPreview.data;
   const canAnalyze = pastedMode ? !busyAi && !analyzing && pastedValid : !!job;
@@ -757,11 +749,8 @@ export default function SkillAssessmentPage() {
     );
 
   // Bảng mức kỹ năng: sắp theo mức yêu cầu giảm dần (chỉ đổi thứ tự hiển thị).
-  const levelRows = [...proficiencyRows].sort((a, b) => (b.required_level ?? 0) - (a.required_level ?? 0));
-  const levelCounts = [4, 3, 2, 1].map((lv) => ({ level: lv, count: proficiencyRows.filter((s) => s.required_level === lv).length }));
-  const totalSkills = proficiencyRows.length + unassessedJobSkills.length;
-
-  const hasSkills = proficiencyRows.length + unassessedJobSkills.length > 0;
+  const totalSkills = jdSkills.length;
+  const hasSkills = totalSkills > 0;
   const stepItems: StepItem[] = [
     {
       id: 'step-1',
@@ -772,7 +761,7 @@ export default function SkillAssessmentPage() {
     },
     {
       id: 'step-proficiency',
-      title: isVietnamese ? 'Mức kỹ năng JD' : 'JD skill levels',
+      title: isVietnamese ? 'Kỹ năng trong JD' : 'JD skills',
       value: hasSkills ? (hasCvComparison ? `${matchedSkills.length}/${jdSkills.length} ${isVietnamese ? 'có trong CV' : 'in CV'}` : lc.skillCount(totalSkills)) : (isVietnamese ? 'Chưa có' : 'Not yet'),
       state: hasSkills ? 'done' : hasAssessmentTarget ? 'current' : 'todo',
     },
@@ -938,11 +927,11 @@ export default function SkillAssessmentPage() {
             )}
           </Section>
 
-          {/* 02 Mức kỹ năng JD yêu cầu */}
+          {/* 02 Kỹ năng trong JD */}
           <Section
             id="step-proficiency"
             index="02"
-            title={isVietnamese ? 'Mức kỹ năng JD yêu cầu' : 'Required skill proficiency'}
+            title={isVietnamese ? 'Kỹ năng trong JD' : 'Skills in the job description'}
             action={totalSkills > 0 ? <span className="text-[13px] tabular-nums text-slate-500">{lc.skillCount(totalSkills)}</span> : undefined}
           >
             {pastedMode && pastedValid && !previewIsCurrent && !proficiencyPreview.isPending && (
@@ -963,41 +952,12 @@ export default function SkillAssessmentPage() {
                     {lc.fitSummary(matchedSkills.length, jdSkills.length)}
                   </p>
                   <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                    <button type="button" onClick={() => setFitListOpen((o) => !o)} aria-expanded={fitListOpen} className={`${textLink} inline-flex items-center gap-1 text-[13px] text-ink`}>
-                      {fitListOpen ? (isVietnamese ? 'Ẩn danh sách' : 'Hide lists') : (isVietnamese ? 'Xem danh sách' : 'Show lists')}
-                      <ChevronDown size={13} aria-hidden="true" className={`transition-transform ${fitListOpen ? 'rotate-180' : ''}`} />
-                    </button>
                     <Link to={`/candidate/cv-job-fit?jobId=${jobId}&cvId=${cvId}`} className={`${textLink} text-[13px] text-ink`}>{lc.fitDetail}</Link>
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
                   <div className="h-full rounded-full bg-brand" style={{ width: `${jdSkills.length ? Math.round((matchedSkills.length / jdSkills.length) * 100) : 0}%` }} />
                 </div>
-                {fitListOpen && <dl className="grid items-start gap-3 md:grid-cols-2">
-                  {fitSkillGroups.map(({ status, label, skills }) => {
-                    const { Icon, tone } = fitSkillStyles[status];
-                    return (
-                      <div key={status} className="min-w-0 overflow-hidden rounded-xl border border-border bg-surface">
-                        <dt className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold ${tone}`}>
-                          <Icon size={16} className="shrink-0" aria-hidden="true" />
-                          <span>{label}</span>
-                          <span className="ml-auto rounded-full border border-ink/15 px-2 py-0.5 text-xs tabular-nums">
-                            {skills.length}
-                          </span>
-                        </dt>
-                        <dd className="px-4 text-sm">
-                          {skills.length ? (
-                            <ul className="divide-y divide-border">
-                              {skills.map((name) => <li key={normSkill(name)} className="break-words py-2.5 text-ink">{name}</li>)}
-                            </ul>
-                          ) : (
-                            <p className="py-3 text-slate-600">{lc.fitEmpty}</p>
-                          )}
-                        </dd>
-                      </div>
-                    );
-                  })}
-                </dl>}
               </div>
             )}
             {cvId && selectedCv.data && hasAssessmentTarget && (pastedMode ? pastedValid : !!job) && (
@@ -1007,74 +967,31 @@ export default function SkillAssessmentPage() {
               <Muted>{targetHint}</Muted>
             ) : !pastedMode && !job ? (
               <Loading />
-            ) : !proficiencyRows.length && !unassessedJobSkills.length ? (
+            ) : !hasSkills ? (
               pastedMode && !previewIsCurrent ? null : <Muted>{isVietnamese ? 'Chưa nhận diện được kỹ năng từ JD.' : 'No skills have been identified from this job description.'}</Muted>
             ) : (
-              <>
-                <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pt-4">
-                  {proficiencyRows.length > 0 ? (
-                    <ul className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-slate-600">
-                      {levelCounts.map(({ level, count }) => (
-                        <li key={level} className="flex items-center gap-2">
-                          <LevelDots level={level} />
-                          <span>{lc.levels[level - 1]}</span>
-                          <span className="font-medium tabular-nums text-ink">{count}</span>
-                        </li>
-                      ))}
-                      <li><SkillRubricButton text={isVietnamese ? 'Thang L0–L4' : 'L0–L4 scale'} /></li>
-                    </ul>
-                  ) : <span />}
-                  <button
-                    type="button"
-                    onClick={() => setSkillTableOpen((o) => !o)}
-                    aria-expanded={skillTableOpen}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-ink/20 px-3.5 py-1.5 text-[13px] text-ink transition-colors hover:border-ink"
-                  >
-                    {skillTableOpen
-                      ? (isVietnamese ? 'Ẩn bảng chi tiết' : 'Hide details')
-                      : (isVietnamese ? `Xem bảng chi tiết (${totalSkills})` : `Show details (${totalSkills})`)}
-                    <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${skillTableOpen ? 'rotate-180' : ''}`} />
-                  </button>
-                </div>
-                {skillTableOpen && <>
-                <div className={`mt-3 hidden gap-x-5 border-b border-ink pb-2 text-[12px] font-medium text-slate-600 md:grid ${hasCvComparison ? rowColsCv : rowCols}`}>
-                  <span>{lc.colSkill}</span>
-                  <span className="inline-flex items-center gap-1.5">{lc.colLevel}<SkillRubricButton className="h-4 w-4" /></span>
-                  {hasCvComparison && <span>{lc.colCv}</span>}
-                  <span>{lc.colMeaning}</span>
-                </div>
-                <ul className="border-t border-ink md:border-t-0">
-                  {levelRows.map((skill) => {
-                    const level = skill.status === 'NOT_ASSESSED' ? null : skill.required_level;
-                    const label = skill.status === 'NOT_ASSESSED'
-                      ? (isVietnamese ? 'Chưa đánh giá' : 'Not assessed')
-                      : level === null
-                        ? (isVietnamese ? 'Chưa đủ bằng chứng' : 'Insufficient evidence')
-                        : lc.levels[level - 1] ?? skill.level_label ?? `${level}/4`;
-                    const meaning = level !== null && lc.meanings[level - 1]
-                      ? lc.meanings[level - 1]
-                      : skill.status === 'NOT_ASSESSED' && isVietnamese ? 'AI chưa trả kết quả cho kỹ năng này.' : skill.reason;
-                    const detail = [skill.evidence && `“${skill.evidence}”`, skill.reason].filter(Boolean).join('\n');
-                    return (
-                      <SkillLevelRow key={skill.skill_id} name={skill.skill_name} level={level} label={label} meaning={meaning} title={detail || undefined} cv={hasCvComparison ? cvCell(cvSkills.has(normSkill(skill.skill_name)), lc) : undefined} />
-                    );
-                  })}
-                  {unassessedJobSkills.map((skill) => (
-                    <SkillLevelRow
-                      key={`unassessed-${skill}`}
-                      name={skill}
-                      cv={hasCvComparison ? cvCell(cvSkills.has(normSkill(skill)), lc) : undefined}
-                      level={null}
-                      label={isVietnamese ? 'Chưa phân tích mức độ' : 'Proficiency not analyzed'}
-                      meaning={isVietnamese
-                        ? 'Kỹ năng được nhận diện trong tin tuyển dụng; chưa có kết quả đánh giá mức yêu cầu.'
-                        : 'This skill was identified in the job description; its required proficiency has not been assessed yet.'}
-                    />
+              <table className="mt-5 w-full table-fixed border-collapse text-left">
+                <thead className="border-b border-ink text-[13px] text-slate-600">
+                  <tr>
+                    <th scope="col" className="pb-2 font-medium">{lc.colSkill}</th>
+                    {hasCvComparison && <th scope="col" className="w-28 pb-2 text-center font-medium">{lc.colCv}</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border border-b border-border">
+                  {jdSkills.map((name) => (
+                    <tr key={normSkill(name)}>
+                      <th scope="row" className="break-words py-3 pr-3 text-[15px] font-medium text-ink">{name}</th>
+                      {hasCvComparison && <td className="py-3 text-center">
+                        {cvSkills.has(normSkill(name)) ? (
+                          <Check size={17} className="inline text-brand" role="img" aria-label={lc.cvFound} />
+                        ) : (
+                          <X size={17} className="inline text-danger" role="img" aria-label={lc.cvUnknown} />
+                        )}
+                      </td>}
+                    </tr>
                   ))}
-                </ul>
-                </>}
-                <p className="mt-3 text-[12px] leading-5 text-slate-500">{lc.levelNote}</p>
-              </>
+                </tbody>
+              </table>
             )}
           </Section>
 
@@ -1261,60 +1178,8 @@ export default function SkillAssessmentPage() {
 const boxField =
   'flex h-11 w-full min-w-0 cursor-pointer appearance-none items-center rounded-lg border border-border bg-white py-2 pl-4 pr-10 text-left text-[14px] text-ink outline-none transition-colors hover:border-slate-400 focus-visible:border-ink disabled:opacity-60';
 
-function LevelDots({ level }: { level: number }) {
-  return (
-    <span className="inline-flex gap-[3px]" aria-hidden="true">
-      {[1, 2, 3, 4].map((i) => (
-        <span key={i} className={`h-[7px] w-[7px] rounded-[1.5px] ${i <= level ? 'bg-brand' : 'bg-slate-300'}`} />
-      ))}
-    </span>
-  );
-}
-
-function LevelBar({ level }: { level: number | null }) {
-  return (
-    <span className="inline-flex shrink-0 gap-1" aria-hidden="true">
-      {[1, 2, 3, 4].map((i) => (
-        <span key={i} className={`h-[5px] w-[22px] rounded-full ${level !== null && i <= level ? 'bg-brand' : 'bg-slate-200'}`} />
-      ))}
-    </span>
-  );
-}
-
-const rowCols = 'md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.3fr)]';
-const rowColsCv = 'md:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)_minmax(0,0.7fr)_minmax(0,1.2fr)]';
-
-function SkillLevelRow({ name, level, label, meaning, title, cv }: { name: string; level: number | null; label: string; meaning: string; title?: string; cv?: ReactNode }) {
-  return (
-    <li title={title} className={`grid grid-cols-1 gap-x-5 gap-y-1.5 border-b border-border py-3 md:items-center ${cv ? rowColsCv : rowCols}`}>
-      <span className="min-w-0 text-[15px] font-medium text-ink">{name}</span>
-      <span className="flex items-center gap-2.5">
-        <LevelBar level={level} />
-        <span className={`text-[13px] ${level === null ? 'text-slate-500' : 'text-ink'}`}>{label}</span>
-      </span>
-      {cv}
-      <span className="text-[13px] leading-5 text-slate-600">{meaning}</span>
-    </li>
-  );
-}
-
-
 /** Khoá so sánh kỹ năng: gộp các cách viết khác nhau (ReactJS = React) trước khi so CV với JD. */
 const normSkill = (name: string) => foldText(canonicalSkill(name));
-
-const fitSkillStyles = {
-  matched: { Icon: Check, tone: 'bg-brand/10 text-brand' },
-  missing: { Icon: X, tone: 'bg-red-50 text-red-800' },
-};
-
-function cvCell(found: boolean, lc: typeof layoutCopy.vi) {
-  return (
-    <span className={`flex items-center gap-2 text-[13px] ${found ? 'text-brand' : 'text-slate-500'}`}>
-      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${found ? 'bg-brand' : 'bg-slate-300'}`} aria-hidden="true" />
-      {found ? lc.cvFound : lc.cvUnknown}
-    </span>
-  );
-}
 
 const layoutCopy = {
   vi: {
@@ -1322,17 +1187,7 @@ const layoutCopy = {
     testNoneSub: 'Bước tiếp theo',
     pathNoneSub: 'Có sau bài đánh giá',
     skillCount: (n: number) => `${n} kỹ năng`,
-    levels: ['L1 · Cơ bản', 'L2 · Trung bình', 'L3 · Khá', 'L4 · Thành thạo'],
-    meanings: [
-      'Biết khái niệm, dùng được khi có hướng dẫn.',
-      'Tự làm được việc thường gặp.',
-      'Làm độc lập, xử lý được tình huống khó.',
-      'Thiết kế giải pháp, hướng dẫn người khác.',
-    ],
     colSkill: 'Kỹ năng',
-    colLevel: 'Mức JD yêu cầu',
-    colMeaning: 'Nghĩa là',
-    levelNote: 'Mức yêu cầu do AI đọc từ JD. Điểm của bạn cho từng kỹ năng hiện ở mục 03 sau khi làm bài đánh giá.',
     testInfo: [
       { label: 'Hình thức', value: 'Trắc nghiệm, từng câu' },
       { label: 'Thời gian', value: '1 phút 30 giây / câu' },
@@ -1355,9 +1210,6 @@ const layoutCopy = {
     cvFound: 'Có',
     cvUnknown: 'Không',
     fitSummary: (m: number, n: number) => `CV có ${m}/${n} kỹ năng ghi nhận từ JD.`,
-    fitMatched: 'Kỹ năng có trong CV',
-    fitMissing: 'Kỹ năng chưa thấy trong CV',
-    fitEmpty: 'Không có kỹ năng nào trong nhóm này',
     fitDetail: 'Xem độ phù hợp CV với JD',
     cvNoneReady: 'Chưa có CV đã xác nhận',
     cvManage: 'Quản lý CV',
@@ -1374,17 +1226,7 @@ const layoutCopy = {
     testNoneSub: 'Next step',
     pathNoneSub: 'Available after the assessment',
     skillCount: (n: number) => `${n} skills`,
-    levels: ['L1 · Basic', 'L2 · Intermediate', 'L3 · Advanced', 'L4 · Expert'],
-    meanings: [
-      'Knows the concepts, can use it with guidance.',
-      'Handles common tasks independently.',
-      'Works independently, handles hard cases.',
-      'Designs solutions and mentors others.',
-    ],
     colSkill: 'Skill',
-    colLevel: 'Required level',
-    colMeaning: 'Meaning',
-    levelNote: 'Required levels are read from the JD by AI. Your per-skill scores appear in section 03 after the assessment.',
     testInfo: [
       { label: 'Format', value: 'Multiple choice, one at a time' },
       { label: 'Time', value: '90 seconds / question' },
@@ -1407,9 +1249,6 @@ const layoutCopy = {
     cvFound: 'Yes',
     cvUnknown: 'No',
     fitSummary: (m: number, n: number) => `Your CV lists ${m}/${n} skills identified in the JD.`,
-    fitMatched: 'Skills listed in the CV',
-    fitMissing: 'Skills not listed in the CV',
-    fitEmpty: 'No skills in this group',
     fitDetail: 'View overall CV–JD fit',
     cvNoneReady: 'No confirmed CV yet',
     cvManage: 'Manage CVs',

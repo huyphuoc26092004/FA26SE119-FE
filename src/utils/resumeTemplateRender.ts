@@ -1,5 +1,9 @@
 import type { Resume } from '../types/domain';
 
+export function needsServerTemplateRender(html: string, css?: string | null): boolean {
+  return html.includes('{{') || html.includes('pdf-document') || Boolean(css);
+}
+
 /** Kích thước trang A4 ở 96dpi, dùng để thu nhỏ bản xem trước cho vừa khung. */
 export const A4_WIDTH_PX = 794;
 export const A4_HEIGHT_PX = 1123;
@@ -329,13 +333,13 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
   fillSection(
     'education',
     (cv.education ?? [])
-      .filter((e) => hasText(e.school) || hasText(e.degree) || hasText(e.field))
+      .filter((e) => hasText(e.school) || hasText(e.degree) || hasText(e.field) || hasText(e.description))
       .map((e) =>
         entryHtml({
           title: [e.degree, e.field].filter(hasText).join(' – ') || e.school,
           subtitle: e.degree || e.field ? e.school : '',
           period: period(e.startDate, e.endDate),
-          text: hasText(e.gpa) ? `${labels.gpa}: ${e.gpa}` : '',
+          text: [hasText(e.gpa) ? `${labels.gpa}: ${e.gpa}` : '', e.description].filter(hasText).join('\n'),
           bullets: e.highlights,
         }),
       )

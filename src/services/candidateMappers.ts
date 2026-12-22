@@ -116,6 +116,9 @@ export function toJob(row: ApiRow): Job {
     type: str(row.employment_type || row.role_category),
     experienceLevel: Object.entries(SENIORITY).find(([key]) => seniority.includes(key))?.[1],
     skills: skills.map((s) => str(s.skill_name ?? s.name)).filter(Boolean),
+    ...(skills.some((skill) => typeof skill.is_required === "boolean") ? {
+      requiredSkills: skills.filter((skill) => skill.is_required === true).map((skill) => str(skill.skill_name ?? skill.name)).filter(Boolean),
+    } : {}),
     match: 0,
     posted: formatDate(row.posted_at || row.collected_at),
     postedAt: optStr(row.posted_at || row.collected_at),
@@ -197,6 +200,9 @@ export function toSemanticMatch(result: ApiRow): SemanticMatchingDetail {
     return Number.isFinite(number) && number >= 0 ? number : undefined;
   };
   const skillCoverage = nonnegativeNumber(assessment.skill_coverage);
+  const skillWeight = nonnegativeNumber(assessment.skill_weight);
+  const positionWeight = nonnegativeNumber(assessment.position_weight);
+  const positionScore = nonnegativeNumber(assessment.position_similarity);
   const matched = texts(result.strengths_json);
   const missing = texts(result.skill_gaps_json);
   return {
@@ -217,6 +223,15 @@ export function toSemanticMatch(result: ApiRow): SemanticMatchingDetail {
     extractionStatus: optStr(assessment.extraction_status),
     unverifiedRequirements: nonnegativeNumber(assessment.unverified_requirements),
     scoreKind: optStr(assessment.score_kind),
+    ...(skillWeight != null && positionWeight != null ? {
+      recommendationBreakdown: {
+        skillWeight,
+        positionWeight,
+        matchedSkillCount: nonnegativeNumber(assessment.skill_match_count) ?? matched.length,
+        totalSkillCount: nonnegativeNumber(assessment.skill_total) ?? matched.length + missing.length,
+        positionScore: positionScore == null ? null : positionScore * 100,
+      },
+    } : {}),
     catalogVersion: optStr(assessment.catalog_version),
     experienceStatus: experienceStatuses.find((status) => status === experienceStatus),
     candidateYears: nonnegativeNumber(assessment.candidate_years),
@@ -296,7 +311,7 @@ const rowId = (row: ApiRow, prefix: string, index: number) => str(row.id) || `${
 export function toResume(row: ApiRow): Resume {
   const data = obj(row.structured_data);
   const fe = obj(data.frontend_fields);
-  const skills = rows(data.skills).length ? rows(data.skills) : rows(row.skills);
+  const skills = Array.isArray(data.skills) ? rows(data.skills) : rows(row.skills);
   const experience = rows(data.experience);
   const parse = rows(row.parse_results)[0];
   return {
@@ -310,6 +325,12 @@ export function toResume(row: ApiRow): Resume {
     atsScoreAvailable: row.ats_score != null,
     status: RESUME_STATUS[str(row.status)] ?? 'Draft',
     source: optStr(row.source),
+    hasWordDocument: row.has_word_document === true,
+    originalDocumentFormat: optStr(row.original_document_format),
+    powerPointFields: Object.fromEntries(Object.entries(obj(fe.powerPointFields)).map(([template, values]) => [
+      template, Object.fromEntries(Object.entries(obj(values)).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
+    ])),
+    powerPointFormTemplateId: optStr(fe.powerPointFormTemplateId),
     isDefault: Boolean(row.is_primary),
     templateId: optStr(row.template_id),
     fullName: optStr(data.full_name),
@@ -342,6 +363,7 @@ export function toResume(row: ApiRow): Resume {
         startDate: displayDate(e.display_start_date, e.start_date),
         endDate: displayDate(e.display_end_date, e.end_date),
         gpa: optStr(e.gpa),
+        description: optStr(e.description),
         highlights: texts(e.highlights),
       }),
     ),
@@ -403,6 +425,8 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
     'activities',
     'dob',
     'avatarUrl',
+    'powerPointFields',
+    'powerPointFormTemplateId',
   ] as const) {
     if (cv[key] !== undefined) frontendFields[key] = cv[key];
   }
@@ -438,6 +462,7 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
         degree: e.degree || undefined,
         major: e.field || undefined,
         gpa: e.gpa || undefined,
+        description: e.description || undefined,
         start_date: range.start_date,
         end_date: range.end_date,
         display_start_date: range.display_start_date,

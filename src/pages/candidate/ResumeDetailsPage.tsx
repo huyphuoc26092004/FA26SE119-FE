@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { getResumeById, deleteResume, setDefaultResume } from '../../services/candidateService';
+import { downloadWord, openResumeWord } from '../../services/resumeWordService';
 import { downloadResumePdf } from '../../services/resumePdfService';
 import { authErrorMessage } from '../../services/authService';
 import { ErrorState, Loading } from '../../components/ui';
@@ -154,6 +155,8 @@ export default function ResumeDetailsPage() {
     },
   });
 
+  const wordDownload = useMutation({ mutationFn: async ({ id, name }: { id: string; name: string }) => downloadWord(await openResumeWord(id), name) });
+
   const downloadMutation = useMutation({
     mutationFn: async () => {
       if (!cv || cv.status !== 'Ready') throw new Error(c.confirmBeforeDownload);
@@ -236,6 +239,10 @@ export default function ResumeDetailsPage() {
           >
             {downloadMutation.isPending ? c.downloading : t('resumes.downloadPdf')}
           </button>
+          {cv.hasWordDocument && <button type="button" disabled={wordDownload.isPending || cv.status !== "Ready"}
+            onClick={() => wordDownload.mutate({ id: cv.id, name: cv.name })} className={textLink + " text-ink"}>
+            {wordDownload.isPending ? c.downloading : (isVietnamese ? "Tệp chỉnh sửa" : "Editable file")}
+          </button>}
           <Link to={`/candidate/assistant?cvId=${cv.id}`} className={`${textLink} text-[15px] text-ink`}>
             {c.assistant}
           </Link>
@@ -246,6 +253,7 @@ export default function ResumeDetailsPage() {
       </header>
 
       {cv.status !== 'Ready' && <p className="mt-4 text-sm text-slate-600">{c.confirmBeforeDownload}</p>}
+      {wordDownload.isError && <p role="alert" className="mt-4 text-sm text-danger">{authErrorMessage(wordDownload.error, isVietnamese ? "Không tải được tệp chỉnh sửa." : "Could not download the editable file.")}</p>}
       {downloadMutation.isError && (
         <p role="alert" className="mt-4 text-sm text-danger">
           {authErrorMessage(downloadMutation.error, c.downloadError)}
@@ -417,6 +425,7 @@ export default function ResumeDetailsPage() {
                             <p className="font-medium text-white/90">
                               {edu.school}
                             </p>
+                            {edu.description && <p className="whitespace-pre-line text-white/90">{edu.description}</p>}
                             {edu.gpa && (
                               <p className="text-2xs font-semibold text-emerald-300">
                                 GPA: {edu.gpa}
@@ -784,6 +793,7 @@ export default function ResumeDetailsPage() {
                         <p className="text-xs text-slate-600">
                           {edu.degree} {edu.field ? `· ${edu.field}` : ''}
                         </p>
+                        {edu.description && <p className="mt-1 whitespace-pre-line text-xs text-slate-600">{edu.description}</p>}
                         {edu.gpa && (
                           <p className="text-2xs text-emerald-700 font-semibold mt-0.5">GPA: {edu.gpa}</p>
                         )}

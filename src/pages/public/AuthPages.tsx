@@ -51,7 +51,6 @@ function AuthPageShell({ children }: { children: React.ReactNode }) {
           <div className="w-full max-w-[30rem] 2xl:max-w-[32rem] min-[1800px]:[zoom:1.12] min-[2300px]:[zoom:1.35]">{children}</div>
         </main>
 
-        <footer className="px-5 pb-6 text-center text-xs leading-5 text-slate-600 lg:hidden">{isVietnamese ? 'Mã đồ án: FA26SE119 · Đồ án Tốt nghiệp Đại học FPT' : 'FA26SE119 · FPT University Capstone'}</footer>
       </section>
     </div>
   );

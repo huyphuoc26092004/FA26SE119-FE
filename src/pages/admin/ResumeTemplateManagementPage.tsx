@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { LayoutGrid, List, Plus, Search } from 'lucide-react';
@@ -14,6 +14,7 @@ import {
 import type {
   ResumeTemplateAdmin,
   TemplateLanguage,
+  TemplateImportResponse,
   TemplateSortOption,
 } from '../../types/resumeTemplate';
 import {
@@ -21,44 +22,16 @@ import {
   createAdminResumeTemplate,
   toggleResumeTemplateStatus,
   duplicateResumeTemplate,
+  deleteResumeTemplate,
   exportResumeTemplateHtml,
+  previewAdminResumeTemplate,
   templateTierCodes,
 } from '../../services/resumeTemplateAdminService';
-import { renderTemplateWithSampleData } from '../../utils/resumeTemplatePreview';
+import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
 
 import { CV_TEMPLATE_LIBRARY } from '../../services/cvTemplateLibrary';
 import { TemplateImportModal } from './template/TemplateImportModal';
 import { TemplatePreviewModal } from './template/TemplatePreviewModal';
-
-const PAPER_WIDTH = 794; // A4 ở 96dpi
-
-/** Ảnh thu nhỏ của mẫu: iframe khổ A4 thu theo bề rộng ô, chỉ hiện phần đầu trang. */
-function TemplateThumb({ html, title }: { html: string; title: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.3);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const update = () => setScale(el.clientWidth / PAPER_WIDTH);
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return (
-    <div ref={ref} className="pointer-events-none relative aspect-[4/5] w-full select-none overflow-hidden bg-white">
-      <iframe
-        title={title}
-        srcDoc={html}
-        tabIndex={-1}
-        aria-hidden="true"
-        sandbox="allow-same-origin"
-        className="absolute left-0 top-0 origin-top-left border-0 bg-white"
-        style={{ width: PAPER_WIDTH, height: Math.round(PAPER_WIDTH * 1.414), transform: `scale(${scale})` }}
-      />
-    </div>
-  );
-}
 
 export default function ResumeTemplateManagementPage() {
   const queryClient = useQueryClient();
@@ -147,6 +120,15 @@ export default function ResumeTemplateManagementPage() {
     },
   });
 
+  const deleteMutation = useMutation({
+    mutationFn: (item: ResumeTemplateAdmin) => deleteResumeTemplate(item.id),
+    onSuccess: (_, item) => {
+      void queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] });
+      void queryClient.invalidateQueries({ queryKey: ['resume-templates'] });
+      showToast(`Đã xóa mẫu CV “${item.name}”.`);
+    },
+    onError: (error) => showToast(error instanceof Error ? error.message : 'Không thể xóa mẫu CV.'),
+  });
 
 
   // --------------------------------------------------------------------------
@@ -219,15 +201,20 @@ export default function ResumeTemplateManagementPage() {
 
   const handleOpenEdit = (t: ResumeTemplateAdmin) => navigate(`${encodeURIComponent(t.id)}/edit`);
 
-  const handleApplyImportedDraft = (draftHtml: string, suggestedName: string) => {
+  const handleApplyImportedDraft = (result: TemplateImportResponse, name: string, language: TemplateLanguage) => {
     setIsImportOpen(false);
-    navigate('new', { state: { draftHtml, draftName: suggestedName } });
+    navigate('new', { state: { importedDraft: { result, name, language } } });
   };
 
   const menuItems = (item: ResumeTemplateAdmin) => [
     { label: item.is_active ? 'Tạm tắt mẫu' : 'Bật mẫu', onClick: () => statusMutation.mutate({ id: item.id, active: !item.is_active }) },
     { label: 'Nhân bản', onClick: () => duplicateMutation.mutate(item.id) },
     { label: 'Tải tệp HTML', onClick: () => exportResumeTemplateHtml(item) },
+    { label: 'Xóa mẫu', onClick: () => {
+      if (!deleteMutation.isPending && window.confirm(`Xóa vĩnh viễn mẫu CV “${item.name}”?`)) {
+        deleteMutation.mutate(item);
+      }
+    } },
   ];
 
   const metaLine = (item: ResumeTemplateAdmin) =>
@@ -247,7 +234,7 @@ export default function ResumeTemplateManagementPage() {
             Mẫu CV <span className="text-slate-400">· {counts.all}</span>
           </h1>
           <p className="mt-3 max-w-[32rem] text-[15px] leading-7 text-slate-600">
-            Mẫu HTML mà ứng viên chọn khi tạo CV. {counts.active} mẫu đang bật, {counts.trial} mẫu cho khách dùng thử.
+            Mẫu CV cho ứng viên. {counts.active} mẫu đang bật, {counts.trial} mẫu cho khách dùng thử.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-3 lg:flex-nowrap">
@@ -262,12 +249,16 @@ export default function ResumeTemplateManagementPage() {
               {libraryMutation.isPending ? 'Đang thêm…' : `Thêm bộ mẫu theo ngành (${missingLibrary.length})`}
             </button>
           )}
-          <button type="button" onClick={() => setIsImportOpen(true)} className={`${textLink} text-ink`}>
-            Nhập từ tài liệu
+          <button type="button" onClick={() => setIsImportOpen(true)} className={`${textLink} text-ink`}
+            title="Lấy bố cục từ tài liệu để chỉnh HTML/CSS và gắn trường CV trên web">
+            Nhập bố cục HTML từ tài liệu
+          </button>
+          <button type="button" onClick={() => navigate("new?format=word")} className={primaryButton}>
+            Tạo mẫu từ tài liệu
           </button>
           <button type="button" onClick={handleOpenCreate} className={primaryButton}>
             <Plus size={16} aria-hidden="true" />
-            Tạo mẫu mới
+            Tạo mẫu HTML
           </button>
         </div>
       </header>
@@ -376,7 +367,7 @@ export default function ResumeTemplateManagementPage() {
                 aria-label={`Xem trước ${item.name}`}
                 className="block w-full cursor-pointer border border-border bg-white transition-colors hover:border-ink"
               >
-                <TemplateThumb html={renderTemplateWithSampleData(item.html_content, item.language)} title={item.name} />
+                <ResumeTemplateThumbnail id={item.id} name={item.name} htmlContent={item.html_content} cssContent={item.css_content} language={item.language} audience="admin" loadSample={() => previewAdminResumeTemplate(item.html_content, item.css_content ?? '', item.language, true)} />
               </button>
               <div className="mt-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -449,11 +440,11 @@ export default function ResumeTemplateManagementPage() {
       )}
 
       {/* Document Import Modal (PDF / Word / HTML) */}
-      <TemplateImportModal
+      {isImportOpen && <TemplateImportModal
         isOpen={isImportOpen}
         onClose={() => setIsImportOpen(false)}
         onApplyDraft={handleApplyImportedDraft}
-      />
+      />}
 
       {/* Full Preview Modal */}
       <TemplatePreviewModal

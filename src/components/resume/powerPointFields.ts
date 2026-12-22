@@ -1,0 +1,52 @@
+export const templateFields = [
+  ['Thông tin cá nhân', 'Personal information', [
+    ['fullName', 'Họ và tên', 'Full name', 'Ví dụ: Nguyễn Minh Anh', 'Example: Alex Nguyen'],
+    ['position', 'Vị trí ứng tuyển', 'Target role', 'Ví dụ: Frontend Developer', 'Example: Frontend Developer'],
+    ['email', 'Email', 'Email', 'Ví dụ: minh.anh@example.com', 'Example: alex@example.com'],
+    ['github', 'GitHub', 'GitHub', 'Liên kết tới hồ sơ GitHub.', 'Link to the GitHub profile.'],
+    ['linkedin', 'LinkedIn', 'LinkedIn', 'Liên kết tới hồ sơ LinkedIn.', 'Link to the LinkedIn profile.'],
+    ['website', 'Website', 'Website', 'Liên kết tới website cá nhân.', 'Link to a personal website.'],
+    ['phone', 'Số điện thoại', 'Phone', 'Ví dụ: 0901 234 567', 'Example: +84 901 234 567'],
+    ['address', 'Địa chỉ', 'Address', 'Ví dụ: TP. Hồ Chí Minh', 'Example: Ho Chi Minh City'],
+    ['dateOfBirth', 'Ngày sinh', 'Date of birth', 'Ngày sinh từ thông tin CV.', 'Date of birth from the CV.'],
+    ['professionalSummary', 'Giới thiệu', 'Professional summary', 'Đoạn giới thiệu hoặc tóm tắt nghề nghiệp.', 'The career summary paragraph.'],
+  ]],
+  ['Danh sách từ CV', 'Lists from the CV', [
+    ['skills', 'Danh sách kỹ năng', 'Skills list', 'Tất cả kỹ năng, ví dụ React, TypeScript, Git.', 'All listed skills, e.g. React, TypeScript, Git.'],
+    ['experiences', 'Danh sách kinh nghiệm', 'Experience list', 'Các mục kinh nghiệm, gồm vị trí, công ty và mô tả.', 'Experience entries with role, company, and description.'],
+    ['education', 'Danh sách học vấn', 'Education list', 'Các mục học vấn, gồm trường, bằng cấp và chuyên ngành.', 'Education entries with school, degree, and major.'],
+    ['projects', 'Danh sách dự án', 'Project list', 'Các mục dự án, gồm tên, vai trò và mô tả.', 'Project entries with name, role, and description.'],
+    ['certifications', 'Danh sách chứng chỉ', 'Certification list', 'Các chứng chỉ, gồm tên, đơn vị cấp và ngày cấp.', 'Certification entries with name, issuer, and date.'],
+    ['languages', 'Danh sách ngoại ngữ', 'Language list', 'Ngoại ngữ và trình độ đã điền trong CV.', 'Languages and proficiency levels from the CV.'],
+  ]],
+  ['Chi tiết kinh nghiệm', 'Experience details', [
+    ['experienceCompany', 'Tên công ty', 'Company', 'Ví dụ: TechCorp Solutions', 'Example: TechCorp Solutions'],
+    ['experienceRole', 'Chức danh', 'Job title', 'Ví dụ: Data Analyst Intern', 'Example: Data Analyst Intern'],
+    ['experienceLocation', 'Địa điểm làm việc', 'Work location', 'Ví dụ: London, UK', 'Example: London, UK'],
+    ['experienceStartDate', 'Bắt đầu làm việc', 'Work start date', 'Ví dụ: 06/2024', 'Example: 06/2024'],
+    ['experienceEndDate', 'Kết thúc làm việc', 'Work end date', 'Ví dụ: 08/2024 hoặc Hiện tại', 'Example: 08/2024 or Present'],
+    ['experienceDescription', 'Mô tả công việc', 'Job description', 'Công việc và trách nhiệm trong mục kinh nghiệm này.', 'Duties and responsibilities for this experience.'],
+    ['experienceHighlights', 'Thành tích công việc', 'Work highlights', 'Các điểm nổi bật của mục kinh nghiệm này.', 'Highlights for this experience.'],
+  ]],
+  ['Chi tiết học vấn', 'Education details', [
+    ['educationSchool', 'Tên trường', 'School', 'Ví dụ: University of Oxford', 'Example: University of Oxford'],
+    ['educationDegree', 'Bằng cấp', 'Degree', 'Ví dụ: Bachelor of Science', 'Example: Bachelor of Science'],
+    ['educationMajor', 'Chuyên ngành', 'Major', 'Ví dụ: Computer Science', 'Example: Computer Science'],
+    ['educationStartDate', 'Bắt đầu học', 'Study start date', 'Ví dụ: 09/2021', 'Example: 09/2021'],
+    ['educationEndDate', 'Kết thúc học', 'Study end date', 'Ví dụ: 06/2025', 'Example: 06/2025'],
+    ['educationGpa', 'Điểm GPA', 'GPA', 'Ví dụ: 3.7/4.0', 'Example: 3.7/4.0'],
+    ['educationDescription', 'Mô tả học vấn', 'Education description', 'Thông tin bổ sung về chương trình học hoặc hoạt động học tập.', 'Additional details about the program or academic activities.'],
+    ['educationHighlights', 'Thành tích học tập', 'Education highlights', 'Các điểm nổi bật của mục học vấn này.', 'Highlights for this education entry.'],
+  ]],
+] as const;
+export const fields = templateFields.flatMap<readonly [string, string, string, string, string]>(([, , entries]) => entries);
+export const boundFields = (text: string) => Array.from(text.matchAll(/\{\{([^}]+)}}/g), (match) => match[1].trim());
+export const indexedFieldPattern = /^(experience|education)(\d*)([A-Z].+)$/;
+
+export function powerPointFieldLabel(name: string, vi: boolean) {
+  if (name.startsWith('custom:')) return name.slice(7);
+  const indexed = indexedFieldPattern.exec(name);
+  const key = indexed ? indexed[1] + indexed[3] : name;
+  const label = fields.find(([id]) => id === key)?.[vi ? 1 : 2] ?? name;
+  return indexed?.[2] ? `${label} · ${vi ? 'Mục' : 'Entry'} ${indexed[2]}` : label;
+}

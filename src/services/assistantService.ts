@@ -201,7 +201,7 @@ export async function sendUserMessageAndGetAiReply(params: AiResponseEngineParam
 
 // ---- Gợi ý khi tự soạn CV ----
 
-export type CvSuggestField = 'summary' | 'experience' | 'project';
+export type CvSuggestField = 'summary' | 'experience' | 'education' | 'project';
 
 export interface CvSuggestParams {
   /** CV đã lưu; backend kiểm tra quyền sở hữu trước khi dùng làm ngữ cảnh. */
@@ -211,7 +211,7 @@ export interface CvSuggestParams {
   /** Vị trí mong muốn, kỹ năng… để AI viết sát mục tiêu. */
   position?: string;
   skills?: string[];
-  /** Chức danh/công ty (kinh nghiệm) hoặc tên/vai trò (dự án). */
+  /** Tên và thông tin chính của mục đang viết. */
   title?: string;
   subtitle?: string;
   /** Nội dung người dùng đang nhập (có thể trống). */
