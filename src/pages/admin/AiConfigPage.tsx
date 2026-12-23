@@ -18,6 +18,7 @@ import {
   underlineInput,
   underlineSelect,
 } from '../../components/admin/AdminKit';
+import { PromptMarkdown } from '../../components/admin/PromptMarkdown';
 import {
   getAiConfigurations,
   getAiFeatureDefinitions,
@@ -378,12 +379,14 @@ export default function AiConfigPage() {
                     </div>
                     <details className="mt-3 text-sm text-slate-600">
                       <summary className="cursor-pointer">Xem hướng dẫn đang áp dụng</summary>
-                      <p className="mt-3 whitespace-pre-wrap leading-7">
-                        {active?.systemPrompt ?? feature.defaultSystemPrompt}
-                      </p>
-                      <p className="mt-3 whitespace-pre-wrap leading-7">
-                        {active?.userPromptTemplate ?? feature.defaultUserPromptTemplate}
-                      </p>
+                      <PromptMarkdown
+                        className="mt-3"
+                        source={active?.systemPrompt ?? feature.defaultSystemPrompt ?? ''}
+                      />
+                      <PromptMarkdown
+                        className="mt-4 border-t border-border pt-4"
+                        source={active?.userPromptTemplate ?? feature.defaultUserPromptTemplate ?? ''}
+                      />
                       <p className="mt-3 text-xs leading-6 text-slate-500">
                         Quy tắc về dữ liệu, ngôn ngữ và cấu trúc kết quả luôn được hệ thống kiểm
                         tra.
@@ -839,26 +842,18 @@ function PromptModal({
             <span className="mt-1 block text-xs text-slate-600">Từ 1 đến 100. Giá trị này được dùng cho mỗi lần gọi AI.</span>
           </label>
         )}
-        <label className="sm:col-span-2">
-          <span className={fieldLabel}>Hướng dẫn cho AI</span>
-          <textarea
-            rows={7}
-            maxLength={50000}
-            className={`${boxInput} mt-2 text-sm`}
-            value={form.systemPrompt}
-            onChange={(event) => setForm({ ...form, systemPrompt: event.target.value })}
-          />
-        </label>
-        <label className="sm:col-span-2">
-          <span className={fieldLabel}>Hướng dẫn đầu ra bổ sung</span>
-          <textarea
-            rows={5}
-            maxLength={50000}
-            className={`${boxInput} mt-2 text-sm`}
-            value={form.userPromptTemplate}
-            onChange={(event) => setForm({ ...form, userPromptTemplate: event.target.value })}
-          />
-        </label>
+        <MarkdownField
+          label="Hướng dẫn cho AI"
+          rows={12}
+          value={form.systemPrompt}
+          onChange={(value) => setForm({ ...form, systemPrompt: value })}
+        />
+        <MarkdownField
+          label="Hướng dẫn đầu ra bổ sung"
+          rows={8}
+          value={form.userPromptTemplate}
+          onChange={(value) => setForm({ ...form, userPromptTemplate: value })}
+        />
       </div>
       <p className="mt-4 text-xs leading-6 text-slate-500">
         Prompt tùy chỉnh bổ sung hướng dẫn cho chức năng đã chọn. Quy tắc về dữ liệu, ngôn ngữ và
@@ -871,5 +866,62 @@ function PromptModal({
         </p>
       )}
     </Modal>
+  );
+}
+
+function MarkdownField({
+  label,
+  rows,
+  value,
+  onChange,
+}: {
+  label: string;
+  rows: number;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const tab = (key: 'edit' | 'preview', text: string) => (
+    <button
+      type="button"
+      onClick={() => setMode(key)}
+      aria-pressed={mode === key}
+      className={`border-b-2 pb-0.5 text-xs transition-colors ${
+        mode === key
+          ? 'border-brand text-slate-900'
+          : 'border-transparent text-slate-500 hover:text-slate-800'
+      }`}
+    >
+      {text}
+    </button>
+  );
+  return (
+    <div className="sm:col-span-2">
+      <div className="flex items-end justify-between gap-3">
+        <span className={fieldLabel}>{label}</span>
+        <div className="flex items-center gap-4">
+          {tab('edit', 'Soạn thảo')}
+          {tab('preview', 'Xem trước')}
+        </div>
+      </div>
+      {mode === 'edit' ? (
+        <textarea
+          rows={rows}
+          maxLength={50000}
+          aria-label={label}
+          className={`${boxInput} mt-2 font-mono text-[13px] leading-6`}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <div
+          className="mt-2 max-h-[28rem] overflow-y-auto rounded-control border border-border p-4"
+          style={{ minHeight: `${rows * 1.5}rem` }}
+        >
+          <PromptMarkdown source={value} />
+        </div>
+      )}
+      <span className="mt-1 block text-xs text-slate-500">Hỗ trợ Markdown: # tiêu đề, - danh sách, **đậm**, `mã`, bảng.</span>
+    </div>
   );
 }
