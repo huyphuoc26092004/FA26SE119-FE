@@ -114,6 +114,17 @@ const toastCopy = {
 
 /** Lỗi hết hạn mức AI: hiện thẻ riêng với nút nâng cấp gói. */
 const QUOTA_ERROR = /quota exceeded|paid AI plan or sufficient purchased tokens/i;
+
+/**
+ * Backend task failures are English. translateDetail covers the known ones; anything it leaves in
+ * English falls back to the generic Vietnamese body so a raw backend sentence never reaches the toast.
+ */
+function vietnameseTaskError(message: string, fallback: string) {
+  const translated = translateDetail(message);
+  return /[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(translated)
+    ? translated
+    : fallback;
+}
 /** Chỉ hạn mức token chung mới gỡ được bằng cách mua thêm token; hạn mức riêng của tính năng hay số lượt gọi thì không. */
 const TOPUP_HELPS = /^AI token quota exceeded|paid AI plan or sufficient purchased tokens/i;
 
@@ -208,7 +219,7 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
     : t.done;
   const body = state === 'loading'
     ? (kind === 'ROADMAP' ? t.roadmapWait : kind === 'ASSESSMENT' ? t.assessmentWait : t.genericWait)
-    : state === 'error' ? (notice?.message ? (vi ? translateDetail(notice.message) : notice.message) : quota ? t.quotaBody : t.failedBody)
+    : state === 'error' ? (notice?.message ? (vi ? vietnameseTaskError(notice.message, t.failedBody) : notice.message) : quota ? t.quotaBody : t.failedBody)
     : state === 'cancelled' ? t.cancelledBody
     : kind === 'ROADMAP' || kind === 'ASSESSMENT' ? t.readyFor(jobTitle)
     : t.taskReady;
