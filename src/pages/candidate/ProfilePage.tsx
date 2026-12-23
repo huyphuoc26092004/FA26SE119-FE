@@ -5,7 +5,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, Check, Plus, Save, X } from 'lucide-react';
 import { getCandidateProfile, updateCandidateProfile, getResumes } from '../../services/candidateService';
 import type { CandidateProfile, SkillItem } from '../../types/domain';
-import { Button, ErrorState, Input, Loading } from '../../components/ui';
+import { Button, ErrorState, Input, inputClassName, Loading } from '../../components/ui';
+import { LocationAutocomplete } from '../../components/common/LocationAutocomplete';
 import { ACCOUNT_PATH } from '../../services/cvIdentity';
 import { useTranslation } from '../../i18n';
 import { SKILL_LEVELS, levelFromItem, levelInfo } from '../../components/common/SkillRubric';
@@ -348,8 +349,8 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     }
   };
 
-  const handleAddCustomLocation = () => {
-    const val = newLocationInput.trim();
+  const handleAddCustomLocation = (picked?: string) => {
+    const val = (picked ?? newLocationInput).trim();
     if (!val) return;
     const currentLocs = formData.preferredLocations || profile?.preferredLocations || [];
     if (!currentLocs.includes(val)) {
@@ -776,11 +777,12 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                 />
               </Row>
               <Row label={c.location} htmlFor="pf-location">
-                <Input
+                <LocationAutocomplete
                   id="pf-location"
-                  value={formData.location ?? profile.location}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, location: e.target.value }))}
+                  value={formData.location ?? profile.location ?? ''}
+                  onChange={(location) => setFormData((prev) => ({ ...prev, location }))}
                   placeholder={c.locationPlaceholder}
+                  className={inputClassName}
                 />
               </Row>
               <Row label={c.bio} htmlFor="pf-bio">
@@ -921,18 +923,16 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                     ))}
                 </div>
                 <div className="mt-3 flex max-w-md gap-2">
-                  <Input
+                  <LocationAutocomplete
+                    aria-label={c.customLocationPlaceholder}
                     value={newLocationInput}
-                    onChange={(e) => setNewLocationInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCustomLocation();
-                      }
-                    }}
+                    onChange={setNewLocationInput}
+                    onPick={handleAddCustomLocation}
+                    onEnter={() => handleAddCustomLocation()}
                     placeholder={c.customLocationPlaceholder}
+                    className={inputClassName}
                   />
-                  <Button type="button" variant="secondary" onClick={handleAddCustomLocation}>
+                  <Button type="button" variant="secondary" onClick={() => handleAddCustomLocation()}>
                     {c.add}
                   </Button>
                 </div>

@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { z } from 'zod';
 import type { Resume } from '../../../types/domain';
+import { LocationAutocomplete } from '../../../components/common/LocationAutocomplete';
 
 const inputClass =
   'w-full border-0 border-b border-slate-300 bg-transparent px-0 py-2 text-[15px] text-ink placeholder:text-slate-400 focus:border-ink focus:outline-none focus:ring-0';
@@ -220,8 +221,24 @@ export function ContactFields({ cv, lang, onChange, lockIdentity = false, profil
       </button>
       {more && (
         <>
-          <Field label={t.address} value={place.address} placeholder={t.addressPh} onChange={(v) => setPlacePart({ address: v })} />
-          <Field label={t.city} value={place.city} placeholder={t.cityPh} onChange={(v) => setPlacePart({ city: v })} />
+          <label className="block">
+            <span className="text-[13px] text-slate-500">{t.address}</span>
+            <LocationAutocomplete
+              value={place.address}
+              placeholder={t.addressPh}
+              onChange={(v) => setPlacePart({ address: v })}
+              // Chọn "Phường Thủ Đức, Hồ Chí Minh" thì tách phường vào Địa chỉ, tỉnh/thành vào Thành phố.
+              onPick={(v) => {
+                const cut = v.lastIndexOf(', ');
+                setPlacePart(cut < 0 ? { address: '', city: v } : { address: v.slice(0, cut), city: v.slice(cut + 2), country: place.country || (lang === 'vi' ? 'Việt Nam' : 'Vietnam') });
+              }}
+              className={inputClass}
+            />
+          </label>
+          <label className="block">
+            <span className="text-[13px] text-slate-500">{t.city}</span>
+            <LocationAutocomplete provincesOnly value={place.city} placeholder={t.cityPh} onChange={(v) => setPlacePart({ city: v })} className={inputClass} />
+          </label>
           <Field label={t.country} value={place.country} placeholder={t.countryPh} onChange={(v) => setPlacePart({ country: v })} />
           <Field label="LinkedIn" value={cv.linkedin ?? ''} placeholder="linkedin.com/in/…" onChange={(v) => onChange({ linkedin: v })} />
           <Field label="GitHub" value={cv.github ?? ''} placeholder="github.com/…" onChange={(v) => onChange({ github: v })} />

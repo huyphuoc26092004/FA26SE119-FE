@@ -20,15 +20,11 @@ export function Button({
   );
 }
 
+export const inputClassName =
+  'w-full rounded-control border border-slate-300 bg-surface px-3.5 py-2.5 text-sm text-ink outline-none placeholder:text-slate-500 transition-colors duration-150 focus-visible:border-brand disabled:cursor-not-allowed disabled:bg-slate-100';
+
 export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
-  return (
-    <input
-      {...props}
-      className={`w-full rounded-control border border-slate-300 bg-surface px-3.5 py-2.5 text-sm text-ink outline-none placeholder:text-slate-500 transition-colors duration-150 focus-visible:border-brand disabled:cursor-not-allowed disabled:bg-slate-100 ${
-        props.className ?? ''
-      }`}
-    />
-  );
+  return <input {...props} className={`${inputClassName} ${props.className ?? ''}`} />;
 }
 
 export function LockedValue({ children }: { children: ReactNode }) {
