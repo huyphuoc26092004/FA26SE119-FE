@@ -207,6 +207,13 @@ function splitDetail(value: string) {
   return { main: value.slice(0, index), detail: value.slice(index + 1) };
 }
 
+/** "2026-12-22T14:59:12Z" → "22/12/2026 21:59" (local time); other strings are shown as they are. */
+function formatUpdated(value: string, vi: boolean): string {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(vi ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' });
+}
+
 export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const { t, language } = useTranslation();
   const c = language === 'vi' ? copy.vi : copy.en;
@@ -704,7 +711,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                       <div className="min-w-0">
                         <p className="text-[15px] text-ink">{resume.name}</p>
                         <p className="text-[13px] text-slate-600">
-                          {resume.position} · {resume.language} · {c.updated} {resume.updatedAt}
+                          {[resume.position, resume.language].filter(Boolean).join(' · ')} · {c.updated} {formatUpdated(resume.updatedAt, language === 'vi')}
                         </p>
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { SkillItem } from '../../../types/domain';
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SKILL_LEVELS, SkillRubricButton, levelFromItem, levelInfo, type SkillLevelNumber } from '../../../components/common/SkillRubric';
@@ -15,19 +16,37 @@ interface Props {
   jobId?: string;
   targetTitle: string;
   previous?: JdReview;
+  /** Skills with levels from the career profile: used to pre-fill the JD skills the candidate has not rated yet. */
+  profileSkills?: SkillItem[];
   findingJobs: boolean;
   findJobsError?: string;
   onFindJobs: () => void;
   onContinue: (review: JdReview) => void;
 }
 
-export function JdSkillAssessment({ required, optional, rubricTargets, languages, cvLanguage, jobId, targetTitle, previous, findingJobs, findJobsError, onFindJobs, onContinue }: Props) {
+export function JdSkillAssessment({ required, optional, rubricTargets, languages, cvLanguage, jobId, targetTitle, previous, profileSkills, findingJobs, findJobsError, onFindJobs, onContinue }: Props) {
   const { isVietnamese: vi } = useTranslation();
   const tr = (vn: string, en: string) => vi ? vn : en;
   const names = [...required, ...optional];
   const [ratings, setRatings] = useState<Record<string, SkillLevelNumber>>(() => previous
     ? Object.fromEntries(names.map((name) => [name, levelFromItem(previous.skills.find((skill) => sameSkill(skill.name, name))?.level)]))
     : {});
+  // Fill JD skills the candidate already rated in the profile (the profile may load after this step opens).
+  const [prefilled, setPrefilled] = useState<string[]>([]);
+  useEffect(() => {
+    if (previous || !profileSkills?.length) return;
+    const found = names.flatMap((name) => {
+      const level = levelFromItem(profileSkills.find((skill) => sameSkill(skill.name, name))?.level);
+      return level > 0 ? [[name, level] as const] : [];
+    });
+    if (!found.length) return;
+    setRatings((current) => {
+      const next = { ...current };
+      for (const [name, level] of found) if (next[name] == null) next[name] = level;
+      return next;
+    });
+    setPrefilled(found.map(([name]) => name));
+  }, [profileSkills, previous]);
   const [evidence, setEvidence] = useState<Record<string, string>>(() => Object.fromEntries(
     languages.map(({ id }) => [id, previous?.languages.find((entry) => entry.id === "jd-language-" + id)?.level ?? ""]),
   ));
@@ -46,6 +65,10 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
           'Chọn trình độ hiện tại cho từng kỹ năng. Các kỹ năng bạn có sẽ được điền vào CV.',
           'Rate your current level for each skill. The skills you have will be added to your CV.',
         )}</p>
+        {prefilled.length > 0 && <p role="status" className="mt-1 text-sm text-slate-600">{tr(
+          `Đã điền sẵn ${prefilled.length} kỹ năng theo trình độ trong hồ sơ của bạn. Bạn vẫn có thể đổi lại.`,
+          `${prefilled.length} skills were pre-filled from your profile levels. You can still change them.`,
+        )}</p>}
         <div className="mt-4 divide-y divide-border border-y border-border">
           {names.map((name) => {
             const target = rubricTargets.get(name);
