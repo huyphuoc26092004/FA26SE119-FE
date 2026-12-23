@@ -45,8 +45,18 @@ export const indexedFieldPattern = /^(experience|education)(\d*)([A-Z].+)$/;
 
 export function powerPointFieldLabel(name: string, vi: boolean) {
   if (name.startsWith('custom:')) return name.slice(7);
+  const skill = /^skill(\d+)$/.exec(name);
+  if (skill) return vi ? `Kỹ năng · Dòng ${skill[1]}` : `Skill · Line ${skill[1]}`;
+  const bullet = /^experience(\d+)Highlight(\d+)$/.exec(name);
+  if (bullet) return vi ? `Nội dung dòng ${bullet[2]} · Kinh nghiệm ${bullet[1]}` : `Line ${bullet[2]} · Experience ${bullet[1]}`;
+  if (name === 'nameLine1') return vi ? 'Họ và tên · Dòng 1' : 'Full name · Line 1';
+  if (name === 'nameLine2') return vi ? 'Họ và tên · Dòng 2' : 'Full name · Line 2';
+  if (name === 'familyName') return vi ? 'Họ' : 'Family name';
+  if (name === 'givenName') return vi ? 'Tên (gồm tên đệm)' : 'Given name (including middle names)';
   const indexed = indexedFieldPattern.exec(name);
   const key = indexed ? indexed[1] + indexed[3] : name;
   const label = fields.find(([id]) => id === key)?.[vi ? 1 : 2] ?? name;
-  return indexed?.[2] ? `${label} · ${vi ? 'Mục' : 'Entry'} ${indexed[2]}` : label;
+  if (!indexed?.[2]) return label;
+  const section = indexed[1] === 'experience' ? (vi ? 'Kinh nghiệm' : 'Experience') : (vi ? 'Học vấn' : 'Education');
+  return `${label} · ${section} ${indexed[2]}`;
 }

@@ -1,3 +1,4 @@
+import { templateLanguageLabel, templateLocale, templateSupportsLanguage } from '../../types/resumeTemplate';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -28,7 +29,6 @@ import {
   templateTierCodes,
 } from '../../services/resumeTemplateAdminService';
 import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
-import { getWordTemplate } from '../../services/resumeWordService';
 
 import { CV_TEMPLATE_LIBRARY } from '../../services/cvTemplateLibrary';
 import { TemplateImportModal } from './template/TemplateImportModal';
@@ -141,8 +141,9 @@ export default function ResumeTemplateManagementPage() {
       active: templates.filter((t) => t.is_active).length,
       inactive: templates.filter((t) => !t.is_active).length,
       trial: templates.filter((t) => t.is_trial_enabled).length,
-      vi: templates.filter((t) => t.language === 'vi').length,
-      en: templates.filter((t) => t.language === 'en').length,
+      vi: templates.filter((t) => templateSupportsLanguage(t.language, 'vi')).length,
+      en: templates.filter((t) => templateSupportsLanguage(t.language, 'en')).length,
+      both: templates.filter((t) => t.language === 'both').length,
     };
   }, [templates]);
 
@@ -156,7 +157,7 @@ export default function ResumeTemplateManagementPage() {
 
     // Filter by language
     if (languageFilter !== 'all') {
-      result = result.filter((t) => t.language === languageFilter);
+      result = result.filter((t) => languageFilter === 'both' ? t.language === 'both' : templateSupportsLanguage(t.language, languageFilter));
     }
 
     // Filter by search query
@@ -219,7 +220,7 @@ export default function ResumeTemplateManagementPage() {
   ];
 
   const metaLine = (item: ResumeTemplateAdmin) =>
-    [item.language === 'vi' ? 'Tiếng Việt' : 'English', item.is_trial_enabled ? 'Cho dùng thử' : '', item.career_path || '', `Gói ${templateTierCodes(item).join(', ')}`]
+    [templateLanguageLabel(item.language), item.is_trial_enabled ? 'Cho dùng thử' : '', item.career_path || '', `Gói ${templateTierCodes(item).join(', ')}`]
       .filter(Boolean)
       .join(' · ');
 
@@ -299,6 +300,7 @@ export default function ResumeTemplateManagementPage() {
                 <option value="all">Mọi ngôn ngữ</option>
                 <option value="vi">Tiếng Việt ({counts.vi})</option>
                 <option value="en">English ({counts.en})</option>
+                <option value="both">Tiếng Việt và English ({counts.both})</option>
               </select>
             </div>
             <div className="w-36">
@@ -368,8 +370,8 @@ export default function ResumeTemplateManagementPage() {
                 aria-label={`Xem trước ${item.name}`}
                 className="block w-full cursor-pointer border border-border bg-white transition-colors hover:border-ink"
               >
-                <ResumeTemplateThumbnail id={item.id} name={item.name} htmlContent={item.html_content} cssContent={item.css_content} language={item.language} audience="admin" loadSample={() => previewAdminResumeTemplate(item.html_content, item.css_content ?? '', item.language, true)}
-                  hasWordDocument={item.has_word_document} loadDocument={() => getWordTemplate(item.id)} />
+                <ResumeTemplateThumbnail id={item.id} name={item.name} htmlContent={item.html_content} cssContent={item.css_content} language={templateLocale(item.language)} audience="admin" loadSample={() => previewAdminResumeTemplate(item.html_content, item.css_content ?? '', templateLocale(item.language), true)}
+                  hasWordDocument={item.has_word_document} updatedAt={item.updated_at} />
               </button>
               <div className="mt-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
@@ -422,7 +424,7 @@ export default function ResumeTemplateManagementPage() {
                     </button>
                     <p className="mt-0.5 text-[13px] text-slate-500">{item.career_path || 'Chung'}</p>
                   </td>
-                  <td className="px-4 py-3.5 text-slate-700">{item.language === 'vi' ? 'Tiếng Việt' : 'English'}</td>
+                  <td className="px-4 py-3.5 text-slate-700">{templateLanguageLabel(item.language)}</td>
                   <td className="px-4 py-3.5 text-slate-700">{item.is_trial_enabled ? 'Có' : <span className="text-slate-400">Không</span>}</td>
                   <td className={`px-4 py-3.5 ${item.is_active ? 'text-brand' : 'text-slate-500'}`}>{item.is_active ? 'Đang bật' : 'Đã tắt'}</td>
                   <td className="px-4 py-3.5 tabular-nums text-slate-500">{(item.html_content.length / 1024).toFixed(1)} KB</td>
@@ -450,6 +452,7 @@ export default function ResumeTemplateManagementPage() {
 
       {/* Full Preview Modal */}
       <TemplatePreviewModal
+        key={selectedTemplateForPreview?.id}
         isOpen={Boolean(selectedTemplateForPreview)}
         template={selectedTemplateForPreview}
         onClose={() => setSelectedTemplateForPreview(null)}

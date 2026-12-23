@@ -18,13 +18,14 @@ import {
   smallPrimary,
 } from '../../../components/admin/AdminKit';
 import type { ResumeTemplateAdmin } from '../../../types/resumeTemplate';
+import { templateLanguageLabel, templateLocale } from '../../../types/resumeTemplate';
 import {
   renderTemplateWithSampleData,
 } from '../../../utils/resumeTemplatePreview';
 import { needsServerTemplateRender, renderTemplateWithResume } from '../../../utils/resumeTemplateRender';
 import { templateKeywordLabels } from '../../../utils/templateMatching';
 import { exportResumeTemplateHtml, previewAdminResumeTemplate } from '../../../services/resumeTemplateAdminService';
-import { getWordTemplate } from '../../../services/resumeWordService';
+import { getDocumentTemplateSample } from '../../../services/resumeWordService';
 import { DocumentTemplatePreview } from '../../../components/resume/DocumentTemplatePreview';
 import { authErrorMessage } from '../../../services/authService';
 
@@ -42,7 +43,7 @@ export function TemplatePreviewModal({
   onEdit,
 }: TemplatePreviewModalProps) {
   const [previewLanguage, setPreviewLanguage] = useState<'vi' | 'en'>(
-    template?.language ?? 'vi'
+    templateLocale(template?.language ?? 'vi')
   );
   const [viewMode, setViewMode] = useState<'sample' | 'blank' | 'raw'>('sample');
   const [zoom, setZoom] = useState<number>(0.85);
@@ -80,7 +81,7 @@ export function TemplatePreviewModal({
   return (
     <Modal
       title={template.name}
-      eyebrow={`Chi tiết mẫu CV • Ngôn ngữ: ${template.language.toUpperCase()}`}
+      eyebrow={`Chi tiết mẫu CV • ${templateLanguageLabel(template.language)}`}
       onClose={onClose}
       width="max-w-6xl"
       footer={
@@ -278,7 +279,8 @@ export function TemplatePreviewModal({
             >
               {documentTemplate ? (
                 <div style={{ width: '794px', height: '1123px' }}>
-                  <DocumentTemplatePreview queryKey={['admin-full', template.id, template.updated_at]} loadDocument={() => getWordTemplate(template.id)} title={template.name} />
+                  <DocumentTemplatePreview queryKey={['sample', 'admin', template.id, previewLanguage, template.updated_at]}
+                    loadDocument={() => getDocumentTemplateSample(template.id, previewLanguage, 'admin')} title={template.name} />
                 </div>
               ) : viewMode === 'raw' ? (
                 <pre className="whitespace-pre-wrap break-words p-5 text-xs">{renderedHtml}{template.css_content && `\n\n<style>\n${template.css_content}\n</style>`}</pre>

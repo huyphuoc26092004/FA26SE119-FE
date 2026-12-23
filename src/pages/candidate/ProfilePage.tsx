@@ -8,6 +8,7 @@ import type { CandidateProfile, SkillItem } from '../../types/domain';
 import { Button, ErrorState, Input, Loading } from '../../components/ui';
 import { ACCOUNT_PATH } from '../../services/cvIdentity';
 import { useTranslation } from '../../i18n';
+import { SKILL_LEVELS, levelFromItem, levelInfo } from '../../components/common/SkillRubric';
 
 interface ProfilePageProps {
   isEditMode?: boolean;
@@ -59,6 +60,7 @@ const copy = {
     contactEmail: 'Email liên hệ trên CV',
     identityNote: 'Họ tên, ngày sinh, số điện thoại và email liên hệ dùng chung cho mọi CV và được sửa ở trang Tài khoản.',
     identityLink: 'Mở trang Tài khoản',
+    identitySaveReminder: 'Lưu các thay đổi trong hồ sơ trước khi chuyển sang trang Tài khoản.',
     dateOfBirth: 'Ngày tháng năm sinh',
     bio: 'Giới thiệu',
     bioEmpty: 'Chưa cập nhật tiểu sử bản thân.',
@@ -103,6 +105,7 @@ const copy = {
     contactEmail: 'Contact email on CVs',
     identityNote: 'Your full name, date of birth, phone number and contact email are shared by all your CVs and are edited on the Account page.',
     identityLink: 'Open the Account page',
+    identitySaveReminder: 'Save your profile changes before going to the Account page.',
     dateOfBirth: 'Date of birth',
     bio: 'About',
     bioEmpty: 'No bio yet.',
@@ -217,6 +220,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const [formData, setFormData] = useState<Partial<CandidateProfile>>({});
   const [newSkillName, setNewSkillName] = useState('');
   const [newSkillLevel, setNewSkillLevel] = useState<'Expert' | 'Advanced' | 'Intermediate' | 'Beginner'>('Advanced');
+  const newSkillRubric = levelInfo(levelFromItem(newSkillLevel));
   const [newSoftSkill, setNewSoftSkill] = useState('');
   const [newLocationInput, setNewLocationInput] = useState('');
 
@@ -380,16 +384,11 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
 
   const formatLevelName = (level?: string) => {
     switch (level) {
-      case 'Expert':
-        return t('profile.levelExpert');
-      case 'Advanced':
-        return t('profile.levelAdvanced');
-      case 'Intermediate':
-        return t('profile.levelIntermediate');
-      case 'Beginner':
-        return t('profile.levelBeginner');
-      default:
-        return level || t('profile.levelAdvanced');
+      case 'Expert': return `L4 · ${t('profile.levelExpert')}`;
+      case 'Advanced': return `L3 · ${t('profile.levelAdvanced')}`;
+      case 'Intermediate': return `L2 · ${t('profile.levelIntermediate')}`;
+      case 'Beginner': return `L1 · ${t('profile.levelBeginner')}`;
+      default: return level || t('profile.levelAdvanced');
     }
   };
 
@@ -414,13 +413,12 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     <>
       <div className="border-b border-border py-4 text-[13px] leading-6 text-slate-600">
         <p className="max-w-2xl">{c.identityNote}</p>
+        {isEditing && <p>{c.identitySaveReminder}</p>}
         <Link
           to={ACCOUNT_PATH}
-          {...(isEditing ? { target: '_blank', rel: 'noreferrer' } : {})}
           className={`${textLink} mt-1 text-brand`}
         >
           {c.identityLink}
-          <ArrowUpRight size={14} aria-hidden="true" />
         </Link>
       </div>
       <Row label={t('profile.fullName')}>{profile.name || '—'}</Row>
@@ -998,16 +996,24 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                     onChange={(e) => setNewSkillLevel(e.target.value as typeof newSkillLevel)}
                     className={`${fieldControl} sm:w-44`}
                     aria-label={t('profile.skillLevelLabel')}
+                    aria-describedby="pf-skill-level-note"
                   >
-                    <option value="Expert">{t('profile.levelExpert')}</option>
-                    <option value="Advanced">{t('profile.levelAdvanced')}</option>
-                    <option value="Intermediate">{t('profile.levelIntermediate')}</option>
-                    <option value="Beginner">{t('profile.levelBeginner')}</option>
+                    {SKILL_LEVELS.slice(1).map(({ label }) =>
+                      <option key={label} value={label}>{formatLevelName(label)}</option>)}
                   </select>
                   <Button type="button" variant="primary" onClick={() => handleAddSkill()}>
                     <Plus size={16} />
                     {c.add}
                   </Button>
+                </div>
+                <div id="pf-skill-level-note" aria-live="polite"
+                  className="mt-3 rounded-md border border-border bg-surface px-3 py-2.5 text-sm">
+                  <p className="font-medium text-ink">{formatLevelName(newSkillLevel)}</p>
+                  <p className="mt-1 text-slate-600">{language === 'vi' ? newSkillRubric.desc : newSkillRubric.descEn}</p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    <span className="font-medium">{language === 'vi' ? 'Ví dụ minh chứng' : 'Example evidence'}</span>
+                    {' · '}{language === 'vi' ? newSkillRubric.evidence : newSkillRubric.evidenceEn}
+                  </p>
                 </div>
                 <p className="mt-3 text-xs text-slate-600">{t('profile.suggestedSkills')}</p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1018,7 +1024,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                         key={item}
                         type="button"
                         disabled={alreadyHas}
-                        onClick={() => handleAddSkill(item, 'Advanced')}
+                        onClick={() => handleAddSkill(item, newSkillLevel)}
                         className={suggestion(alreadyHas)}
                       >
                         + {item}

@@ -1,14 +1,14 @@
+import { templateLanguageLabel, templateLocale, templateSupportsLanguage } from '../../types/resumeTemplate';
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Briefcase, File, Folder, Image, Palette, ShieldCheck, Star, X } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getJobById, getJobs, getResumeTemplates, getResumeTemplateSample, type CvTemplate } from '../../services/candidateService';
+import { getJobById, getJobs, getResumeTemplates, getResumeTemplateRecommendations, getResumeTemplateSample, type CvTemplate } from '../../services/candidateService';
 import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivityService';
 import { JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
-import { rankTemplatesForJob, templateCategories, type TemplateCategory } from '../../utils/templateMatching';
+import { templateCategories, type TemplateCategory } from '../../utils/templateMatching';
 import { ErrorState, Loading } from '../../components/ui';
 import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
-import { previewResumeWord, sampleDocumentResume } from '../../services/resumeWordService';
 import { TemplateLockBadge, TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { useTranslation } from '../../i18n';
 
@@ -198,20 +198,18 @@ function ResumeTemplateCatalog() {
   }, [jobsQuery.data, job]);
 
   const { data: templates = [], isLoading, error } = useQuery({
-    queryKey: ['resume-templates'],
-    queryFn: getResumeTemplates,
+    queryKey: ['resume-templates', jobId || null],
+    queryFn: () => jobId ? getResumeTemplateRecommendations(jobId) : getResumeTemplates(),
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
   });
 
   const shown = useMemo(
-    () => rankTemplatesForJob(
-      templates.filter((template) => (filter === 'all' || template.language === filter)
-          && (category === 'all' || templateCategories(template).has(category)))
-        .sort((a, b) => b.usageCount - a.usageCount),
-      job,
-    ),
-    [templates, filter, category, job],
+    () => templates.filter((template) => templateSupportsLanguage(template.language, filter)
+        && (category === 'all' || templateCategories(template).has(category)))
+      .map((template) => ({ template, score: template.careerMatchScore ?? 0 }))
+      .sort((a, b) => b.score - a.score || b.template.usageCount - a.template.usageCount),
+    [templates, filter, category],
   );
   const matchCount = shown.filter((s) => s.score > 0).length;
 
@@ -314,7 +312,9 @@ function ResumeTemplateCatalog() {
         <p className="mt-10 text-[15px] text-slate-600">{templates.length ? c.noFilterResults : c.empty}</p>
       ) : (
         <ul className="mt-8 grid gap-x-[clamp(1.25rem,2.5vw,2rem)] gap-y-10 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-          {shown.map(({ template, score }, index) => (
+          {shown.map(({ template, score }, index) => {
+            const locale = templateLocale(template.language, filter === 'all' ? (isVietnamese ? 'vi' : 'en') : filter);
+            return (
             <li key={template.id}>
               <button
                 type="button"
@@ -327,8 +327,8 @@ function ResumeTemplateCatalog() {
                     <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{c.jdBadge}</span>
                   )}
                   <div className="overflow-hidden">
-                    <ResumeTemplateThumbnail {...template} audience="candidate" loadSample={() => getResumeTemplateSample(template.id)}
-                      loadDocument={() => previewResumeWord(template.id, sampleDocumentResume(template.language), template.language)} />
+                    <ResumeTemplateThumbnail {...template} language={locale} audience="candidate"
+                      loadSample={() => getResumeTemplateSample(template.id, locale)} />
                   </div>
                   <span className="pointer-events-none absolute inset-x-4 bottom-4 inline-flex translate-y-2 items-center justify-center gap-2 rounded-full bg-ink px-5 py-2.5 text-sm font-medium text-white opacity-0 transition-all duration-150 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
                     {template.canUse ? c.use : c.plansRequired}
@@ -341,14 +341,15 @@ function ResumeTemplateCatalog() {
                     {template.canUse ? template.requiresPaidPlan && <TemplatePlanBadge vi={isVietnamese} /> : <TemplateLockBadge template={template} vi={isVietnamese} />}
                     {index < 3 && template.usageCount > 0 && <p className="mt-1 text-sm text-brand">{c.popular}</p>}
                     <p className="mt-1 text-sm text-slate-500">
-                      {[template.careerPath, template.language === 'en' ? 'English' : 'Tiếng Việt'].filter(Boolean).join(' · ')}
+                      {[template.careerPath, templateLanguageLabel(template.language, isVietnamese)].filter(Boolean).join(' · ')}
                     </p>
                   </div>
                 </div>
               </button>
               {lockedId === template.id && !template.canUse && <TemplatePlanNotice template={template} vi={isVietnamese} />}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </div>

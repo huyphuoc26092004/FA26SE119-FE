@@ -1,5 +1,6 @@
 import { editableExtension, getWordTemplate } from './resumeWordService';
 import { apiClient } from './apiClient';
+import { templateSupportsLanguage } from '../types/resumeTemplate';
 import type {
   ResumeTemplateAdmin,
   ResumeTemplateInput,
@@ -7,7 +8,7 @@ import type {
   TemplateImportResponse,
   TemplatePlaceholderLibraryEntry,
   TemplatePreview,
-  TemplateLanguage,
+  TemplateLocale,
 } from '../types/resumeTemplate';
 
 
@@ -702,7 +703,7 @@ export async function getTemplatePlaceholders(): Promise<TemplatePlaceholderLibr
 export async function previewAdminResumeTemplate(
   htmlContent: string,
   cssContent: string,
-  language: TemplateLanguage,
+  language: TemplateLocale,
   sample: boolean,
 ): Promise<TemplatePreview> {
   const { data } = await apiClient.post<TemplatePreview>('/admin/resume-templates/preview', {
@@ -806,9 +807,8 @@ function applyFilters(
     result = result.filter((t) => (filter.status === 'active' ? t.is_active : !t.is_active));
   }
 
-  if (filter.language && filter.language !== 'all') {
-    result = result.filter((t) => t.language === filter.language);
-  }
+  const language = filter.language ?? 'all';
+  result = result.filter((t) => language === 'both' ? t.language === 'both' : templateSupportsLanguage(t.language, language));
 
   if (filter.trial && filter.trial !== 'all') {
     result = result.filter((t) =>

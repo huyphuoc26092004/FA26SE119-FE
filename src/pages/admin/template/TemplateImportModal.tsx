@@ -15,6 +15,7 @@ import {
   underlineSelect,
 } from '../../../components/admin/AdminKit';
 import type { TemplateImportResponse, TemplateLanguage } from '../../../types/resumeTemplate';
+import type { TemplateLocale } from '../../../types/resumeTemplate';
 import { importResumeTemplateDocument } from '../../../services/resumeTemplateAdminService';
 import { authErrorMessage } from '../../../services/authService';
 
@@ -30,11 +31,11 @@ export function TemplateImportModal({
   onApplyDraft,
 }: TemplateImportModalProps) {
   const [file, setFile] = useState<File | null>(null);
-  const [language, setLanguage] = useState<TemplateLanguage>('vi');
+  const [language, setLanguage] = useState<TemplateLocale>('vi');
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [importResult, setImportResult] = useState<TemplateImportResponse | null>(null);
-  const [importLanguage, setImportLanguage] = useState<TemplateLanguage>('vi');
+  const [importLanguage, setImportLanguage] = useState<TemplateLocale>('vi');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -141,7 +142,7 @@ export function TemplateImportModal({
               <label className={fieldLabel}>Ngôn ngữ tài liệu đích</label>
               <select
                 value={language}
-                onChange={(e) => setLanguage(e.target.value as TemplateLanguage)}
+                onChange={(e) => setLanguage(e.target.value as TemplateLocale)}
                 className={underlineSelect}
               >
                 <option value="vi">Tiếng Việt</option>

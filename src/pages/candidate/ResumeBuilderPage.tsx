@@ -745,7 +745,8 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const isPowerPointTemplate = needsDocumentFields && documentFields.data?.format === 'pptx';
   const isWordTemplate = needsDocumentFields && documentFields.data?.format === 'docx';
   const waitingForDocument = needsDocumentFields && !documentFields.isSuccess;
-  const keepIndexedRows = isPowerPointTemplate || sawPowerPointTemplate || Boolean(draftCv?.powerPointFormTemplateId);
+  const hasWordFields = isWordTemplate && Boolean(documentFields.data?.fields.length);
+  const keepIndexedRows = isPowerPointTemplate || hasWordFields || sawPowerPointTemplate || Boolean(draftCv?.powerPointFormTemplateId);
   useEffect(() => {
     if (isPowerPointTemplate) setSawPowerPointTemplate(true);
   }, [isPowerPointTemplate]);
@@ -1447,7 +1448,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 <button type="button" className={textLink} onClick={() => void documentFields.refetch()}>{cvLang === 'vi' ? 'Thử lại' : 'Retry'}</button>
               </> : <Loading />}
             </div>
-          ) : isPowerPointTemplate ? (
+          ) : isPowerPointTemplate || hasWordFields ? (
             <div className="mt-8 space-y-4">
               <h2 className="text-xl text-ink">{cvLang === 'vi' ? 'Thông tin theo mẫu' : 'Template fields'}</h2>
               {documentFields.data!.fields.length ? <PowerPointFieldsForm fields={documentFields.data!.fields} cv={cv}

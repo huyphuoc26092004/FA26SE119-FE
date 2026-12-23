@@ -60,6 +60,8 @@ export function PowerPointFieldsForm({ fields, cv, templateId, vi, lockIdentity,
   update: (patch: Partial<Resume>) => void;
 }) {
   const custom = cv.powerPointFields?.[templateId] ?? {};
+  const setTemplateValue = (field: string, value: string) =>
+    update({ powerPointFields: { ...cv.powerPointFields, [templateId]: { ...custom, [field]: value } } });
   const changeDetail = (section: Section, index: number, property: string, value: string) => {
     const rows = [...(cv[section] ?? [])];
     while (rows.length <= index) rows.push(newRow(section, crypto.randomUUID()));
@@ -88,7 +90,19 @@ export function PowerPointFieldsForm({ fields, cv, templateId, vi, lockIdentity,
       const label = powerPointFieldLabel(field, vi);
       if (field.startsWith('custom:')) {
         return <Input key={field} label={label} value={custom[field] ?? ''} multiline onChange={(value) =>
-          update({ powerPointFields: { ...cv.powerPointFields, [templateId]: { ...custom, [field]: value } } })} />;
+          setTemplateValue(field, value)} />;
+      }
+      const skill = /^skill(\d+)$/.exec(field);
+      if (skill) {
+        return <Input key={field} label={label} value={custom[field] ?? cv.skills?.[Number(skill[1]) - 1] ?? ''}
+          onChange={(value) => setTemplateValue(field, value)} />;
+      }
+      const highlight = /^experience(\d+)Highlight(\d+)$/.exec(field);
+      if (highlight) {
+        const experience = cv.experience?.[Number(highlight[1]) - 1];
+        const lines = experience?.highlights?.length ? experience.highlights : experience?.description?.split(/\r?\n/);
+        return <Input key={field} label={label} value={custom[field] ?? lines?.[Number(highlight[2]) - 1] ?? ''}
+          multiline onChange={(value) => setTemplateValue(field, value)} />;
       }
       if (Object.hasOwn(personalFields, field)) {
         const prop = personalFields[field];

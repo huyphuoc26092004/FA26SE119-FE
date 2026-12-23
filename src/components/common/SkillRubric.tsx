@@ -13,6 +13,8 @@ export const SKILL_LEVELS = [
     label: 'No experience',
     desc: 'Chưa học hoặc mới chỉ nghe qua.',
     evidence: 'Không có dự án hay bài tập nào dùng kỹ năng này.',
+    descEn: 'You have not learned this skill yet or have only heard of it.',
+    evidenceEn: 'No projects or exercises using this skill yet.',
   },
   {
     level: 1,
@@ -20,6 +22,8 @@ export const SKILL_LEVELS = [
     label: 'Beginner',
     desc: 'Hiểu khái niệm, làm được bài tập hoặc ví dụ theo hướng dẫn.',
     evidence: 'Khoá học, bài tập lớn, dự án môn học.',
+    descEn: 'You understand the basics and can complete guided exercises.',
+    evidenceEn: 'Courses, assignments or coursework projects.',
   },
   {
     level: 2,
@@ -27,6 +31,8 @@ export const SKILL_LEVELS = [
     label: 'Intermediate',
     desc: 'Tự làm được việc đơn giản trong dự án thật, vẫn cần người review.',
     evidence: 'Thực tập hoặc dự án cá nhân có sản phẩm chạy được.',
+    descEn: 'You can complete simple tasks in a real project and still need review.',
+    evidenceEn: 'An internship or a working personal project.',
   },
   {
     level: 3,
@@ -34,6 +40,8 @@ export const SKILL_LEVELS = [
     label: 'Advanced',
     desc: 'Làm độc lập phần việc phức tạp, tự xử lý lỗi và tối ưu.',
     evidence: 'Từ 1–2 năm dùng trong công việc, có kết quả đo được.',
+    descEn: 'You work independently on complex tasks, troubleshoot and optimize.',
+    evidenceEn: 'Professional use with measurable results, typically over one to two years.',
   },
   {
     level: 4,
@@ -41,6 +49,8 @@ export const SKILL_LEVELS = [
     label: 'Expert',
     desc: 'Thiết kế giải pháp, đặt chuẩn cho nhóm và hướng dẫn người khác.',
     evidence: 'Dẫn dắt dự án, review code, đào tạo thành viên mới.',
+    descEn: 'You design solutions, set standards for the team and mentor others.',
+    evidenceEn: 'Leading projects, reviewing code or training new team members.',
   },
 ] as const;
 

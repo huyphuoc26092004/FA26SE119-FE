@@ -65,7 +65,9 @@ export default function AccountPage() {
       queryClient.invalidateQueries({ queryKey: ['generation-candidate'] });
       const current = useAuthStore.getState().user;
       if (current) useAuthStore.setState({ user: { ...current, name: next.fullName } });
-      showToast('Đã lưu thông tin cá nhân');
+      showToast(!account?.dateOfBirth && next.dateOfBirth
+        ? 'Đã lưu và khóa ngày sinh.'
+        : 'Đã lưu thông tin cá nhân');
     },
   });
 
@@ -156,18 +158,26 @@ export default function AccountPage() {
               <input required maxLength={255} className={underlineInput} value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
             </label>
           )}
-          {account?.dateOfBirth ? (
-            <div>
-              <span className={fieldLabel}>Ngày sinh</span>
-              <LockedValue>{account.dateOfBirth.split('-').reverse().join('/')}</LockedValue>
-            </div>
-          ) : (
-            <label className="block">
-              <span className={fieldLabel}>Ngày sinh</span>
-              <input type="date" max={new Date().toLocaleDateString('sv-SE')} className={underlineInput} value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
-              <span className="mt-1 block text-xs text-slate-500">Chỉ lưu được một lần, hãy kiểm tra kỹ.</span>
-            </label>
-          )}
+          <div>
+            {account?.dateOfBirth ? (
+              <>
+                <span className={fieldLabel}>Ngày sinh</span>
+                <LockedValue>{account.dateOfBirth.split('-').reverse().join('/')}</LockedValue>
+              </>
+            ) : (
+              <label className="block">
+                <span className={fieldLabel}>Ngày sinh</span>
+                <input type="date" aria-describedby="account-date-of-birth-note" max={new Date().toLocaleDateString('sv-SE')} className={underlineInput} value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
+              </label>
+            )}
+            {account && (
+              <p id="account-date-of-birth-note" className="mt-2 text-sm text-slate-600">
+                {account.dateOfBirth
+                  ? 'Ngày sinh đã được lưu và không thể tự thay đổi. Nếu có sai sót, vui lòng liên hệ bộ phận hỗ trợ hệ thống.'
+                  : 'Hãy kiểm tra kỹ ngày sinh trước khi lưu. Sau khi lưu, bạn không thể tự thay đổi ngày sinh. Nếu có sai sót, vui lòng liên hệ bộ phận hỗ trợ hệ thống.'}
+              </p>
+            )}
+          </div>
           <label className="block">
             <span className={fieldLabel}>Số điện thoại</span>
             <input type="tel" maxLength={32} className={underlineInput} value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0912 345 678" />
