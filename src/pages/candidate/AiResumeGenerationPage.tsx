@@ -18,7 +18,7 @@ import { authErrorMessage } from '../../services/authService';
 import { obj, str, texts } from '../../services/candidateMappers';
 import {
   prepareGeneration, extractGenerationJd, getGeneration, getJobById, getJobs, selectGenerationTemplate,
-  getSavedJobIds, getResumeTemplateSample, updateCandidateProfile, getRecommendationResult,
+  getSavedJobIds, getResumeTemplateSample, updateCandidateProfile, getRecommendationResult, getCandidateProfile,
 } from '../../services/candidateService';
 
 const fields = {
@@ -96,6 +96,7 @@ export default function AiResumeGenerationPage() {
     ? `${new Intl.NumberFormat(vi ? 'vi' : 'en', { maximumFractionDigits: 2 }).format(value)} ${tr('năm', value === 1 ? 'year' : 'years')}`
     : tr('Chưa có thông tin', 'Not specified');
   const analyzedJobId = analyzed?.jobId;
+  const profile = useQuery({ queryKey: ['profile'], queryFn: getCandidateProfile, staleTime: 60_000 });
   const analyzedJob = useQuery({
     queryKey: ["job", analyzedJobId],
     queryFn: () => getJobById(analyzedJobId!),
@@ -389,6 +390,7 @@ export default function AiResumeGenerationPage() {
                 jobId={analyzedJobId}
                 targetTitle={targetTitle}
                 previous={previousReview}
+                profileSkills={profile.data?.detailedSkills}
                 findingJobs={findJobs.isPending}
                 findJobsError={findJobs.isError ? authErrorMessage(findJobs.error, tr("Không cập nhật được vị trí mục tiêu.", "Could not update your target position.")) : undefined}
                 onFindJobs={() => { if (targetTitle) findJobs.mutate(targetTitle); }}

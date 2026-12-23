@@ -24,6 +24,7 @@ import { authErrorMessage } from '../../services/authService';
 import { ErrorState, Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 import { ProfileAlignmentSection } from './resume/ProfileAlignmentSection';
+import { SavedTemplatePreview } from './resume/SavedTemplatePreview';
 import { tagClass } from '../../components/ui/Tag';
 
 // Short page-only strings that have no i18n key yet.
@@ -54,6 +55,9 @@ const copy = {
     templatePlum: 'Hai cột (mặc định)',
     templateAts: 'Một cột chuẩn ATS',
     savedPdfTemplate: 'PDF dùng mẫu đã lưu trong trình chỉnh sửa CV.',
+    savedTemplate: (name: string) => `Mẫu đã chọn · ${name}`,
+    wordPdfNote: 'Đây là bản Word bạn đã chỉnh sửa. Bấm "Tệp chỉnh sửa" để tải đúng bản này; PDF hiện tạo từ nội dung trong form.',
+    previewError: 'Không tải được bản xem trước của mẫu. Vui lòng thử lại.',
     overall: 'Điểm ATS tổng thể',
     overallNote: 'Dựa trên đối sánh ngữ nghĩa và tiêu chuẩn bộ lọc ATS tuyển dụng.',
     excellent: 'Xuất sắc',
@@ -93,6 +97,9 @@ const copy = {
     templatePlum: 'Two columns (default)',
     templateAts: 'One column, ATS standard',
     savedPdfTemplate: 'PDF uses the template saved in the CV editor.',
+    savedTemplate: (name: string) => `Chosen template · ${name}`,
+    wordPdfNote: 'This is the Word file you edited. Use "Editable file" to download exactly this file; the PDF is currently built from the form content.',
+    previewError: 'Could not load the template preview. Please try again.',
     overall: 'Overall ATS score',
     overallNote: 'Based on semantic matching and recruiter ATS screening standards.',
     excellent: 'Excellent',
@@ -140,7 +147,7 @@ export default function ResumeDetailsPage() {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [downloadSuccessToast, setDownloadSuccessToast] = useState(false);
-  const [selectedTemplate, setSelectedTemplate] = useState<'two-column' | 'standard-ats'>('two-column');
+  const [chosenView, setSelectedTemplate] = useState<'saved' | 'two-column' | 'standard-ats' | null>(null);
 
   const { data: cv, isPending, isError } = useQuery({
     queryKey: ['resume', resumeId],
@@ -158,6 +165,11 @@ export default function ResumeDetailsPage() {
   const lockedTemplate = cv?.templateId
     ? templates?.find((template) => template.id === cv.templateId && !template.canUse)
     : undefined;
+  const savedTemplate = cv?.templateId
+    ? templates?.find((template) => template.id === cv.templateId && template.canUse)
+    : undefined;
+  // Open on the template the candidate chose; the two built-in layouts stay available as alternatives.
+  const selectedTemplate = chosenView === 'saved' && !savedTemplate ? 'two-column' : chosenView ?? (savedTemplate ? 'saved' : 'two-column');
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteResume(resumeId || ''),
@@ -336,6 +348,16 @@ export default function ResumeDetailsPage() {
         <div className="min-w-0 space-y-5">
           <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 print:hidden">
             <span className="text-[13px] text-slate-600">{c.template}</span>
+            {savedTemplate && (
+              <button
+                type="button"
+                aria-pressed={selectedTemplate === 'saved'}
+                onClick={() => setSelectedTemplate('saved')}
+                className={toggle(selectedTemplate === 'saved')}
+              >
+                {c.savedTemplate(savedTemplate.name)}
+              </button>
+            )}
             <button
               type="button"
               aria-pressed={selectedTemplate === 'two-column'}
@@ -354,10 +376,14 @@ export default function ResumeDetailsPage() {
             </button>
           </div>
 
-          <p className="text-[13px] leading-6 text-slate-600 print:hidden">{c.savedPdfTemplate}</p>
+          <p className="text-[13px] leading-6 text-slate-600 print:hidden">
+            {selectedTemplate === 'saved' && cv.hasWordDocument ? c.wordPdfNote : c.savedPdfTemplate}
+          </p>
 
           <div className="overflow-x-auto">
-          {selectedTemplate === 'two-column' ? (
+          {selectedTemplate === 'saved' && savedTemplate ? (
+            <SavedTemplatePreview cv={cv} template={savedTemplate} title={cv.name} loadError={c.previewError} />
+          ) : selectedTemplate === 'two-column' ? (
             /* 2-COLUMN PLUM / BURGUNDY TEMPLATE */
             <div className="rounded-2xl border border-slate-200 bg-surface overflow-hidden flex flex-col md:flex-row print:border-none print:shadow-none min-h-[960px]">
               {/* Left Column: Dark Burgundy/Plum Background (#382329) */}

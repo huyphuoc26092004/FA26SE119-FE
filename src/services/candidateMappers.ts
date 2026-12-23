@@ -99,6 +99,20 @@ export function sourceLink(url: unknown, site: unknown): string {
   return SOURCE_SITES[str(site).trim().toUpperCase()]?.home ?? '';
 }
 
+/** Crawled locations can carry filler parts such as "Not Available, Ho Chi Minh". */
+export function cleanJobLocation(value: string): string {
+  return value.split(',').map((part) => part.trim())
+    .filter((part) => part && !/^(not available|n\/?a|null|undefined|-+)$/i.test(part))
+    .join(', ');
+}
+
+/** Some crawled salary fields hold a slogan ("You'll love it"); keep only text that reads as a salary. */
+export function cleanSalaryText(value: string): string {
+  const text = value.trim();
+  if (!text) return '';
+  return /\d|thỏa thuận|thoả thuận|thương lượng|cạnh tranh|negotia|competitive|upto|up to/i.test(text) ? text : '';
+}
+
 export function toJob(row: ApiRow): Job {
   const seniority = str(row.parsed_seniority).toLowerCase();
   const sourceUrl = sourceLink(row.source_url || row.original_source_url, row.source_site || row.original_source_site);
@@ -109,8 +123,8 @@ export function toJob(row: ApiRow): Job {
     ...(row.valid_through ? { validThrough: str(row.valid_through) } : {}),
     title: str(row.job_title),
     company: str(row.company_name),
-    location: str(row.location),
-    salary: str(row.salary_text) || 'Thỏa thuận',
+    location: cleanJobLocation(str(row.location)),
+    salary: cleanSalaryText(str(row.salary_text)) || 'Thỏa thuận',
     salaryMin: row.monthly_salary_min_vnd == null ? undefined : num(row.monthly_salary_min_vnd),
     salaryMax: row.monthly_salary_max_vnd == null ? undefined : num(row.monthly_salary_max_vnd),
     type: str(row.employment_type || row.role_category),
@@ -522,6 +536,19 @@ export interface ProfileFrontendFields {
   softSkills?: string[];
 }
 
+/** The levels saved with the profile's skills in BE (proficiency_level), for profiles without FE detailedSkills. */
+function profileSkillLevels(value: unknown): SkillItem[] | undefined {
+  const levels: Record<string, SkillItem['level']> = {
+    BEGINNER: 'Beginner', INTERMEDIATE: 'Intermediate', ADVANCED: 'Advanced', EXPERT: 'Expert',
+  };
+  const items = rows(value).flatMap((skill): SkillItem[] => {
+    const name = str(skill.name);
+    const level = levels[str(skill.proficiency_level).toUpperCase()];
+    return name && level ? [{ name, level }] : [];
+  });
+  return items.length ? items : undefined;
+}
+
 export function toCandidateProfile(row: ApiRow, user?: { name?: string; email?: string } | null): CandidateProfile {
   const preferences = obj(row.preferences_json);
   const fe = obj(preferences.frontend) as ProfileFrontendFields;
@@ -564,7 +591,7 @@ export function toCandidateProfile(row: ApiRow, user?: { name?: string; email?: 
     availability: fe.availability,
     careerGoal: optStr(row.career_goal),
     skills,
-    detailedSkills: fe.detailedSkills,
+    detailedSkills: fe.detailedSkills?.length ? fe.detailedSkills : profileSkillLevels(row.skills),
     softSkills: fe.softSkills,
     completion: 0,
   };

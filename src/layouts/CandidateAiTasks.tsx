@@ -152,6 +152,8 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
     try { if (id) localStorage.setItem(dismissKey, id); } catch { /* storage unavailable */ }
   };
   const seenResults = useRef(new Set<string>());
+  const seenFinished = useRef(new Set<string>());
+  const primedFinished = useRef(false);
   useEffect(() => {
     const ready = new Set<TaskKind>();
     for (const task of query.data ?? []) {
@@ -159,6 +161,14 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
       seenResults.current.add(task.id);
       ready.add(task.kind);
     }
+    // Every finished AI task (also a failed one) may have spent tokens: refresh the sidebar balance.
+    const finished = (query.data ?? []).filter((task) => !isActive(task) && !seenFinished.current.has(task.id));
+    finished.forEach((task) => seenFinished.current.add(task.id));
+    if (finished.length && primedFinished.current) {
+      void client.invalidateQueries({ queryKey: ['tokenWallet'] });
+      void client.invalidateQueries({ queryKey: ['userSubscription'] });
+    }
+    if (query.data) primedFinished.current = true;
     if (ready.has('ROADMAP')) void client.invalidateQueries({ queryKey: ['learningPath'] });
     if (ready.has('ASSESSMENT')) {
       void client.invalidateQueries({ queryKey: ['jdAssessment'] });
@@ -225,7 +235,7 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
           role={state === 'error' ? 'alert' : 'status'}
           aria-live={state === 'error' ? 'assertive' : 'polite'}
           aria-label={vi ? 'Trạng thái tác vụ AI' : 'AI task status'}
-          className="group animate-fade-in fixed right-4 top-4 z-40 w-[min(22.5rem,calc(100vw-2rem))] rounded-xl border border-border bg-white text-ink shadow-[0_6px_20px_rgba(23,32,28,0.08)] sm:right-6 sm:top-6"
+          className="group animate-fade-in fixed bottom-24 right-4 z-40 w-[min(22.5rem,calc(100vw-2rem))] rounded-xl border border-border bg-white text-ink shadow-[0_6px_20px_rgba(23,32,28,0.08)] sm:right-6"
         >
           <div className="flex gap-3 py-3.5 pl-3.5 pr-3">
             <span aria-hidden="true" className={`mt-px grid size-6 shrink-0 place-items-center rounded-full ${icon.box}`}>{icon.el}</span>

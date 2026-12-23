@@ -1,3 +1,4 @@
+import { resumeTargetJob } from '../../utils/resumeTargetJob';
 import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTasks';
 import { useState, useMemo, useEffect } from 'react';
 import axios from 'axios';
@@ -472,6 +473,15 @@ export default function CvJobFitPage() {
     }
   }, [resumes, queryCvId, selectedCvId]);
 
+  // A CV generated for a job opens on that job when the URL names none.
+  const rememberedJobId = !queryJobId ? resumeTargetJob(queryCvId || selectedCvId) : undefined;
+  useEffect(() => {
+    if (!rememberedJobId) return;
+    const newParams = new URLSearchParams(searchParams);
+    newParams.set('jobId', rememberedJobId);
+    setSearchParams(newParams, { replace: true });
+  }, [rememberedJobId, searchParams, setSearchParams]);
+
   // Default target: the URL job, else the latest applied job, else the latest saved one.
   // Chọn job chỉ đổi lựa chọn; không gọi AI cho tới khi bấm "Bắt đầu so khớp".
   useEffect(() => {
@@ -574,6 +584,8 @@ export default function CvJobFitPage() {
     setSelectedCvId(id);
     const newParams = new URLSearchParams(searchParams);
     newParams.set('cvId', id);
+    const targetJob = resumeTargetJob(id);
+    if (targetJob) newParams.set('jobId', targetJob);
     setSearchParams(newParams, { replace: true });
   };
 

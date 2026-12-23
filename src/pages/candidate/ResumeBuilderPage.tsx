@@ -46,6 +46,7 @@ import { PowerPointFieldsForm } from './resume-builder/PowerPointFieldsForm';
 import { readJdReview, type JdReview } from './resume-builder/jdSkills';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
 import { lazyDocument } from '../../components/resume/lazyDocument';
+import { rememberResumeTargetJob } from '../../utils/resumeTargetJob';
 
 const WordDocumentEditor = lazyDocument(() => import('../../components/resume/EditableCvDocument'));
 const WordDocumentPreview = lazyDocument(() => import('../../components/resume/WordDocumentPreview'));
@@ -642,6 +643,10 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     enabled: !!generationId,
     retry: false,
   });
+  useEffect(() => {
+    const generation = generationQuery.data;
+    if (generation?.jobId && generation.resumeId) rememberResumeTargetJob(generation.resumeId, generation.jobId);
+  }, [generationQuery.data]);
   const candidateQuery = useQuery({
     queryKey: ['generation-candidate', generationId],
     queryFn: () => getGenerationCandidate(generationId!),
@@ -1451,6 +1456,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
           ) : isPowerPointTemplate || hasWordFields ? (
             <div className="mt-8 space-y-4">
               <h2 className="text-xl text-ink">{cvLang === 'vi' ? 'Thông tin theo mẫu' : 'Template fields'}</h2>
+              <UnmappedDocumentNotice fields={documentFields.data!.fields} cv={cv} vi={cvLang === 'vi'} />
               {documentFields.data!.fields.length ? <PowerPointFieldsForm fields={documentFields.data!.fields} cv={cv}
                 templateId={template.id} vi={cvLang === 'vi'} lockIdentity={lockIdentity} update={update} />
                 : <p className="text-sm text-slate-600">{cvLang === 'vi' ? 'Mẫu chưa có trường để điền.' : 'This template has no fillable fields.'}</p>}
@@ -1635,5 +1641,28 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
         </aside>
       </div>
     </div>
+  );
+}
+
+/**
+ * A Word/PowerPoint template only fills the fields its author bound. Any other text in the file stays the
+ * template's sample content, so tell the candidate which of their CV parts have no place in it.
+ */
+function UnmappedDocumentNotice({ fields, cv, vi }: { fields: string[]; cv: Partial<Resume>; vi: boolean }) {
+  const has = (pattern: RegExp) => fields.some((field) => pattern.test(field));
+  const missing = [
+    (cv.experience ?? []).length > 0 && !has(/^experience/i) && (vi ? 'Kinh nghiệm' : 'Experience'),
+    (cv.education ?? []).length > 0 && !has(/^education/i) && (vi ? 'Học vấn' : 'Education'),
+    (cv.skills ?? []).length > 0 && !has(/^skill/i) && (vi ? 'Kỹ năng' : 'Skills'),
+    Boolean(cv.phone) && !has(/^phone$/i) && (vi ? 'Số điện thoại' : 'Phone'),
+    Boolean(cv.summary) && !has(/^professionalSummary$/i) && (vi ? 'Giới thiệu bản thân' : 'Summary'),
+  ].filter((label): label is string => Boolean(label));
+  if (!missing.length) return null;
+  return (
+    <p role="note" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">
+      {vi
+        ? `Mẫu này chưa có chỗ tự điền cho: ${missing.join(', ')}. Những phần đó trong tài liệu vẫn là nội dung mẫu, hãy sửa trực tiếp bằng "Chỉnh sửa tài liệu" trước khi lưu, hoặc chọn mẫu khác.`
+        : `This template has no fillable place for: ${missing.join(', ')}. Those parts of the document still show sample text, so edit them with "Edit document" before saving, or choose another template.`}
+    </p>
   );
 }
