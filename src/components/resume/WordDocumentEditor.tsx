@@ -1,14 +1,18 @@
 import { useRef, useState } from 'react';
 import { SuperDocEditor, type SuperDocRef } from '@superdoc-dev/react';
 import '@superdoc-dev/react/style.css';
+import './wordDocumentEditor.css';
 import { Modal, outlineButton, primaryButton } from '../admin/AdminKit';
 import { useTranslation } from '../../i18n';
 import { downloadWord } from '../../services/resumeWordService';
-
-export const CV_WORD_FIELDS = [
-  'fullName', 'position', 'email', 'phone', 'address', 'github', 'linkedin', 'website', 'dateOfBirth', 'professionalSummary',
-  'skills', 'experiences', 'education', 'projects', 'certifications', 'languages',
-];
+import type { PowerPointBindingSuggestion, PowerPointText } from '../../services/resumeWordService';
+import { PowerPointBindingReview } from './PowerPointBindingReview';
+import { indexedFieldPattern, powerPointFieldLabel, templateFields } from './powerPointFields';
+import { wordContactIcon } from './wordContactIcons';
+import {
+  pairedWordDate, structuredWordBindings, wordBindingRange, wordColumnGap, wordContactBindings,
+  wordFieldAtSelection, wordFieldToken, wordTextSpans,
+} from './wordBindings';
 
 interface Props {
   word: Blob;
@@ -20,14 +24,7 @@ interface Props {
 
 const telemetry = { enabled: false };
 const zoom = { mode: 'fit-width', fitWidth: { max: 100, padding: 24 } } as const;
-const fieldLabels: Record<string, [vi: string, en: string]> = {
-  fullName: ['Họ và tên', 'Full name'], position: ['Vị trí ứng tuyển', 'Position'], email: ['Email', 'Email'],
-  phone: ['Số điện thoại', 'Phone'], address: ['Địa chỉ', 'Address'], github: ['GitHub', 'GitHub'],
-  linkedin: ['LinkedIn', 'LinkedIn'], website: ['Website', 'Website'], dateOfBirth: ['Ngày sinh', 'Date of birth'],
-  professionalSummary: ['Giới thiệu', 'Summary'], skills: ['Kỹ năng', 'Skills'], experiences: ['Kinh nghiệm', 'Experience'],
-  education: ['Học vấn', 'Education'], projects: ['Dự án', 'Projects'], certifications: ['Chứng chỉ', 'Certifications'],
-  languages: ['Ngoại ngữ', 'Languages'],
-};
+const selectClass = 'w-full min-w-0 rounded-md border border-border bg-white px-3 py-2 text-sm';
 
 export default function WordDocumentEditor({ word, title, onSave, onClose, template }: Props) {
   const { isVietnamese: vi } = useTranslation();
@@ -36,7 +33,231 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [changed, setChanged] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [field, setField] = useState('fullName');
+  const [entry, setEntry] = useState(1);
+  const [item, setItem] = useState(1);
+  const [custom, setCustom] = useState('');
+  const [selectedBinding, setSelectedBinding] = useState<ReturnType<typeof wordFieldAtSelection>>();
+  const analyzedParagraphs = useRef<string[]>([]);
   const tr = (viet: string, en: string) => vi ? viet : en;
+  const indexed = indexedFieldPattern.exec(field);
+  const fieldKey = field === 'custom' ? `custom:${custom.trim()}`
+    : field === 'skill' ? `skill${item}`
+      : indexed ? `${indexed[1]}${entry}${indexed[3]}${field === 'experienceHighlight' ? item : ''}` : field;
+  const fieldToken = wordFieldToken(fieldKey);
+
+  const presentation = () => {
+    const instance = editor.current?.getInstance();
+    const documentId = instance?.state.documents[0]?.id;
+    return documentId ? instance?.getPresentationEditorForDocument(documentId) : undefined;
+  };
+  const activeDocument = () => presentation()?.editor ?? editor.current?.getInstance()?.activeEditor;
+  type WordEditor = NonNullable<ReturnType<typeof activeDocument>>;
+  const readParagraph = (node: WordEditor['state']['doc'], position: number) => {
+    let text = '';
+    const positions: number[] = [];
+    node.descendants((child, offset) => {
+      if (!child.isText && !child.isAtom) return;
+      const value = child.isText ? child.text ?? '' : child.type.name === 'tab' ? '\t' : '\uFFFC';
+      text += value;
+      for (let i = 0; i < value.length; i++) positions.push(position + 1 + offset + i);
+      return false;
+    });
+    return { position, positions, text };
+  };
+
+  const documentParagraphs = (active: WordEditor) => {
+    const paragraphs: { position: number; positions: number[]; text: string }[] = [];
+    active.state.doc.descendants((node, position) => {
+      if (!node.isTextblock) return;
+      paragraphs.push(readParagraph(node, position));
+      return false;
+    });
+    return paragraphs;
+  };
+
+  const paragraphAt = (active: WordEditor, position: number) => {
+    const location = active.state.doc.resolve(position);
+    for (let depth = location.depth; depth > 0; depth--) {
+      const node = location.node(depth);
+      if (node.isTextblock) return readParagraph(node, location.before(depth));
+    }
+  };
+
+  const syncContactIcon = (
+    active: WordEditor, transaction: WordEditor['state']['tr'], from: number,
+    icon: NonNullable<ReturnType<typeof wordContactIcon>>,
+  ) => {
+    const image = active.state.schema.nodes.image;
+    const paragraph = paragraphAt(active, from);
+    if (!image || !paragraph) return;
+    const index = paragraph.positions.findIndex((position) => position >= from);
+    const before = index < 0 ? paragraph.text : paragraph.text.slice(0, index);
+    const marker = /\uFFFC *$/u.exec(before);
+    const imagePosition = marker ? paragraph.positions[marker.index] : undefined;
+    const previous = imagePosition === undefined ? undefined : active.state.doc.nodeAt(imagePosition);
+    const size = previous?.attrs.size;
+    const replace = previous?.type === image && !previous.attrs.isAnchor
+      && size?.width > 0 && size.width <= 32 && size.height > 0 && size.height <= 32;
+    if (replace && previous.attrs.src === icon.src) return;
+    const iconNode = image.create({
+      ...icon,
+      sdImageId: crypto.randomUUID(),
+      size: replace ? size : { width: 16, height: 16 },
+    });
+    if (replace && imagePosition !== undefined) {
+      const start = transaction.mapping.map(imagePosition, 1);
+      transaction.replaceWith(start, start + previous.nodeSize, iconNode);
+    } else {
+      const start = transaction.mapping.map(from, -1);
+      transaction.insert(start, [iconNode, active.state.schema.text(' ')]);
+    }
+  };
+
+  const insertField = () => {
+    const active = activeDocument();
+    if (!active || !fieldToken) return;
+    const icon = wordContactIcon(fieldKey);
+    if (!icon) {
+      active.commands.insertContent({ type: 'text', text: fieldToken });
+      return;
+    }
+    const { from, to } = active.state.selection;
+    const paragraph = paragraphAt(active, from);
+    if (!paragraph) return;
+    const selected = wordFieldAtSelection(paragraph.text, paragraph.positions, from, to);
+    const start = selected?.from ?? from;
+    const end = selected?.to ?? to;
+    const transaction = active.state.tr.insertText(fieldToken, start, end);
+    syncContactIcon(active, transaction, start, icon);
+    active.dispatch(transaction);
+    setChanged(true);
+  };
+
+  const inspectSelection = (position?: number) => {
+    const active = activeDocument();
+    if (!template || !active) return;
+    const { doc, selection } = active.state;
+    const from = position ?? selection.from;
+    const to = position ?? selection.to;
+    if (from < 0 || to > doc.content.size) return;
+    const $from = doc.resolve(from);
+    let binding: ReturnType<typeof wordFieldAtSelection>;
+    for (let depth = $from.depth; depth > 0; depth--) {
+      const node = $from.node(depth);
+      if (!node.isTextblock) continue;
+      const paragraph = readParagraph(node, $from.before(depth));
+      binding = wordFieldAtSelection(paragraph.text, paragraph.positions, from, to);
+      break;
+    }
+    setSelectedBinding((previous) => previous?.token === binding?.token ? previous : binding);
+  };
+
+  const bindingRows = (): PowerPointText => {
+    const active = activeDocument();
+    if (!active) throw new Error(tr('Chưa đọc được nội dung Word. Hãy mở lại mẫu.', 'Could not read the Word document. Reopen the template.'));
+    analyzedParagraphs.current = documentParagraphs(active).map(({ text }) => text);
+    return [analyzedParagraphs.current.map((text) => [text])];
+  };
+
+  const currentParagraphs = (active: NonNullable<ReturnType<typeof activeDocument>>) => {
+    const paragraphs = documentParagraphs(active);
+    if (paragraphs.length === analyzedParagraphs.current.length
+      && paragraphs.every(({ text }, index) => text === analyzedParagraphs.current[index])) return paragraphs;
+  };
+
+  const resolveBinding = (paragraphs: ReturnType<typeof documentParagraphs>, item: PowerPointBindingSuggestion) => {
+    if (item.slide !== 0) return;
+    const paragraph = paragraphs[item.paragraph];
+    const range = paragraph && wordBindingRange(paragraph.text, item);
+    const token = wordFieldToken(item.field);
+    if (!range || !token) return;
+    const spans = wordTextSpans(paragraph.positions, range.from, range.to);
+    return { from: spans[0].from, to: spans.at(-1)!.to, spans, token };
+  };
+
+  const applyBindings = (items: PowerPointBindingSuggestion[]) => {
+    const active = activeDocument();
+    const paragraphs = active && currentParagraphs(active);
+    if (!active || !paragraphs) return [];
+    const edits = items.flatMap((item, index) => {
+      const binding = resolveBinding(paragraphs, item);
+      return binding ? [{ ...binding, index }] : [];
+    }).sort((left, right) => right.from - left.from || right.to - left.to);
+    const transaction = active.state.tr;
+    const applied: number[] = [];
+    const tabRows = new Set<number>();
+    let nextStart = Infinity;
+    for (const edit of edits) {
+      if (edit.to > nextStart) continue;
+      const marks = active.state.doc.resolve(edit.from).nodeAfter?.marks;
+      for (const span of edit.spans.slice(1).reverse()) transaction.delete(span.from, span.to);
+      transaction.replaceWith(edit.spans[0].from, edit.spans[0].to, active.state.schema.text(edit.token, marks));
+      const icon = wordContactIcon(items[edit.index].field);
+      if (icon) syncContactIcon(active, transaction, edit.from, icon);
+      applied.push(edit.index);
+      if (/^experience\d+(?:Role|Company|Location|StartDate|EndDate)$/.test(items[edit.index].field)) {
+        tabRows.add(items[edit.index].paragraph);
+      }
+      nextStart = edit.from;
+    }
+    for (const index of tabRows) {
+      const paragraph = paragraphs[index];
+      const gap = wordColumnGap(paragraph.text);
+      const node = active.state.doc.nodeAt(paragraph.position);
+      const tab = active.state.schema.nodes.tab;
+      if (!gap || !node || !tab || node.attrs.paragraphProperties?.tabStops?.length) continue;
+      const location = active.state.doc.resolve(paragraph.position);
+      let depth = location.depth;
+      while (depth > 0 && location.node(depth).type.spec.tableRole !== 'cell') depth--;
+      const attrs = location.node(depth).attrs;
+      if (!Array.isArray(attrs.colwidth) || attrs.colwidth.some((width) => !Number.isFinite(width) || width <= 0)) continue;
+      const width = attrs.colwidth.reduce((total, value) => total + value, 0)
+        - (attrs.cellMargins?.left ?? 0) - (attrs.cellMargins?.right ?? 0);
+      if (width < 100) continue;
+      const spans = wordTextSpans(paragraph.positions, gap.from, gap.to).map(({ from, to }) => ({
+        from: transaction.mapping.map(from, -1), to: transaction.mapping.map(to, -1),
+      }));
+      if (spans.some(({ from, to }) => !/^ +$/.test(transaction.doc.textBetween(from, to)))) continue;
+      for (const span of spans.slice(1).reverse()) transaction.delete(span.from, span.to);
+      transaction.replaceWith(spans[0].from, spans[0].to, tab.create());
+      transaction.setNodeMarkup(transaction.mapping.map(paragraph.position), undefined, {
+        ...node.attrs,
+        paragraphProperties: {
+          ...node.attrs.paragraphProperties,
+          tabStops: [{ tab: { tabType: 'right', pos: Math.round((width - 1) * 15) } }],
+        },
+      });
+    }
+    if (applied.length) {
+      active.dispatch(transaction);
+      analyzedParagraphs.current = documentParagraphs(active).map(({ text }) => text);
+      setChanged(true);
+    }
+    return applied;
+  };
+
+  const locateBinding = (item: PowerPointBindingSuggestion) => {
+    const active = activeDocument();
+    const paragraphs = active && currentParagraphs(active);
+    const binding = paragraphs && resolveBinding(paragraphs, item);
+    if (!active || !binding) return;
+    active.commands.setTextSelection({ from: binding.from, to: binding.to });
+    active.commands.focus();
+  };
+
+  const reviewBindings = (items: PowerPointBindingSuggestion[]) => [
+    ...analyzedParagraphs.current.flatMap(wordContactBindings),
+    ...structuredWordBindings(analyzedParagraphs.current),
+    ...items,
+    ...items.flatMap((item) => pairedWordDate(analyzedParagraphs.current[item.paragraph] ?? '', item)),
+  ].flatMap((item) => {
+    const text = analyzedParagraphs.current[item.paragraph];
+    const range = text && wordBindingRange(text, item);
+    return range ? [{ ...item, fragment: text.slice(range.from, range.to) }] : [];
+  }).filter((item, index, items) => items.findIndex((other) => other.paragraph === item.paragraph
+    && other.fragment === item.fragment) === index);
 
   const close = () => {
     if (!busy && (!changed || window.confirm(tr('Đóng và bỏ các sửa đổi Word chưa lưu?', 'Close and discard unsaved Word changes?')))) {
@@ -93,7 +314,7 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
   };
 
   return (
-    <Modal title={title} width="max-w-[min(1320px,96vw)]" zIndex="z-[75]" onClose={close}
+    <Modal title={title} width={template ? 'max-w-[min(1560px,96vw)]' : 'max-w-[min(1320px,96vw)]'} zIndex="z-[75]" onClose={close}
       footer={<>
         {!template && <button type="button" className={outlineButton} disabled={!ready || busy} onClick={printWord}>
           {tr("In / Lưu PDF", "Print / Save as PDF")}
@@ -105,25 +326,76 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
           {busy ? tr('Đang lưu…', 'Saving…') : tr('Lưu bản Word', 'Save Word document')}
         </button>
       </>}>
-      {template && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <span className="text-sm text-slate-600">{tr('Đặt con trỏ trong mẫu rồi chèn trường', 'Place the cursor in the template and insert a field')}</span>
-          {CV_WORD_FIELDS.map((field) => (
-            <button key={field} type="button" disabled={!ready || busy}
-              onMouseDown={(event) => event.preventDefault()}
-              className="rounded border border-border px-2 py-1 text-xs text-brand"
-              title={'{{' + field + '}}'}
-              onClick={() => editor.current?.getInstance()?.activeEditor?.commands.insertContent({ type: 'text', text: '{{' + field + '}}' })}>
-              {fieldLabels[field]?.[vi ? 0 : 1] ?? field}
-            </button>
-          ))}
-        </div>
-      )}
       {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
-      <SuperDocEditor ref={editor} document={word} documentMode="editing" contained telemetry={telemetry}
-        zoom={zoom} style={{ height: 'min(65vh, 760px)', width: '100%', minWidth: 0 }}
-        onReady={() => setReady(true)} onContentError={rejectContent} onException={rejectContent}
-        onEditorUpdate={() => { if (ready) setChanged(true); }} />
+      <div className={template ? 'cv-word-workspace grid min-w-0 gap-4' : undefined}>
+        <div className="cv-word-editor min-w-0 overflow-x-auto rounded-lg border border-border bg-white"
+          onClickCapture={template ? ({ clientX, clientY }) => {
+            const position = presentation()?.posAtCoords({ clientX, clientY })?.pos;
+            window.requestAnimationFrame(() => inspectSelection(position));
+          } : undefined}>
+          <SuperDocEditor ref={editor} document={word} documentMode="editing" contained telemetry={telemetry}
+            zoom={zoom} style={{ height: 'min(65vh, 760px)', width: '100%', minWidth: 0 }}
+            onReady={() => setReady(true)} onContentError={rejectContent} onException={rejectContent}
+            onTransaction={template ? ({ transaction }) => {
+              if (transaction.selectionSet || transaction.docChanged) inspectSelection();
+            } : undefined}
+            onEditorUpdate={() => { if (ready) setChanged(true); }} />
+        </div>
+        {template && <aside className="cv-word-fields min-w-0 space-y-4 rounded-lg border border-border bg-surface p-4"
+          aria-label={tr('Chọn trường cho mẫu CV', 'Choose template fields')}>
+          <div role="status" className="rounded-md border border-border bg-white px-3 py-2">
+            {selectedBinding ? <>
+              <p className="text-xs text-slate-600">{tr('Trường đã gắn tại con trỏ', 'Field at the cursor')}</p>
+              <p className="mt-1 break-words text-sm font-semibold text-ink">{powerPointFieldLabel(selectedBinding.field, vi)}</p>
+              <code className="mt-1 block break-words text-xs text-slate-600">{selectedBinding.token}</code>
+            </> : <p className="text-sm text-slate-600">
+              {tr('Bấm vào một mã trong mẫu để xem tên trường đã gắn.', 'Click a code in the template to see its field name.')}
+            </p>}
+          </div>
+          <div className="space-y-3">
+            <div>
+              <h4 className="font-medium text-ink">{tr('Trường CV', 'CV fields')}</h4>
+              <p className="mt-1 text-sm text-slate-600">{tr('Đặt con trỏ hoặc bôi đen văn bản trong mẫu, rồi chọn trường để chèn.', 'Place the cursor or select text in the template, then choose a field to insert.')}</p>
+            </div>
+            <select aria-label={tr('Trường CV', 'CV field')} className={selectClass} value={field}
+              onChange={(event) => { setField(event.target.value); setItem(1); }}>
+              {templateFields.map(([viet, en, fields]) => <optgroup key={en} label={tr(viet, en)}>
+                {fields.flatMap(([key]) => key === 'fullName' ? [key, 'familyName', 'givenName'] : [key])
+                  .map((key) => <option key={key} value={key}>{powerPointFieldLabel(key, vi)}</option>)}
+                {en === 'Experience details' && <option value="experienceHighlight">{tr('Một dòng nội dung kinh nghiệm', 'Single experience bullet')}</option>}
+                {en === 'Lists from the CV' && <option value="skill">{tr('Một kỹ năng', 'Single skill')}</option>}
+              </optgroup>)}
+              <option value="custom">{tr('Trường tự thêm', 'Custom field')}</option>
+            </select>
+            {(field === 'familyName' || field === 'givenName') && <p className="text-xs text-slate-600">
+              {tr('CV tiếng Việt lấy họ ở đầu tên đầy đủ. CV tiếng Anh lấy họ ở cuối.', 'Vietnamese CVs take the family name from the beginning. English CVs take it from the end.')}
+            </p>}
+            {indexed && <select aria-label={tr('Mục số', 'Entry number')} className={selectClass} value={entry}
+              onChange={(event) => setEntry(Number(event.target.value))}>
+              {Array.from({ length: 10 }, (_, index) => <option key={index} value={index + 1}>{tr('Mục', 'Entry')} {index + 1}</option>)}
+            </select>}
+            {(field === 'skill' || field === 'experienceHighlight') && <select aria-label={tr('Dòng số', 'Line number')}
+              className={selectClass} value={item} onChange={(event) => setItem(Number(event.target.value))}>
+              {Array.from({ length: field === 'skill' ? 20 : 10 }, (_, index) => <option key={index} value={index + 1}>{tr('Dòng', 'Line')} {index + 1}</option>)}
+            </select>}
+            {field === 'custom' && <input className={selectClass} aria-label={tr('Tên trường tự thêm', 'Custom field name')}
+              placeholder={tr('Ví dụ: Giải thưởng', 'Example: Awards')} maxLength={60} value={custom}
+              onChange={(event) => setCustom(event.target.value)} />}
+            <button type="button" className={`${primaryButton} w-full justify-center`} disabled={!ready || busy || !fieldToken}
+              onMouseDown={(event) => event.preventDefault()} onClick={insertField}>{tr('Chèn trường', 'Insert field')}</button>
+          </div>
+          <div className="space-y-3 border-t border-border pt-4">
+            <button type="button" className={`${outlineButton} w-full justify-center`} disabled={!ready || busy}
+              aria-expanded={reviewOpen} onClick={() => setReviewOpen((open) => !open)}>
+              {tr('AI hỗ trợ điền trường', 'AI field assistance')}
+            </button>
+            {reviewOpen && <PowerPointBindingReview slides={[]} slide={0} vi={vi} disabled={!ready || busy}
+              readSlides={bindingRows} documentKind="word" reviewItems={reviewBindings}
+              onLocate={locateBinding} onApply={(item) => applyBindings([item]).length > 0}
+              onApplyAll={applyBindings} />}
+          </div>
+        </aside>}
+      </div>
     </Modal>
   );
 }

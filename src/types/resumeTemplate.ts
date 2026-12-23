@@ -1,4 +1,18 @@
-export type TemplateLanguage = 'vi' | 'en';
+export type TemplateLocale = 'vi' | 'en';
+export type TemplateLanguage = TemplateLocale | 'both';
+
+export function templateLocale(language: TemplateLanguage, fallback: TemplateLocale = 'vi'): TemplateLocale {
+  return language === 'both' ? fallback : language;
+}
+
+export function templateSupportsLanguage(language: TemplateLanguage, filter: TemplateLocale | 'all'): boolean {
+  return filter === 'all' || language === 'both' || language === filter;
+}
+
+export function templateLanguageLabel(language: TemplateLanguage, vietnamese = true): string {
+  if (language === 'both') return vietnamese ? 'Tiếng Việt và English' : 'Vietnamese and English';
+  return language === 'en' ? 'English' : vietnamese ? 'Tiếng Việt' : 'Vietnamese';
+}
 
 export interface TemplatePlaceholder {
   id: string;

@@ -14,14 +14,16 @@ interface Props {
   savedIds: Set<string>;
   disabled?: boolean;
   onSelect: (id: string) => void;
+  recommended?: { jobs: Job[]; loading: boolean; error?: string; onOpen: () => void; onRetry: () => void };
 }
 
-export function JobCatalogPicker({ jobs, savedIds, disabled, onSelect }: Props) {
+export function JobCatalogPicker({ jobs, savedIds, disabled, onSelect, recommended }: Props) {
   const { isVietnamese: vi } = useTranslation();
-  const [savedOnly, setSavedOnly] = useState(false);
+  const [tab, setTab] = useState<'all' | 'saved' | 'recommended'>('all');
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const source = useMemo(() => savedOnly ? jobs.filter((job) => savedIds.has(job.id)) : jobs, [jobs, savedIds, savedOnly]);
-  const filters = useJobCatalogFilters(source);
+  const source = useMemo(() => tab === 'recommended' ? recommended?.jobs ?? []
+    : tab === 'saved' ? jobs.filter((job) => savedIds.has(job.id)) : jobs, [jobs, savedIds, tab, recommended?.jobs]);
+  const filters = useJobCatalogFilters(source, tab !== 'recommended');
   const savedCount = jobs.filter((job) => savedIds.has(job.id)).length;
 
   return (
@@ -31,19 +33,30 @@ export function JobCatalogPicker({ jobs, savedIds, disabled, onSelect }: Props) 
       </div>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-ink/30 pb-3 pt-5">
         <div className="flex flex-wrap items-center gap-5 text-sm">
-          <button type="button" aria-pressed={!savedOnly} className={!savedOnly ? 'font-medium text-brand' : 'text-slate-600'} onClick={() => { setSavedOnly(false); setLimit(PAGE_SIZE); }}>
+          <button type="button" aria-pressed={tab === 'all'} className={tab === 'all' ? 'font-medium text-brand' : 'text-slate-600'} onClick={() => { setTab('all'); setLimit(PAGE_SIZE); }}>
             {vi ? 'Tất cả việc làm' : 'All jobs'}
           </button>
-          <button type="button" aria-pressed={savedOnly} className={savedOnly ? 'font-medium text-brand' : 'text-slate-600'} onClick={() => { setSavedOnly(true); setLimit(PAGE_SIZE); }}>
+          <button type="button" aria-pressed={tab === 'saved'} className={tab === 'saved' ? 'font-medium text-brand' : 'text-slate-600'} onClick={() => { setTab('saved'); setLimit(PAGE_SIZE); }}>
             {vi ? 'Đã lưu' : 'Saved'} ({savedCount})
           </button>
+          {recommended && <button type="button" aria-pressed={tab === 'recommended'}
+            className={tab === 'recommended' ? 'font-medium text-brand' : 'text-slate-600'} onClick={() => {
+              setTab('recommended'); setLimit(PAGE_SIZE); recommended.onOpen();
+            }}>{vi ? 'Phù hợp với hồ sơ cá nhân' : 'Matches your career profile'}</button>}
         </div>
-        <JobCatalogSort filters={filters} />
+        {tab !== 'recommended' && <JobCatalogSort filters={filters} />}
         <p role="status" className="basis-full text-sm text-slate-600">
           {vi ? `Tìm thấy ${filters.jobs.length} việc làm` : `${filters.jobs.length} jobs found`}
         </p>
       </div>
-      {filters.jobs.length ? (
+      {tab === 'recommended' && recommended?.loading ? (
+        <p role="status" className="py-6 text-sm text-slate-600">{vi ? 'Đang tìm việc phù hợp…' : 'Finding matching jobs…'}</p>
+      ) : tab === 'recommended' && recommended?.error ? (
+        <div className="space-y-2 py-6 text-sm">
+          <p role="alert">{recommended.error}</p>
+          <button type="button" className="underline" onClick={recommended.onRetry}>{vi ? 'Thử lại' : 'Retry'}</button>
+        </div>
+      ) : filters.jobs.length ? (
         <ul className="divide-y divide-ink/15">
           {filters.jobs.slice(0, limit).map((job) => (
             <li key={job.id} className="grid gap-x-8 gap-y-3 py-5 sm:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
@@ -61,6 +74,8 @@ export function JobCatalogPicker({ jobs, savedIds, disabled, onSelect }: Props) 
                   {job.skills.length > 5 && <span className="text-slate-600">+{job.skills.length - 5}</span>}
                 </div>
                 <p className="mt-2.5 text-ink">{formatSalaryRange(job.salaryMin, job.salaryMax, job.salary)}</p>
+                {tab === 'recommended' && job.semanticMatch?.scoreAvailable &&
+                  <p className="mt-1 text-brand">{Math.round(job.match)}% {vi ? 'phù hợp' : 'match'}</p>}
                 {job.externalSource?.sourceName && <p className="mt-1 text-slate-600">{vi ? 'Nguồn' : 'Source'} · {job.externalSource.sourceName}</p>}
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">

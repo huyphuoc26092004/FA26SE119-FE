@@ -19,6 +19,7 @@ import {
   CheckBox,
 } from '../../../components/admin/AdminKit';
 import type { ResumeTemplateAdmin, ResumeTemplateInput, TemplateImportResponse, TemplateLanguage } from '../../../types/resumeTemplate';
+import { templateLocale } from '../../../types/resumeTemplate';
 import {
   TEMPLATE_SLOT_DEFS,
   validateTemplateHtml,
@@ -261,16 +262,18 @@ export function TemplateEditor({
     void formatSource(source);
   };
   // Mẫu mới và mẫu do trình tạo sinh ra: sửa bằng form. Mẫu nhập từ tài liệu / HTML cũ: chế độ mã.
+  const [designLanguage, setDesignLanguage] = useState(() => templateLocale(language,
+    /<html\b[^>]*\blang=["']en(?:-[^"']+)?["']/i.test(initialHtmlContent ?? template?.html_content ?? '') ? 'en' : 'vi'));
   const [design, setDesign] = useState<TemplateDesign | null>(() => {
     const source = initialHtmlContent ?? template?.html_content;
-    const lang = template?.language ?? 'vi';
+    const lang = designLanguage;
     return source ? (source.includes('{{') || template?.css_content ? null : parseDesign(source, lang)) : defaultDesign(lang);
   });
   const mode: 'design' | 'code' = design ? 'design' : 'code';
-  const effectiveHtml = useMemo(() => (design ? generateTemplateHtml(design, language) : htmlContent), [design, language, htmlContent]);
+  const effectiveHtml = useMemo(() => (design ? generateTemplateHtml(design, designLanguage) : htmlContent), [design, designLanguage, htmlContent]);
 
   // Preview states
-  const [previewLanguage, setPreviewLanguage] = useState<'vi' | 'en'>(language);
+  const [previewLanguage, setPreviewLanguage] = useState<'vi' | 'en'>(designLanguage);
   const [previewData, setPreviewData] = useState<'sample' | 'blank'>('sample');
 
   // Có thay đổi chưa lưu không: so với ảnh chụp lúc mở form.
@@ -367,29 +370,33 @@ export function TemplateEditor({
     if (!careerPath) setCareerPath(selected.career_path || '');
     if (!description) setDescription(selected.description);
     setLanguage(selected.language);
-    setPreviewLanguage(selected.language);
+    const locale = templateLocale(selected.language);
+    setDesignLanguage(locale);
+    setPreviewLanguage(locale);
     loadSource(selected.html_content);
     setCssContent(selected.css_content ?? '');
-    setDesign(parseDesign(selected.html_content, selected.language));
+    setDesign(parseDesign(selected.html_content, locale));
   };
 
   /** Đổi ngôn ngữ: tiêu đề mục đang là mặc định thì đổi theo ngôn ngữ mới. */
   const changeLanguage = (next: TemplateLanguage) => {
+    setLanguage(next);
+    if (next === 'both') return;
     if (design) {
       setDesign({
         ...design,
         sections: design.sections.map((sec) =>
-          sec.title === SECTION_TITLES[language][sec.key] ? { ...sec, title: SECTION_TITLES[next][sec.key] } : sec,
+          sec.title === SECTION_TITLES[designLanguage][sec.key] ? { ...sec, title: SECTION_TITLES[next][sec.key] } : sec,
         ),
       });
     }
-    setLanguage(next);
+    setDesignLanguage(next);
     setPreviewLanguage(next);
   };
 
   const switchToDesign = () => {
     if (window.confirm('Chuyển sang thiết kế bằng form? Bố cục HTML hiện tại sẽ được thay bằng bố cục tạo từ form.')) {
-      setDesign(defaultDesign(language));
+      setDesign(defaultDesign(designLanguage));
       setCssContent('');
     }
   };
@@ -652,7 +659,9 @@ export function TemplateEditor({
                 >
                   <option value="vi">Tiếng Việt (vi)</option>
                   <option value="en">English (en)</option>
+                  <option value="both">Tiếng Việt và English</option>
                 </select>
+                {language === 'both' && <p className="mt-1 text-xs text-slate-600">Cùng một mẫu được dùng cho CV tiếng Việt và tiếng Anh. Bạn tự soạn nội dung cần hiển thị trong mẫu.</p>}
               </div>
               <div className="sm:col-span-2">
                 <label className={fieldLabel} htmlFor="tpl-career">Ngành nghề / Định hướng</label>
@@ -733,7 +742,7 @@ export function TemplateEditor({
             <section className="space-y-5">
               {sectionHead('Thiết kế', 'Chọn bố cục, màu, phông chữ và các mục. Bản xem trước bên cạnh cập nhật ngay.')}
               {presetSelect(true)}
-              <TemplateDesignForm design={design} lang={language} onChange={setDesign} />
+              <TemplateDesignForm design={design} lang={designLanguage} onChange={setDesign} />
             </section>
           )}
 

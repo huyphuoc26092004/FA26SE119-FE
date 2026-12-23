@@ -46,13 +46,20 @@ export async function getWordTemplate(id: string): Promise<Blob> {
   })).data;
 }
 
+export async function getDocumentTemplateSample(id: string, language: 'vi' | 'en', audience: 'admin' | 'candidate'): Promise<Blob> {
+  const root = audience === 'admin' ? '/admin/resume-templates' : '/resumes/templates';
+  return (await apiClient.get<Blob>(`${root}/${encodeURIComponent(id)}/document-sample`, {
+    params: { language }, responseType: 'blob', timeout: 120_000,
+  })).data;
+}
+
 export async function getDocumentTemplateFields(id: string): Promise<DocumentTemplateFields> {
   return (await apiClient.get<DocumentTemplateFields>(`/resumes/templates/${encodeURIComponent(id)}/document-fields`)).data;
 }
 
-export async function suggestPowerPointBindings(rows: PowerPointTextRow[]): Promise<PowerPointBindingSuggestion[]> {
+export async function suggestPowerPointBindings(rows: PowerPointTextRow[], format: PdfEditFormat = 'pptx'): Promise<PowerPointBindingSuggestion[]> {
   const { data } = await apiClient.post<PowerPointBindingSuggestion[]>(
-    '/admin/resume-templates/pptx-field-suggestions', rows, { timeout: 120_000 },
+    `/admin/resume-templates/${format === 'docx' ? 'docx' : 'pptx'}-field-suggestions`, rows, { timeout: 120_000 },
   );
   return data;
 }
@@ -110,29 +117,3 @@ export function downloadWord(word: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Sample candidate used to show what a Word/PowerPoint template looks like once filled. */
-export function sampleDocumentResume(language: 'vi' | 'en'): Partial<Resume> {
-  const vi = language === 'vi';
-  return {
-    fullName: vi ? 'Nguyễn Văn An' : 'Alex Morgan',
-    position: vi ? 'Kỹ sư phần mềm' : 'Software Engineer',
-    email: 'an.nguyen@example.com',
-    phone: '0912 345 678',
-    location: vi ? 'TP. Hồ Chí Minh' : 'Ho Chi Minh City',
-    linkedin: 'linkedin.com/in/an-nguyen',
-    dob: '15/08/1998',
-    summary: vi
-      ? 'Kỹ sư phần mềm 5 năm kinh nghiệm xây dựng ứng dụng web với React và Spring Boot.'
-      : 'Software engineer with 5 years of experience building web apps with React and Spring Boot.',
-    experience: [{
-      id: 'sample-exp', role: vi ? 'Kỹ sư phần mềm' : 'Software Engineer', company: 'Nexus Tech',
-      startDate: '03/2021', endDate: vi ? 'Hiện tại' : 'Present', isCurrent: true,
-      description: vi ? 'Phát triển và tối ưu hệ thống thanh toán, giảm 40% lỗi production.' : 'Built and tuned the payment system, cutting production bugs by 40%.',
-    }],
-    education: [{
-      id: 'sample-edu', school: vi ? 'Đại học Bách Khoa TP.HCM' : 'Ho Chi Minh City University of Technology',
-      degree: vi ? 'Kỹ sư' : 'B.Eng.', field: vi ? 'Khoa học máy tính' : 'Computer Science', startDate: '2016', endDate: '2020',
-    }],
-    skills: ['React', 'TypeScript', 'Spring Boot', 'PostgreSQL', 'Docker'],
-  };
-}

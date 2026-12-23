@@ -1,0 +1,20 @@
+/* SuperDoc bottom-aligns text runs inside a zero-font-size layout line. */
+:is(.cv-word-editor, .cv-word-preview) .superdoc-line :is(.superdoc-inline-image, .superdoc-inline-image-clip-wrapper):has(+ .superdoc-text-run) {
+  vertical-align: bottom !important;
+}
+.cv-word-workspace {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 900px) {
+  .cv-word-workspace {
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+    align-items: start;
+  }
+
+  .cv-word-fields {
+    max-height: calc(min(65vh, 760px) + 2px);
+    overflow-y: auto;
+  }
+}
+

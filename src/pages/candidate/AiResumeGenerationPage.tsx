@@ -1,24 +1,24 @@
+import { templateLocale } from '../../types/resumeTemplate';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Upload } from 'lucide-react';
-import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTasks';
+import { useAuthStore } from '../../stores/authStore';
 import { JobCatalogPicker } from './jobs/JobCatalogPicker';
 import { selectableJobs } from './cv-job-fit/jobSelection';
 import { WorkflowGuide } from '../../components/common/WorkflowGuide';
 import { ProfileIdentityNotice } from '../../components/resume/ProfileIdentityNotice';
 import { missingIdentity, useCvIdentity } from '../../services/cvIdentity';
 import { ResumeTemplateThumbnail } from '../../components/resume/ResumeTemplateThumbnail';
-import { previewResumeWord, sampleDocumentResume } from '../../services/resumeWordService';
 import { TemplateLockBadge, TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
 import { JdSkillAssessment } from './resume-builder/JdSkillAssessment';
 import { jdAssessmentFields, jdRubricTargets, readJdReview, saveJdReview, type JdReview } from './resume-builder/jdSkills';
 import { useTranslation } from '../../i18n';
 import { authErrorMessage } from '../../services/authService';
-import { str, texts } from '../../services/candidateMappers';
+import { obj, str, texts } from '../../services/candidateMappers';
 import {
-  analyzeGenerationJd, extractGenerationJd, getGeneration, getJobById, getJobs, selectGenerationTemplate,
-  getSavedJobIds, getResumeTemplateSample, updateCandidateProfile,
+  prepareGeneration, extractGenerationJd, getGeneration, getJobById, getJobs, selectGenerationTemplate,
+  getSavedJobIds, getResumeTemplateSample, updateCandidateProfile, getRecommendationResult,
 } from '../../services/candidateService';
 
 const fields = {
@@ -52,16 +52,23 @@ export default function AiResumeGenerationPage() {
   const [source, setSource] = useState<'job' | 'custom'>('job');
   const [jobId, setJobId] = useState(params.get('jobId') ?? '');
   const [jdText, setJdText] = useState('');
+  const [position, setPosition] = useState('');
+  const [careerCategory, setCareerCategory] = useState('');
   const [language, setLanguage] = useState<'vi' | 'en'>(vi ? 'vi' : 'en');
   const [error, setError] = useState('');
   const [lockedId, setLockedId] = useState<string>();
   const [review, setReview] = useState<{ sessionId: string; data: JdReview; editing: boolean }>();
-  const { busy } = useCandidateAi();
-  // CV tạo theo JD lấy họ tên, ngày sinh, SĐT, email từ hồ sơ; thiếu thì bước tạo CV bị BE từ chối,
-  // nên chặn ngay từ đầu để không tốn lượt AI phân tích JD.
+  const userId = useAuthStore((state) => state.user?.id);
+  const [showRecommendations, setShowRecommendations] = useState(false);
   const account = useCvIdentity();
   const missing = missingIdentity(account.data, vi ? 'vi' : 'en');
   const jobList = useQuery({ queryKey: ['jobs', 'explore-catalog'], queryFn: () => getJobs({ allPages: true }), enabled: source === 'job' && !sessionId });
+  const recommendations = useQuery({
+    queryKey: ['jobRecommendations', userId, 'CAREER_PROFILE', 'cv-builder'],
+    queryFn: () => getRecommendationResult({ basis: 'CAREER_PROFILE' }),
+    enabled: showRecommendations && source === 'job' && !sessionId,
+    retry: false,
+  });
   const savedJobs = useQuery({
     queryKey: ['savedJobs'],
     queryFn: getSavedJobIds,
@@ -77,6 +84,17 @@ export default function AiResumeGenerationPage() {
     refetchOnWindowFocus: 'always',
   });
   const analyzed = session.data;
+  const experience = obj(analyzed?.analysis.experience_comparison);
+  const experienceStatus = str(experience.status);
+  const experienceLabels: Record<string, string> = {
+    MATCHED: tr('Đạt yêu cầu về số năm', 'Meets the years requirement'),
+    INSUFFICIENT: tr('Chưa đủ số năm yêu cầu', 'Below the requested years'),
+    UNVERIFIED: tr('Hồ sơ chưa có số năm kinh nghiệm', 'Profile experience is missing'),
+    NOT_SPECIFIED: tr('JD chưa nêu rõ số năm yêu cầu', 'The JD does not specify a minimum'),
+  };
+  const years = (value: unknown) => typeof value === 'number'
+    ? `${new Intl.NumberFormat(vi ? 'vi' : 'en', { maximumFractionDigits: 2 }).format(value)} ${tr('năm', value === 1 ? 'year' : 'years')}`
+    : tr('Chưa có thông tin', 'Not specified');
   const analyzedJobId = analyzed?.jobId;
   const analyzedJob = useQuery({
     queryKey: ["job", analyzedJobId],
@@ -112,14 +130,13 @@ export default function AiResumeGenerationPage() {
     onSuccess: (text) => setJdText(text),
     onError: (cause) => setError(authErrorMessage(cause, tr('Không đọc được tệp JD.', 'Could not read the JD file.'))),
   });
-  const analyze = useMutation({
-    mutationKey: AI_QUEUE_MUTATION,
-    mutationFn: analyzeGenerationJd,
+  const prepare = useMutation({
+    mutationFn: prepareGeneration,
     onSuccess: (result) => {
       queryClient.setQueryData(["resume-generation", result.id], result);
       setParams({ session: result.id });
     },
-    onError: (cause) => setError(authErrorMessage(cause, tr('Không phân tích được JD.', 'Could not analyze the job description.'))),
+    onError: (cause) => setError(authErrorMessage(cause, tr('Không thể chuẩn bị phiên tạo CV.', 'Could not prepare the CV session.'))),
   });
   const choose = useMutation({
     mutationFn: (templateId: string) => selectGenerationTemplate(sessionId, templateId),
@@ -134,15 +151,16 @@ export default function AiResumeGenerationPage() {
   const selectJob = jobs.find(job => job.id === jobId);
   const jobLabel = tr('Công việc', 'Job');
 
-  const canAnalyze = !missing.length && !busy && !analyze.isPending && !extract.isPending;
-  const analyzeJob = (id: string) => {
-    if (!canAnalyze) return;
+  const canPrepare = !missing.length && !prepare.isPending && !extract.isPending;
+  const prepareJob = (id: string) => {
+    if (!canPrepare) return;
     setError("");
     setJobId(id);
-    analyze.mutate({ language, jobId: id });
+    prepare.mutate({ language, jobId: id });
   };
-  const stepHeading = analyze.isPending ? "jd-analyzing"
-    : analyzed && !analyzedJob.isLoading
+  const stepHeading = prepare.isPending ? "jd-preparing"
+    : experienceStatus && !analyzed?.resumeId ? "jd-experience-title"
+      : analyzed && !analyzedJob.isLoading
       ? (needsReview && !analyzed.resumeId ? "jd-skill-title" : "jd-template-title")
       : undefined;
   useEffect(() => {
@@ -150,7 +168,7 @@ export default function AiResumeGenerationPage() {
   }, [stepHeading]);
   const guidance = [
     tr("Chọn tin tuyển dụng hoặc nhập JD", "Choose a posting or enter a JD"),
-    tr("Xem yêu cầu công việc", "Review the job requirements"),
+    tr("Đối chiếu kinh nghiệm làm việc", "Compare work experience"),
     tr("Tự đánh giá kỹ năng theo rubric", "Rate your skills using the rubric"),
     tr("Chọn mẫu và tạo CV", "Choose a template and build your CV"),
   ];
@@ -178,8 +196,8 @@ export default function AiResumeGenerationPage() {
         </h1>
         <p className="mt-[clamp(1.25rem,2.5vw,1.75rem)] max-w-[40rem] text-[clamp(1rem,1.3vw,1.125rem)] leading-8 text-slate-600">
           {sessionId
-            ? tr('Đây là các yêu cầu đọc được từ JD. Chọn một mẫu bên dưới để bắt đầu soạn CV.', 'These are the requirements read from the JD. Pick a template below to start your CV.')
-            : tr('Chọn tin tuyển dụng hoặc dán JD của bạn. Hệ thống đọc yêu cầu công việc rồi xếp các mẫu CV hợp nhất lên đầu.', 'Pick a job posting or paste your own JD. The requirements are read and the best-fitting CV templates are ranked first.')}
+            ? tr('Xem đối chiếu kinh nghiệm rồi chọn mẫu để soạn CV.', 'Review the experience comparison, then choose a template.')
+            : tr('Chọn tin tuyển dụng hoặc dán JD của bạn. Bạn có thể xem việc phù hợp với hồ sơ và đối chiếu số năm kinh nghiệm trước khi chọn mẫu.', 'Pick a job posting or paste your own JD. Find jobs that match your profile and compare experience before choosing a template.')}
         </p>
       </header>
 
@@ -192,19 +210,19 @@ export default function AiResumeGenerationPage() {
 
       {error && <p role="alert" className="mt-8 whitespace-pre-line border-y border-danger/30 py-3 text-sm text-danger">{error}</p>}
 
-      {!sessionId && !analyze.isPending && <WorkflowGuide title={tr("Các bước tạo CV theo JD", "How to build a CV from a job description")} steps={guidance} />}
+      {!sessionId && !prepare.isPending && <WorkflowGuide title={tr("Các bước tạo CV theo JD", "How to build a CV from a job description")} steps={guidance} />}
 
-      {analyze.isPending ? (
+      {prepare.isPending ? (
         <section aria-busy="true" className="mt-10 border-t border-border pt-6">
-          <h2 id="jd-analyzing" tabIndex={-1} className="scroll-mt-6 text-2xl text-ink outline-none">{tr("Đang phân tích JD…", "Analyzing the job description…")}</h2>
+          <h2 id="jd-preparing" tabIndex={-1} className="scroll-mt-6 text-2xl text-ink outline-none">{tr("Đang chuẩn bị tạo CV…", "Preparing the CV session…")}</h2>
           {source === "job" && selectJob && <p className="mt-2 text-sm text-slate-600">{selectJob.title}</p>}
         </section>
       ) : !sessionId ? (
         <form className="mt-[clamp(2.5rem,5vw,3.75rem)] border-t border-border" onSubmit={event => {
           event.preventDefault();
-          if (source !== "custom" || !canAnalyze || !jdText.trim()) return;
+          if (source !== "custom" || !canPrepare || !jdText.trim() || !position.trim()) return;
           setError("");
-          analyze.mutate({ language, jdText: jdText.trim() });
+          prepare.mutate({ language, jdText: jdText.trim(), position: position.trim(), careerCategory: careerCategory.trim() });
         }}>
           {/* 01 Nguồn JD */}
           <div className={row} role="radiogroup" aria-labelledby="jd-source-label">
@@ -247,14 +265,14 @@ export default function AiResumeGenerationPage() {
             <div className={source === "job" ? "col-span-full min-w-0" : "min-w-0 col-start-2 md:col-start-3"}>
               {source === 'job' ? (
                 <div className="space-y-4">
-                  {!canAnalyze && <p role="status" className="text-sm text-slate-600">
+                  {!canPrepare && <p role="status" className="text-sm text-slate-600">
                     {missing.length > 0 ? tr("Bổ sung hồ sơ cá nhân để tiếp tục.", "Complete your personal profile to continue.")
-                      : tr("Đang có tác vụ AI chạy. Hãy đợi tác vụ hoàn tất.", "An AI task is running. Wait for it to finish.")}
+                      : tr("Đang chuẩn bị dữ liệu.", "Preparing data.")}
                   </p>}
                   {selectJob && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
                     <span className="text-sm text-ink">{selectJob.title}</span>
-                    <button type="button" className={primaryButton} disabled={!canAnalyze} onClick={() => analyzeJob(selectJob.id)}>
-                      {tr("Phân tích JD này", "Analyze this JD")} <ArrowRight size={15} aria-hidden="true" />
+                    <button type="button" className={primaryButton} disabled={!canPrepare} onClick={() => prepareJob(selectJob.id)}>
+                      {tr("Dùng việc làm này", "Use this job")} <ArrowRight size={15} aria-hidden="true" />
                     </button>
                   </div>}
                   {savedJobs.isError && (
@@ -265,17 +283,35 @@ export default function AiResumeGenerationPage() {
                   {(jobList.isLoading && jobs.length === 0) ? (
                     <p role="status" className="py-4 text-sm text-slate-500">{tr("Đang tải việc làm…", "Loading jobs…")}</p>
                   ) : (
-                    <JobCatalogPicker jobs={jobs} savedIds={savedIds} disabled={!canAnalyze} onSelect={analyzeJob} />
+                    <JobCatalogPicker jobs={jobs} savedIds={savedIds} disabled={!canPrepare} onSelect={prepareJob}
+                      recommended={{
+                        jobs: recommendations.data?.jobs ?? [],
+                        loading: recommendations.isFetching,
+                        error: recommendations.isError ? authErrorMessage(recommendations.error, tr('Không tải được việc làm phù hợp.', 'Could not load matching jobs.')) : undefined,
+                        onOpen: () => setShowRecommendations(true),
+                        onRetry: () => void recommendations.refetch(),
+                      }} />
                   )}
                   {jobList.isError && <button type="button" className={`${textLink} text-danger`} onClick={() => void jobList.refetch()}>{tr('Không tải được danh sách. Thử lại', 'Could not load jobs. Retry')}</button>}
                 </div>
               ) : (
                 <div className="space-y-5">
+                  <label className="block text-sm text-slate-600">
+                    {tr('Vị trí ứng tuyển', 'Target role')}
+                    <input required maxLength={150} value={position} onChange={(event) => setPosition(event.target.value)}
+                      className="mt-2 w-full border border-border bg-white px-4 py-3 text-ink" />
+                  </label>
+                  <label className="block text-sm text-slate-600">
+                    {tr('Ngành nghề (không bắt buộc)', 'Career category (optional)')}
+                    <input maxLength={100} value={careerCategory} onChange={(event) => setCareerCategory(event.target.value)}
+                      placeholder={tr('Ví dụ: Frontend, Kế toán', 'Example: Frontend, Accounting')}
+                      className="mt-2 w-full border border-border bg-white px-4 py-3 text-ink" />
+                  </label>
                   <label className="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 border border-dashed border-slate-300 px-4 py-4 text-sm transition-colors hover:border-ink">
                     <Upload size={16} aria-hidden="true" className="text-slate-500" />
                     <span className="text-ink">{extract.isPending ? tr('Đang đọc tệp…', 'Extracting text…') : tr('Tải JD lên', 'Upload a JD')}</span>
                     <span className="text-slate-500">{tr('PDF hoặc DOCX, tối đa 10 MB', 'PDF or DOCX, up to 10 MB')}</span>
-                    <input type="file" className="sr-only" accept=".pdf,.docx" disabled={extract.isPending || analyze.isPending} onChange={event => {
+                    <input type="file" className="sr-only" accept=".pdf,.docx" disabled={extract.isPending || prepare.isPending} onChange={event => {
                       const file = event.target.files?.[0];
                       event.target.value = '';
                       if (file) { setError(''); extract.mutate(file); }
@@ -283,7 +319,7 @@ export default function AiResumeGenerationPage() {
                   </label>
                   {extract.isPending && <p role="status" className="sr-only">{tr('Đang đọc tệp…', 'Extracting text…')}</p>}
                   <label className="block">
-                    <span className="text-sm text-slate-600">{tr('Dán hoặc chỉnh sửa nội dung JD trước khi phân tích', 'Paste or edit the JD before analysis')}</span>
+                    <span className="text-sm text-slate-600">{tr('Dán hoặc chỉnh sửa nội dung JD trước khi tiếp tục', 'Paste or edit the JD before continuing')}</span>
                     <textarea className="mt-2 w-full resize-y border border-border bg-white px-4 py-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" rows={12} required maxLength={30_000} value={jdText} onChange={event => setJdText(event.target.value)} />
                     <span className="mt-1 block text-right text-xs tabular-nums text-slate-400">{jdText.length.toLocaleString()} / 30.000</span>
                   </label>
@@ -294,8 +330,8 @@ export default function AiResumeGenerationPage() {
 
           {source === "custom" && (
             <div className="pt-8 md:pl-[5.5rem]">
-              <button type="submit" className={primaryButton} disabled={!canAnalyze || !jdText.trim()}>
-                {tr("Phân tích JD", "Analyze JD")} <ArrowRight size={16} aria-hidden="true" />
+              <button type="submit" className={primaryButton} disabled={!canPrepare || !jdText.trim() || !position.trim()}>
+                {tr("Tiếp tục", "Continue")} <ArrowRight size={16} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -306,14 +342,22 @@ export default function AiResumeGenerationPage() {
             <ArrowLeft size={14} aria-hidden="true" />
             {tr('Đổi mô tả công việc', 'Change job description')}
           </button>
-          {session.isPending && <p role="status" className="mt-6 text-sm text-slate-500">{tr('Đang tải bản phân tích…', 'Loading the analysis…')}</p>}
+          {session.isPending && <p role="status" className="mt-6 text-sm text-slate-500">{tr('Đang tải phiên tạo CV…', 'Loading the CV session…')}</p>}
           {session.isError && <p role="alert" className="mt-6 text-sm text-danger">{authErrorMessage(session.error, tr('Không tải được phiên tạo CV.', 'Could not load the CV session.'))}</p>}
           {analyzed && <>
             <div className="mt-6 border-t border-border pt-6">
               <p className="text-sm text-brand">{tr('Yêu cầu công việc', 'Job requirements')}</p>
               <h2 className="mt-2 text-[clamp(1.5rem,2.6vw,2rem)] font-normal leading-tight tracking-[-0.02em] text-ink">{str(analyzed.analysis.job_title) || tr('Yêu cầu công việc', 'Job requirements')}</h2>
               {str(analyzed.analysis.company) && <p className="mt-1 text-[15px] text-slate-600">{str(analyzed.analysis.company)}</p>}
-              <details className="mt-4 text-sm">
+              {experienceStatus && <section className="mt-4 rounded-lg border border-border bg-surface p-4 text-sm">
+                <h3 id="jd-experience-title" tabIndex={-1} className="scroll-mt-6 font-medium">{tr('Đối chiếu kinh nghiệm làm việc', 'Work experience comparison')}</h3>
+                <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div><dt className="text-slate-600">{tr('Tối thiểu theo JD', 'JD minimum')}</dt><dd>{years(experience.required_years)}</dd></div>
+                  <div><dt className="text-slate-600">{tr('Bạn đã khai trong hồ sơ', 'Reported in your profile')}</dt><dd>{years(experience.candidate_years)}</dd></div>
+                </dl>
+                <p className="mt-3 font-medium">{experienceLabels[experienceStatus]}</p>
+              </section>}
+              {!experienceStatus && <details className="mt-4 text-sm">
                 <summary className="cursor-pointer text-brand hover:text-ink">{tr("Xem các yêu cầu đã phân tích", "View the analyzed requirements")}</summary>
                 <dl className="mt-3 border-t border-border">
                   {Object.entries(fields).map(([key, label]) => {
@@ -326,9 +370,9 @@ export default function AiResumeGenerationPage() {
                     ) : null;
                   })}
                 </dl>
-              </details>
+              </details>}
               <details className="mt-4 text-sm">
-                <summary className="cursor-pointer text-brand hover:text-ink">{tr('Xem JD dùng để phân tích', 'View the analyzed JD')}</summary>
+                <summary className="cursor-pointer text-brand hover:text-ink">{tr('Xem mô tả công việc', 'View the job description')}</summary>
                 <p className="mt-3 max-w-[48rem] whitespace-pre-wrap leading-6 text-slate-600">{analyzed.jdText}</p>
               </details>
             </div>
@@ -378,15 +422,20 @@ export default function AiResumeGenerationPage() {
                   <ArrowRight size={14} aria-hidden="true" />
                 </Link>
               )}
-              {analyzed.templates.length === 0 && <p role="status" className="text-sm text-slate-600">{tr('Không còn mẫu phù hợp. Hãy phân tích lại JD.', 'No recommended templates are still available. Analyze the JD again.')}</p>}
+              {analyzed.templates.length === 0 && <p role="status" className="text-sm text-slate-600">{tr('Không còn mẫu phù hợp. Hãy chọn lại công việc.', 'No recommended templates are still available. Choose the job again.')}</p>}
               <ul className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {analyzed.templates.map((template, index) => (
+                {analyzed.templates.map((template, index) => {
+                  const locale = templateLocale(template.language, analyzed.language);
+                  return (
                   <li key={template.id} className="min-w-0 rounded-xl border border-border bg-surface p-4">
                     <div className="relative">
-                      {index === 0 && <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">{tr("Hợp nhất", "Best fit")}</span>}
+                      {(experienceStatus ? (template.careerMatchScore ?? 0) > 0 : index === 0) &&
+                        <span className="absolute left-3 top-3 z-10 rounded-full bg-brand px-3 py-1 text-xs font-medium text-white">
+                          {experienceStatus ? tr('Phù hợp ngành', 'Career match') : tr('Hợp nhất', 'Best fit')}
+                        </span>}
                       {analyzed.templateId === template.id && <span className="absolute right-3 top-3 z-10 rounded-full border border-ink bg-white px-3 py-1 text-xs font-medium text-ink">{tr("Đã chọn", "Selected")}</span>}
-                      <ResumeTemplateThumbnail {...template} audience="candidate" loadSample={() => getResumeTemplateSample(template.id)}
-                      loadDocument={() => previewResumeWord(template.id, sampleDocumentResume(template.language), template.language)} />
+                      <ResumeTemplateThumbnail {...template} language={locale} audience="candidate"
+                        loadSample={() => getResumeTemplateSample(template.id, locale)} />
                     </div>
                     <h3 className="mt-3 text-lg font-medium">{template.name}</h3>
                     {template.canUse ? template.requiresPaidPlan && <TemplatePlanBadge vi={vi} /> : <TemplateLockBadge template={template} vi={vi} />}
@@ -400,7 +449,8 @@ export default function AiResumeGenerationPage() {
                     </button>
                     {lockedId === template.id && !template.canUse && <TemplatePlanNotice template={template} vi={vi} />}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </>}
             </>}
