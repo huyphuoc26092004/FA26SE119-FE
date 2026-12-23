@@ -121,12 +121,12 @@ export function structuredWordBindings(paragraphs: string[]): PowerPointBindingS
   if (contact > 0) {
     const top = rows.slice(0, contact);
     const [name, second, role] = top;
-    const upperName = /^[\p{Lu}\p{M}'’\-]+$/u;
+    const upperName = /^[\p{Lu}\p{M}'’-]+$/u;
     if (top.length === 3 && upperName.test(name.value) && upperName.test(second.value)) {
       add(name, 'nameLine1');
       add(second, 'nameLine2');
       add(role, 'position');
-    } else if (top.length === 2 && /^[\p{L}\p{M}'’\-]+(?: [\p{L}\p{M}'’\-]+)+$/u.test(name.value)) {
+    } else if (top.length === 2 && /^[\p{L}\p{M}'’-]+(?: [\p{L}\p{M}'’-]+)+$/u.test(name.value)) {
       add(name, 'fullName');
       add(second, 'position');
     }

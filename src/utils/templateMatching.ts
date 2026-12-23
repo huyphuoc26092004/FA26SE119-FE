@@ -1,5 +1,4 @@
 import { templateLocale, type TemplateLanguage } from '../types/resumeTemplate';
-import type { Job } from '../types/domain';
 import { parseDesign } from './templateDesign';
 
 export type TemplateCategory = 'simple' | 'modern' | 'single' | 'photo' | 'professional' | 'ats';
