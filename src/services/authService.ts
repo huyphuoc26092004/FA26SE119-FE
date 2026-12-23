@@ -157,6 +157,10 @@ const patternMessages: [RegExp, (match: RegExpMatchArray) => string][] = [
  * wording changes, so they are matched loosely. Order matters: the first match wins.
  */
 const aiMessages: [RegExp, (match: RegExpMatchArray) => string][] = [
+  // Roadmap output checks: the AI skipped, repeated or added a skill compared with the JD's missing skills.
+  [/learning guidance|learning item|missing JD skill|Missing-skill guidance/i,
+    () => 'AI chưa tạo đủ hướng dẫn học cho từng kỹ năng còn thiếu trong JD. Vui lòng thử lại.'],
+  [/roadmap|skill gaps/i, () => 'AI trả về lộ trình học chưa hợp lệ. Vui lòng thử lại.'],
   [/^Feature token quota exceeded/i,
     () => 'Tính năng này đã dùng hết hạn mức AI riêng của gói trong kỳ này, nên chưa chạy được dù ví vẫn còn token. Hãy nâng cấp gói hoặc đợi kỳ sau.'],
   [/^AI token quota exceeded/i,
@@ -180,7 +184,7 @@ const aiMessages: [RegExp, (match: RegExpMatchArray) => string][] = [
 
 /** True for an English backend sentence about AI (no Vietnamese letters, mentions AI/model/quota…). */
 const englishAiMessage = (text: string) =>
-  /\b(AI|model|provider|quota|token|embedding)\b/i.test(text)
+  /\b(AI|model|provider|quota|token|embedding|roadmap|guidance|skill gaps)\b/i.test(text)
   && !/[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]/i.test(text);
 
 export function translateDetail(detail: string): string {
