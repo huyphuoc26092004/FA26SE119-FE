@@ -15,7 +15,7 @@ import {
   primaryButton,
   underlineInput,
 } from '../../../components/admin/AdminKit';
-import { crawlErrorMessage, updateCrawlSettings } from '../../../services/jobCrawlService';
+import { crawlErrorMessage, runJobCrawl, updateCrawlSettings } from '../../../services/jobCrawlService';
 import type { CrawlSettings, CrawlSource } from '../../../types/jobCrawl';
 import { CrawlSelectionFields, isSelectionComplete, isSourceComplete } from './CrawlSourceFields';
 import { describeDelay, describeSource, emptySelection, expandSelection, formatDateTime, type CrawlSelection } from './crawlFormat';
@@ -30,6 +30,7 @@ export function CrawlScheduleTab({ settings, onSaved }: { settings: CrawlSetting
   const [sources, setSources] = useState<CrawlSource[]>(settings.sources);
   const [adding, setAdding] = useState(false);
   const [selection, setSelection] = useState<CrawlSelection>(emptySelection);
+  const [processedSources, setProcessedSources] = useState(0);
   const sameSource = (a: CrawlSource, b: CrawlSource) =>
     a.sourceSite === b.sourceSite &&
     a.keyword.toLowerCase() === b.keyword.toLowerCase() &&
@@ -47,8 +48,28 @@ export function CrawlScheduleTab({ settings, onSaved }: { settings: CrawlSetting
     },
   });
 
+  const collection = useMutation({
+    mutationFn: async (savedSources: CrawlSource[]) => {
+      setProcessedSources(0);
+      const issues: string[] = [];
+      for (const [index, source] of savedSources.entries()) {
+        try {
+          const run = await runJobCrawl({ ...source, urls: [] });
+          if (run.status !== 'COMPLETED') {
+            issues.push(`${describeSource(source)}: ${run.status === 'PARTIAL' ? 'Thu thập một phần' : 'Chưa hoàn tất'}`);
+          }
+        } catch (error) {
+          issues.push(`${describeSource(source)}: ${crawlErrorMessage(error, 'Không thu thập được tin.')}`);
+        }
+        setProcessedSources(index + 1);
+        void queryClient.invalidateQueries({ queryKey: ['admin', 'crawl-runs'] });
+      }
+      return { total: savedSources.length, issues };
+    },
+  });
+
   const canSave =
-    !mutation.isPending && sources.every(isSourceComplete) && sources.length <= 20 && (!enabled || sources.length > 0) && fixedDelay.trim() !== '';
+    !mutation.isPending && !collection.isPending && sources.every(isSourceComplete) && sources.length <= 20 && (!enabled || sources.length > 0) && fixedDelay.trim() !== '';
 
   return (
     <div className="space-y-12">
@@ -92,6 +113,36 @@ export function CrawlScheduleTab({ settings, onSaved }: { settings: CrawlSetting
             </button>
           }
         />
+        <div className="space-y-3">
+          <button
+            type="button"
+            className={primaryButton}
+            disabled={settings.sources.length === 0 || mutation.isPending || collection.isPending}
+            onClick={() => collection.mutate(settings.sources)}
+          >
+            {collection.isPending && <Loader2 size={16} className="animate-spin" />}
+            Thu thập ngay ({settings.sources.length} nguồn đã lưu)
+          </button>
+          <div role="status">
+            {collection.isPending && (
+              <p className="text-sm text-slate-600">Đã xử lý {processedSources}/{settings.sources.length} nguồn. Giữ trang mở đến khi hoàn tất.</p>
+            )}
+            {collection.data && (
+              <p className="text-sm text-slate-600">
+                Đã xử lý {collection.data.total} nguồn. {collection.data.issues.length > 0
+                  ? `${collection.data.issues.length} nguồn cần xem lại.`
+                  : 'Tất cả nguồn đã hoàn tất.'} Xem chi tiết trong lịch sử thu thập.
+              </p>
+            )}
+          </div>
+          {!!collection.data?.issues.length && (
+            <Note tone="danger">
+              <ul className="list-disc space-y-1 pl-4">
+                {collection.data.issues.map((issue) => <li key={issue}>{issue}</li>)}
+              </ul>
+            </Note>
+          )}
+        </div>
         {adding && (
           <div className="space-y-5 border-b border-border pb-8">
             <SubHead title="Chọn nguồn cần thêm" />

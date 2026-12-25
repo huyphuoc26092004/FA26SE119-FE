@@ -1,4 +1,4 @@
-import { itemFromLevel, type SkillLevelNumber } from '../../../components/common/SkillRubric';
+import { itemFromLevel, levelFromItem, type SkillLevelNumber } from '../../../components/common/SkillRubric';
 import type { Job, LanguageItem, SkillItem } from '../../../types/domain';
 import { canonicalSkill, dedupeSkills, extractSkills, sameSkill } from '../../../utils/skillTools';
 import { foldText } from '../../../utils/textSearch';
@@ -83,6 +83,29 @@ export function summarizeJdSkills(
 export interface JdReview {
   skills: SkillItem[];
   languages: LanguageItem[];
+  ratings?: Record<string, SkillLevelNumber>;
+}
+
+export function jdSkillRatings(
+  names: string[],
+  edits: Record<string, SkillLevelNumber>,
+  profileSkills: SkillItem[] = [],
+  previous?: JdReview,
+) {
+  const entries = names.flatMap((name): [string, SkillLevelNumber][] => {
+    if (Object.hasOwn(edits, name)) return [[name, edits[name]]];
+    if (previous?.ratings) {
+      const saved = Object.entries(previous.ratings).find(([skill]) => sameSkill(skill, name));
+      if (saved) return [[name, saved[1]]];
+    } else if (previous) {
+      // Older reviews stored only the skills above L0.
+      return [[name, levelFromItem(previous.skills.find((skill) => sameSkill(skill.name, name))?.level)]];
+    }
+    const skill = profileSkills.find((item) => sameSkill(item.name, name) && levelFromItem(item.level) > 0);
+    if (!skill) return [];
+    return [[name, levelFromItem(skill.level)]];
+  });
+  return Object.fromEntries(entries);
 }
 
 export function jdLanguageEntries(languages: JdLanguage[], evidence: Record<string, string>, language: 'vi' | 'en'): LanguageItem[] {

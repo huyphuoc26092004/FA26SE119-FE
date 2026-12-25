@@ -593,6 +593,16 @@ export async function getCvJobFitAnalysis(cvId: string, jobId: string): Promise<
     getJobById(jobId),
   ]);
   const ats = await apiClient.post<ApiRow>(`/jobs/${jobId}/ats`, { resumeId: cvId }, { timeout: 600_000 }).then((res) => res.data);
+  return mapCvJobFit(ats, cvId, cv, jobId, job);
+}
+
+export async function getPastedJdCvFit(cvId: string, jdText: string): Promise<CvJobFitResult> {
+  const cv = await getResumeById(cvId);
+  const { data } = await apiClient.post<ApiRow>('/jobs/pasted/ats', { resumeId: cvId, jdText }, { timeout: 600_000 });
+  return mapCvJobFit(data, cvId, cv, '');
+}
+
+function mapCvJobFit(ats: ApiRow, cvId: string, cv: Resume | undefined, jobId: string, job?: Job): CvJobFitResult {
   const score = Math.round(num(ats.ats_score));
   const strengths = texts(ats.strengths_json);
   const missing = texts(ats.missing_skills_json);

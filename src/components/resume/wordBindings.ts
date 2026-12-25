@@ -2,7 +2,7 @@ import type { PowerPointBindingSuggestion } from '../../services/resumeWordServi
 
 const shortFields: Record<string, string> = {
   fullName: 'N', position: 'R', email: 'E', phone: 'P', address: 'A',
-  github: 'G', linkedin: 'I', website: 'W', dateOfBirth: 'B', professionalSummary: 'S',
+  github: 'G', linkedin: 'I', socialLinks: 'socialLinks', website: 'W', dateOfBirth: 'B', professionalSummary: 'S',
   skills: 'K', experiences: 'X', education: 'U', projects: 'J', certifications: 'C', languages: 'L',
   nameLine1: 'Na', nameLine2: 'Nb', familyName: 'Nf', givenName: 'Ng',
 };

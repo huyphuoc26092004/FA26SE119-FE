@@ -401,6 +401,7 @@ export default function SkillTestPage() {
       queryClient.invalidateQueries({ queryKey: ['jdAssessment'], predicate: (q) => q.queryKey[1] !== 'session' });
       if (data.jobId) queryClient.setQueryData(['jdAssessment', data.jobId, data.resumeId || ''], data);
       queryClient.invalidateQueries({ queryKey: ['jdAssessments'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
       // Nộp bài làm lộ trình cũ hết hiệu lực ở backend.
       queryClient.invalidateQueries({ queryKey: ['learningPath'] });
       navigate(assessmentHref(data, '#step-2'), { replace: true });

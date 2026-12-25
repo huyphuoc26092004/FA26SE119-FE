@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardList, Clock, Info, Loader2, Target, X } from 'lucide-react';
 import {
   SKILL_PASS_SCORE,
+  confirmAssessmentSkillLevel,
   enqueueLearningPath,
   getJdAssessment,
   getLearningPathForAssessment,
@@ -370,6 +371,17 @@ function OpenTest({ session, c }: { session: JdAssessment; c: Copy }) {
 }
 
 export function AssessmentResult({ session, c, vi, reviewOpen }: { session: JdAssessment; c: Copy; vi: boolean; reviewOpen: boolean }) {
+  const queryClient = useQueryClient();
+  const confirmLevel = useMutation({
+    mutationFn: (skill: string) => confirmAssessmentSkillLevel(session.id, skill),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['jdAssessment', 'session', session.id], updated);
+      if (updated.jobId) queryClient.setQueryData(['jdAssessment', updated.jobId, updated.resumeId || ''], updated);
+      void queryClient.invalidateQueries({ queryKey: ['profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['jdAssessment'] });
+      void queryClient.invalidateQueries({ queryKey: ['learningPath'] });
+    },
+  });
   const passed = session.score >= SKILL_PASS_SCORE;
   const skills = [...session.skillScores].sort((a, b) => a.score - b.score);
   return (
@@ -398,12 +410,35 @@ export function AssessmentResult({ session, c, vi, reviewOpen }: { session: JdAs
                 </span>
                 <span className={`text-right text-[13px] tabular-nums ${ok ? 'text-brand' : 'text-danger'}`}>
                   {s.score}% · {ok ? c.passed : c.needPractice}
+                  {s.assessedLevel != null ? <span className="block">L{s.assessedLevel}</span> : (
+                    <span className="block text-slate-600">
+                      {vi ? 'Chưa đủ dữ liệu để xếp mức' : 'Insufficient evidence to assign a level'}
+                    </span>
+                  )}
+                  {s.profileStatus === 'APPLIED' && <span className="block text-slate-600">
+                    {vi ? 'Đã cập nhật hồ sơ' : 'Added to profile'}
+                  </span>}
+                  {s.profileStatus === 'KEPT_HIGHER' && <span className="block text-slate-600">
+                    {vi ? 'Hồ sơ giữ mức hiện tại' : 'Current profile level retained'}
+                  </span>}
+                  {s.previousProfileLevel != null && s.profileStatus === 'KEPT_HIGHER' && (
+                    <button type="button" disabled={confirmLevel.isPending} className="text-brand underline"
+                      onClick={() => {
+                        const message = vi
+                          ? `Đổi mức ${s.skill} trong hồ sơ từ L${s.previousProfileLevel} xuống L${s.assessedLevel}?`
+                          : `Lower ${s.skill} on your profile from L${s.previousProfileLevel} to L${s.assessedLevel}?`;
+                        if (window.confirm(message)) confirmLevel.mutate(s.skill);
+                      }}>{vi ? 'Dùng mức từ bài test' : 'Use assessed level'}</button>
+                  )}
                 </span>
               </li>
             );
           })}
         </ul>
       </div>
+      {confirmLevel.isError && <p role="alert" className="mt-3 text-sm text-danger">
+        {authErrorMessage(confirmLevel.error, vi ? 'Không cập nhật được mức kỹ năng.' : 'Could not update the skill level.')}
+      </p>}
 
       {reviewOpen && (
         <ol className="mt-8 border-t border-border">
@@ -597,6 +632,14 @@ export default function SkillAssessmentPage() {
     ? (previewIsCurrent ? proficiencyPreview.data : undefined)
     : job?.skillProficiencyAnalysis;
   const proficiencyRows = skillProficiency?.results ?? [];
+  const [showJdDetails, setShowJdDetails] = useState(false);
+  const jdLevels = new Map(proficiencyRows.map((skill) => [normSkill(skill.skill_name), skill.required_level]));
+  const jdLevelLabel = (name: string) => {
+    const level = jdLevels.get(normSkill(name));
+    return level == null
+      ? (isVietnamese ? 'Chưa xác định mức JD' : 'JD level unavailable')
+      : `${isVietnamese ? 'Mức JD' : 'JD level'} · L${level}`;
+  };
   const analyzedSkillNames = new Set(proficiencyRows.map((skill) => normSkill(skill.skill_name)));
   const unassessedJobSkills = !pastedMode && job
     ? job.skills.filter((name) => !analyzedSkillNames.has(normSkill(name)))
@@ -657,7 +700,12 @@ export default function SkillAssessmentPage() {
   const registerAiTask = useRegisterAiTask();
   const startTest = useMutation({
     mutationKey: AI_QUEUE_MUTATION,
-    mutationFn: () => enqueueJdAssessment(jobId, cvId || undefined, pastedMode ? { jdText: pastedJd.trim() } : undefined),
+    mutationFn: () => {
+      if (pastedMode && !(previewIsCurrent && proficiencyPreview.isSuccess && proficiencyRows.length)) {
+        throw new Error(isVietnamese ? 'Hãy phân tích kỹ năng trong JD trước.' : 'Analyze JD skills first.');
+      }
+      return enqueueJdAssessment(jobId, cvId || undefined, pastedMode ? { jdText: pastedJd.trim() } : undefined);
+    },
     onSuccess: registerAiTask,
   });
   const buildPath = useMutation({
@@ -711,7 +759,7 @@ export default function SkillAssessmentPage() {
   ];
 
   const lc = isVietnamese ? layoutCopy.vi : layoutCopy.en;
-  const cvSkills = new Set(selectedCv.data?.skills?.map(normSkill));
+  const cvSkills = new Set([...(selectedCv.data?.skills ?? []), ...(selectedCv.data?.softSkills ?? [])].map(normSkill));
   const jdSkills = [...new Map(
     [...proficiencyRows.map((skill) => skill.skill_name), ...unassessedJobSkills]
       .filter((name) => name.trim())
@@ -721,9 +769,10 @@ export default function SkillAssessmentPage() {
   const matchedSkills = jdSkills.filter((name) => cvSkills.has(normSkill(name)));
   const missingFromCv = jdSkills.filter((name) => !cvSkills.has(normSkill(name)));
   const analyzing = pastedMode && proficiencyPreview.isPending;
-  const analyzed = previewIsCurrent && !!proficiencyPreview.data;
+  const analyzed = previewIsCurrent && proficiencyPreview.isSuccess && proficiencyRows.length > 0;
   const canAnalyze = pastedMode ? !busyAi && !analyzing && pastedValid : !!job;
   const analyzeSkills = () => {
+    setShowJdDetails(true);
     if (pastedMode) proficiencyPreview.mutate(pastedJd.trim());
     document.getElementById('step-proficiency')?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -737,7 +786,7 @@ export default function SkillAssessmentPage() {
         <ArrowRight size={15} aria-hidden="true" />
       </button>
     ) : completedTest ? (
-      <button type="button" onClick={() => startTest.mutate()} className={`${primaryButton} shrink-0`}>
+      <button type="button" onClick={() => startTest.mutate()} disabled={!testReady} className={`${primaryButton} shrink-0`}>
         {c.newTest}
         <ArrowRight size={15} aria-hidden="true" />
       </button>
@@ -936,56 +985,66 @@ export default function SkillAssessmentPage() {
             id="step-proficiency"
             index="02"
             title={isVietnamese ? 'Kỹ năng trong JD' : 'Skills in the job description'}
-            action={totalSkills > 0 ? <span className="text-[13px] tabular-nums text-slate-500">{lc.skillCount(totalSkills)}</span> : undefined}
+            action={
+              <button type="button" aria-expanded={showJdDetails} aria-controls="jd-skill-details"
+                className={`${textLink} text-[13px] text-ink`}
+                onClick={() => setShowJdDetails((visible) => !visible)}>
+                {showJdDetails
+                  ? (isVietnamese ? 'Thu gọn' : 'Collapse')
+                  : (isVietnamese ? 'Xem chi tiết' : 'Show details')}
+              </button>
+            }
           >
-            {pastedMode && pastedValid && !previewIsCurrent && !proficiencyPreview.isPending && (
-              <p className="border-b border-border py-4 text-[13px] text-slate-600">{lc.pastedHint}</p>
-            )}
-            {pastedMode && proficiencyPreview.isPending && <Working text={lc.analyzingLong} />}
-            {pastedMode && previewIsCurrent && proficiencyPreview.isError && (
-              <p role="alert" className="mt-3 text-[13px] text-danger">
-                {authErrorMessage(proficiencyPreview.error, isVietnamese ? 'Không phân tích được JD.' : 'Could not analyze the JD.')}
-              </p>
-            )}
-            {!pastedMode && cvId && selectedCv.isFetching && !selectedCv.data && <Loading />}
-            {!pastedMode && selectedCv.isError && <ErrorLine error={selectedCv.error} c={c} />}
-            {hasCvComparison && (
-              <div className="space-y-3 border-b border-border py-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-                  <p className="text-[15px] text-ink">
-                    {lc.fitSummary(matchedSkills.length, jdSkills.length)}
-                  </p>
-                  <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                    <Link to={`/candidate/cv-job-fit?jobId=${jobId}&cvId=${cvId}`} className={`${textLink} text-[13px] text-ink`}>{lc.fitDetail}</Link>
-                  </span>
+            <div id="jd-skill-details" hidden={!showJdDetails}>
+              {pastedMode && pastedValid && !previewIsCurrent && !proficiencyPreview.isPending && (
+                <p className="border-b border-border py-4 text-[13px] text-slate-600">{lc.pastedHint}</p>
+              )}
+              {pastedMode && proficiencyPreview.isPending && <Working text={lc.analyzingLong} />}
+              {pastedMode && previewIsCurrent && proficiencyPreview.isError && (
+                <p role="alert" className="mt-3 text-[13px] text-danger">
+                  {authErrorMessage(proficiencyPreview.error, isVietnamese ? 'Không phân tích được JD.' : 'Could not analyze the JD.')}
+                </p>
+              )}
+              {!pastedMode && cvId && selectedCv.isFetching && !selectedCv.data && <Loading />}
+              {!pastedMode && selectedCv.isError && <ErrorLine error={selectedCv.error} c={c} />}
+              {hasCvComparison && (
+                <div className="space-y-3 border-b border-border py-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+                    <p className="text-[15px] text-ink">
+                      {lc.fitSummary(matchedSkills.length, jdSkills.length)}
+                    </p>
+                    <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                      <Link to={`/candidate/cv-job-fit?jobId=${jobId}&cvId=${cvId}`} className={`${textLink} text-[13px] text-ink`}>{lc.fitDetail}</Link>
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
+                    <div className="h-full rounded-full bg-brand" style={{ width: `${jdSkills.length ? Math.round((matchedSkills.length / jdSkills.length) * 100) : 0}%` }} />
+                  </div>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
-                  <div className="h-full rounded-full bg-brand" style={{ width: `${jdSkills.length ? Math.round((matchedSkills.length / jdSkills.length) * 100) : 0}%` }} />
+              )}
+              {cvId && selectedCv.data && hasAssessmentTarget && (pastedMode ? pastedValid : !!job) && (
+                <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} flat />
+              )}
+              {!hasAssessmentTarget ? (
+                <Muted>{targetHint}</Muted>
+              ) : !pastedMode && !job ? (
+                <Loading />
+              ) : !hasSkills ? (
+                pastedMode && !previewIsCurrent ? null : <Muted>{isVietnamese ? 'Chưa nhận diện được kỹ năng từ JD.' : 'No skills have been identified from this job description.'}</Muted>
+              ) : (
+                // Gom kỹ năng thành nhóm chip (thiếu / đã có) thay cho bảng một kỹ năng mỗi dòng.
+                <div className={`mt-5 grid gap-x-8 gap-y-6 border-b border-border pb-6 ${hasCvComparison && matchedSkills.length > 0 ? 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
+                  {hasCvComparison ? (
+                    <>
+                      {missingFromCv.length > 0 && <SkillGroup title={lc.groupMissing} items={missingFromCv} tone="bad" label={lc.cvUnknown} levelLabel={jdLevelLabel} />}
+                      {matchedSkills.length > 0 && <SkillGroup title={lc.groupHave} items={matchedSkills} tone="good" label={lc.cvFound} levelLabel={jdLevelLabel} />}
+                    </>
+                  ) : (
+                    <SkillGroup title={lc.colSkill} items={jdSkills} levelLabel={jdLevelLabel} />
+                  )}
                 </div>
-              </div>
-            )}
-            {cvId && selectedCv.data && hasAssessmentTarget && (pastedMode ? pastedValid : !!job) && (
-              <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} flat />
-            )}
-            {!hasAssessmentTarget ? (
-              <Muted>{targetHint}</Muted>
-            ) : !pastedMode && !job ? (
-              <Loading />
-            ) : !hasSkills ? (
-              pastedMode && !previewIsCurrent ? null : <Muted>{isVietnamese ? 'Chưa nhận diện được kỹ năng từ JD.' : 'No skills have been identified from this job description.'}</Muted>
-            ) : (
-              // Gom kỹ năng thành nhóm chip (thiếu / đã có) thay cho bảng một kỹ năng mỗi dòng.
-              <div className={`mt-5 grid gap-x-8 gap-y-6 border-b border-border pb-6 ${hasCvComparison && matchedSkills.length > 0 ? 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
-                {hasCvComparison ? (
-                  <>
-                    {missingFromCv.length > 0 && <SkillGroup title={lc.groupMissing} items={missingFromCv} tone="bad" label={lc.cvUnknown} />}
-                    {matchedSkills.length > 0 && <SkillGroup title={lc.groupHave} items={matchedSkills} tone="good" label={lc.cvFound} />}
-                  </>
-                ) : (
-                  <SkillGroup title={lc.colSkill} items={jdSkills} />
-                )}
-              </div>
-            )}
+              )}
+            </div>
           </Section>
 
           {/* 03 Bài đánh giá / kết quả */}
@@ -1182,7 +1241,13 @@ export default function SkillAssessmentPage() {
 // ─── Layout helpers (chỉ giao diện) ─────────────────────────────────────────
 
 /** Nhóm kỹ năng dạng chip, gọn hơn bảng một kỹ năng mỗi dòng. */
-function SkillGroup({ title, items, tone, label }: { title: string; items: string[]; tone?: 'good' | 'bad'; label?: string }) {
+function SkillGroup({ title, items, tone, label, levelLabel }: {
+  title: string;
+  items: string[];
+  tone?: 'good' | 'bad';
+  label?: string;
+  levelLabel?: (name: string) => string;
+}) {
   const Icon = tone === 'good' ? Check : tone === 'bad' ? X : null;
   return (
     <div className="min-w-0">
@@ -1199,7 +1264,10 @@ function SkillGroup({ title, items, tone, label }: { title: string; items: strin
             }`}
           >
             {Icon && <Icon size={13} className={`shrink-0 ${tone === 'good' ? 'text-brand' : 'text-danger'}`} role="img" aria-label={label} />}
-            <span className="break-words">{name}</span>
+            <span className="min-w-0 break-words">
+              {name}
+              {levelLabel && <span className="block text-xs text-slate-600">{levelLabel(name)}</span>}
+            </span>
           </li>
         ))}
       </ul>
@@ -1235,14 +1303,14 @@ const layoutCopy = {
     groupHave: 'Đã có trong CV',
     nextStep: 'Bước tiếp theo',
     goTo: (n: string) => `Đi tới mục ${n}`,
-    analyze: 'Đánh giá kỹ năng',
+    analyze: 'Phân tích kỹ năng JD',
     reanalyze: 'Đánh giá lại',
     analyzing: 'Đang đánh giá…',
     analyzingLong: 'Đang đối chiếu kỹ năng trong JD với CV. Việc này có thể mất một lúc.',
     viewSkills: 'Xem kỹ năng JD',
     withCvLine: 'So kỹ năng JD yêu cầu với CV đã chọn, kết quả hiện ở mục 02. Kết quả cho biết kỹ năng nào có trong CV.',
     pastedCvLimit: 'Với JD dán, hệ thống mới đọc được mức kỹ năng JD yêu cầu; so với CV hiện chỉ áp dụng cho công việc có trong hệ thống.',
-    pastedHint: 'Bấm "Đánh giá kỹ năng" ở mục 01 để AI đọc mức kỹ năng JD yêu cầu.',
+    pastedHint: 'Bấm “Phân tích kỹ năng JD” ở mục 01 trước khi tạo bài đánh giá.',
     colCv: 'Có trong CV?',
     cvFound: 'Có',
     cvUnknown: 'Không',
@@ -1279,14 +1347,14 @@ const layoutCopy = {
     groupHave: 'Already in the CV',
     nextStep: 'Next step',
     goTo: (n: string) => `Go to section ${n}`,
-    analyze: 'Assess skills',
+    analyze: 'Analyze JD skills',
     reanalyze: 'Assess again',
     analyzing: 'Assessing…',
     analyzingLong: 'Comparing the JD skills with your CV. This can take a while.',
     viewSkills: 'View JD skills',
     withCvLine: 'Compares the JD skills with the selected CV; results show in section 02. This shows which skills are listed in the CV.',
     pastedCvLimit: 'For a pasted JD we can read the required levels; CV comparison works only for listed jobs for now.',
-    pastedHint: 'Press "Assess skills" in section 01 to read the required levels from the JD.',
+    pastedHint: 'Select “Analyze JD skills” in section 01 before starting an assessment.',
     colCv: 'In your CV?',
     cvFound: 'Yes',
     cvUnknown: 'No',

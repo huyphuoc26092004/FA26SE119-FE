@@ -15,9 +15,10 @@ import { JdSkillAssessment } from './resume-builder/JdSkillAssessment';
 import { jdAssessmentFields, jdRubricTargets, readJdReview, saveJdReview, type JdReview } from './resume-builder/jdSkills';
 import { useTranslation } from '../../i18n';
 import { authErrorMessage } from '../../services/authService';
+import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTasks';
 import { obj, str, texts } from '../../services/candidateMappers';
 import {
-  prepareGeneration, extractGenerationJd, getGeneration, getJobById, getJobs, selectGenerationTemplate,
+  prepareGeneration, extractGenerationJd, getGeneration, getJobById, getJobs, selectGenerationTemplate, analyzeJdSkillProficiency,
   getSavedJobIds, getResumeTemplateSample, updateCandidateProfile, getRecommendationResult, getCandidateProfile,
 } from '../../services/candidateService';
 
@@ -96,6 +97,13 @@ export default function AiResumeGenerationPage() {
     ? `${new Intl.NumberFormat(vi ? 'vi' : 'en', { maximumFractionDigits: 2 }).format(value)} ${tr('năm', value === 1 ? 'year' : 'years')}`
     : tr('Chưa có thông tin', 'Not specified');
   const analyzedJobId = analyzed?.jobId;
+  const ai = useCandidateAi();
+  const skillAnalysis = useMutation({
+    mutationKey: AI_QUEUE_MUTATION,
+    mutationFn: ({ jd }: { sessionId: string; jd: string }) => analyzeJdSkillProficiency(jd),
+  });
+  const pastedSkillAnalysis = skillAnalysis.variables?.sessionId === sessionId ? skillAnalysis.data : undefined;
+  const pastedSession = Boolean(analyzed && !analyzedJobId && !analyzed.resumeId);
   const profile = useQuery({ queryKey: ['profile'], queryFn: getCandidateProfile, staleTime: 60_000 });
   const analyzedJob = useQuery({
     queryKey: ["job", analyzedJobId],
@@ -103,7 +111,7 @@ export default function AiResumeGenerationPage() {
     enabled: Boolean(analyzedJobId && !analyzed?.resumeId),
   });
   const { required: requiredSkills, optional: optionalSkills, languages } = jdAssessmentFields({
-    catalog: analyzedJobId ? analyzedJob.data?.skills ?? [] : undefined,
+    catalog: analyzedJobId ? analyzedJob.data?.skills ?? [] : pastedSkillAnalysis?.results.map(({ skill_name }) => skill_name),
     storedRequired: analyzedJob.data?.requiredSkills,
     analyzedRequired: texts(analyzed?.analysis.required_skills),
     analyzedPreferred: texts(analyzed?.analysis.preferred_skills),
@@ -112,8 +120,9 @@ export default function AiResumeGenerationPage() {
   const savedReview = useMemo(() => sessionId ? readJdReview(sessionId) : undefined, [sessionId]);
   const currentReview = review?.sessionId === sessionId ? review : undefined;
   const previousReview = currentReview?.data ?? savedReview?.review;
+  const needsSkillAnalysis = pastedSession && !pastedSkillAnalysis && (!previousReview || Boolean(currentReview?.editing));
   const needsReview = hasAssessment && (currentReview ? currentReview.editing : !savedReview || savedReview.needsConfirmation);
-  const canChooseTemplate = !needsReview && (!analyzedJobId || !analyzedJob.isLoading);
+  const canChooseTemplate = !needsSkillAnalysis && !needsReview && (!analyzedJobId || !analyzedJob.isLoading);
   const targetTitle = analyzedJob.data?.title.trim() || str(analyzed?.analysis.job_title).trim();
   const builderState = previousReview && !needsReview ? { jdSkillReview: { sessionId, data: previousReview } } : undefined;
 
@@ -141,8 +150,12 @@ export default function AiResumeGenerationPage() {
   });
   const choose = useMutation({
     mutationFn: (templateId: string) => selectGenerationTemplate(sessionId, templateId),
-    onSuccess: (_, templateId) => {
-      const next = new URLSearchParams({ generation: sessionId });
+    onSuccess: async (selected, templateId) => {
+      const key = ['resume-generation', selected.id];
+      await queryClient.cancelQueries({ queryKey: key });
+      queryClient.setQueryData(key, selected);
+      await queryClient.invalidateQueries({ queryKey: ['generation-candidate', selected.id], refetchType: 'none' });
+      const next = new URLSearchParams({ generation: selected.id });
       navigate(`/candidate/resumes/create/${templateId}?${next}`, { state: builderState });
     },
     onError: (cause) => setError(authErrorMessage(cause, tr('Không chọn được mẫu CV.', 'Could not select the CV template.'))),
@@ -379,12 +392,30 @@ export default function AiResumeGenerationPage() {
             </div>
 
             {!analyzed.resumeId && analyzedJob.isLoading && <p role="status" className="mt-6 text-sm text-slate-600">{tr("Đang tải kỹ năng của JD…", "Loading job skills…")}</p>}
-            {!analyzed.resumeId && !analyzedJob.isLoading && needsReview && (
+            {needsSkillAnalysis && (
+              <section className="mt-8 space-y-3 border-t border-border pt-5" aria-labelledby="jd-skill-analysis-title">
+                <h2 id="jd-skill-analysis-title" className="text-xl text-ink">{tr("Phân tích kỹ năng trong JD", "Analyze JD skills")}</h2>
+                <p className="text-sm text-slate-600">{tr(
+                  "Phân tích kỹ năng JD yêu cầu trước khi tự đánh giá và chọn mẫu CV.",
+                  "Analyze the skills required by the JD before rating yourself and choosing a CV template.",
+                )}</p>
+                <button type="button" className={primaryButton} disabled={ai.busy || skillAnalysis.isPending}
+                  onClick={() => skillAnalysis.mutate({ sessionId: analyzed.id, jd: analyzed.jdText })}>
+                  {skillAnalysis.isPending ? tr('Đang phân tích…', 'Analyzing…') : tr('Phân tích kỹ năng JD', 'Analyze JD skills')}
+                </button>
+                {skillAnalysis.variables?.sessionId === sessionId && skillAnalysis.isError && (
+                  <p role="alert" className="text-sm text-danger">{authErrorMessage(skillAnalysis.error, tr(
+                    'Không phân tích được kỹ năng JD.', 'Could not analyze JD skills.',
+                  ))}</p>
+                )}
+              </section>
+            )}
+            {!analyzed.resumeId && !analyzedJob.isLoading && !needsSkillAnalysis && needsReview && (
               <JdSkillAssessment
                 key={analyzed.id}
                 required={requiredSkills}
                 optional={optionalSkills}
-                rubricTargets={jdRubricTargets([...requiredSkills, ...optionalSkills], analyzedJob.data?.skillProficiencyAnalysis)}
+                rubricTargets={jdRubricTargets([...requiredSkills, ...optionalSkills], analyzedJobId ? analyzedJob.data?.skillProficiencyAnalysis : pastedSkillAnalysis)}
                 languages={languages}
                 cvLanguage={analyzed.language}
                 jobId={analyzedJobId}

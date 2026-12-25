@@ -1,4 +1,11 @@
 import type { Resume } from '../types/domain';
+import { sameSkill } from './skillTools';
+
+export const SKILL_GROUPS = [
+  { id: 'soft', vi: 'Kỹ năng mềm', en: 'Soft skills' },
+  { id: 'technical', vi: 'Kỹ năng chuyên môn', en: 'Technical skills' },
+  { id: 'tool', vi: 'Công cụ', en: 'Tools' },
+] as const;
 
 export function needsServerTemplateRender(html: string, css?: string | null): boolean {
   return html.includes('{{') || html.includes('pdf-document') || Boolean(css);
@@ -85,6 +92,22 @@ type IconName = keyof typeof ICON_PATHS;
 
 const icon = (name: IconName, size = '1em') =>
   `<svg data-cv-icon="${name}" xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0; vertical-align: -0.125em;">${ICON_PATHS[name]}</svg>`;
+
+function socialLink(provider: 'github' | 'linkedin', value?: string): string | undefined {
+  const input = value?.trim();
+  if (!input) return undefined;
+  try {
+    const url = new URL(input.includes('://') ? input : `https://${input}`);
+    const domain = `${provider}.com`;
+    if (!['http:', 'https:'].includes(url.protocol) ||
+        (url.hostname !== domain && !url.hostname.endsWith(`.${domain}`)) ||
+        url.username || url.password || url.pathname.length < 2) return undefined;
+    const label = provider === 'github' ? 'GitHub' : 'LinkedIn';
+    return `<a data-cv-social="${provider}" href="${escapeHtml(url.href)}" rel="noopener noreferrer" style="color:inherit;display:inline-flex;align-items:center;gap:5px;white-space:nowrap">${icon(provider, '0.95em')}${label}</a>`;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Bỏ một mục trống khỏi mẫu: cả khối `section` chứa nó, hoặc (với cột bên kiểu
@@ -245,27 +268,35 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
       ['phone', cv.phone],
       ['location', cv.location],
       ['website', cv.website],
-      ['linkedin', cv.linkedin],
-      ['github', cv.github],
     ] as [IconName, string | undefined][]
   ).filter(([, v]) => hasText(v));
+  const contactHtml = contactItems.map(([name, value]) =>
+    `<span style="display:inline-flex;align-items:center;gap:5px;white-space:nowrap">${icon(name, '0.95em')}<span>${escapeHtml(value!.trim())}</span></span>`);
+  for (const provider of ['linkedin', 'github'] as const) {
+    const link = socialLink(provider, cv[provider]);
+    const slots = doc.querySelectorAll(`[data-cv-field="${provider}"]`);
+    if (slots.length) {
+      slots.forEach((slot) => {
+        if (link) slot.innerHTML = link;
+        else slot.remove();
+      });
+    } else if (link) {
+      contactHtml.push(link);
+    }
+  }
   doc.querySelectorAll('[data-cv-field="contact"]').forEach((el) => {
     el.classList.remove(PH_CLASS);
-    if (!contactItems.length && draft) {
+    if (!contactHtml.length && draft) {
       el.classList.add(PH_CLASS);
       el.innerHTML = ph.contact.map((label) => `<span style="margin-right: 14px; white-space: nowrap;">${escapeHtml(label)}</span>`).join(' ');
       return;
     }
-    if (!contactItems.length) {
+    if (!contactHtml.length) {
       el.remove();
       return;
     }
-    el.innerHTML = contactItems
-      .map(
-        ([name, v], i) =>
-          `<span style="display: inline-flex; align-items: center; gap: 5px; margin-right: ${i < contactItems.length - 1 ? '14px' : '0'}; white-space: nowrap;">${icon(name, '0.95em')}<span>${escapeHtml(v!.trim())}</span></span>`,
-      )
-      .join(' ');
+    el.innerHTML = contactHtml.map((item, index) =>
+      `<span style="display:inline-block;margin-right:${index < contactHtml.length - 1 ? '14px' : '0'}">${item}</span>`).join(' ');
   });
 
   // Ô ảnh đại diện chữ "CV" ở mẫu hai cột: thay bằng chữ cái đầu của tên.
@@ -347,11 +378,20 @@ export function renderTemplateWithResume(html: string, cv: Partial<Resume>, opti
     entryHtml(ph.education),
   );
 
-  const skills = [...(cv.skills ?? []), ...(cv.softSkills ?? [])].map((s) => s.trim()).filter(Boolean);
+  const categoryOf = (name: string) =>
+    cv.detailedSkills?.find((skill) => sameSkill(skill.name, name))?.category;
+  const generalSkills = (cv.skills ?? []).filter((name) => !SKILL_GROUPS.some(({ id }) => id === categoryOf(name)));
+  const skills = [...generalSkills, ...(cv.softSkills ?? [])].map((s) => s.trim()).filter(Boolean);
+  const skillGroups = SKILL_GROUPS.map((group) => {
+    const names = (cv.skills ?? []).filter((name) => categoryOf(name) === group.id);
+    return names.length
+      ? `<div class="cv-entry-text"><strong>${group[lang]}:</strong><ul style="list-style:disc;padding-inline-start:1.5em;margin:2px 0 6px;">${names.map((name) => `<li>${escapeHtml(name)}</li>`).join('')}</ul></div>`
+      : '';
+  }).join('');
   const languages = (cv.languages ?? []).filter((l) => hasText(l.name));
   fillSection(
     'skills',
-    (skills.length ? pillsHtml(skills) : '') +
+    (skills.length ? pillsHtml(skills) : '') + skillGroups +
       (languages.length
         ? `<p class="cv-entry-text" style="margin: 8px 0 0 0; font-size: 12.5px;"><strong>${labels.languages}:</strong> ${languages
             .map((l) => escapeHtml(l.level ? `${l.name} (${l.level})` : l.name))

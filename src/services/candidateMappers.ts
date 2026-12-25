@@ -15,8 +15,26 @@ import type {
   SkillItem,
   WorkExperience,
 } from '../types/domain';
+import { consolidatedSkillName, sameSkill } from '../utils/skillTools';
 
 export type ApiRow = Record<string, unknown>;
+
+const consolidatedNames = (names: string[]) => [...new Set(names.map(consolidatedSkillName).filter(Boolean))];
+
+function consolidatedLevels(items: SkillItem[] | undefined): SkillItem[] | undefined {
+  if (!items) return undefined;
+  const levels = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
+  const byName = new Map<string, SkillItem>();
+  for (const item of items) {
+    if (typeof item?.name !== 'string' || !item.name.trim()) continue;
+    const name = consolidatedSkillName(item.name);
+    const previous = byName.get(name);
+    if (!previous || levels.indexOf(item.level ?? '') > levels.indexOf(previous.level ?? '')) {
+      byName.set(name, { ...item, name });
+    }
+  }
+  return [...byName.values()];
+}
 
 // ---- Đọc giá trị an toàn từ JSON backend ----
 
@@ -129,9 +147,9 @@ export function toJob(row: ApiRow): Job {
     salaryMax: row.monthly_salary_max_vnd == null ? undefined : num(row.monthly_salary_max_vnd),
     type: str(row.employment_type || row.role_category),
     experienceLevel: Object.entries(SENIORITY).find(([key]) => seniority.includes(key))?.[1],
-    skills: skills.map((s) => str(s.skill_name ?? s.name)).filter(Boolean),
+    skills: consolidatedNames(skills.map((s) => str(s.skill_name ?? s.name))),
     ...(skills.some((skill) => typeof skill.is_required === "boolean") ? {
-      requiredSkills: skills.filter((skill) => skill.is_required === true).map((skill) => str(skill.skill_name ?? skill.name)).filter(Boolean),
+      requiredSkills: consolidatedNames(skills.filter((skill) => skill.is_required === true).map((skill) => str(skill.skill_name ?? skill.name))),
     } : {}),
     match: 0,
     posted: formatDate(row.posted_at || row.collected_at),
@@ -241,6 +259,18 @@ export function toSemanticMatch(result: ApiRow): SemanticMatchingDetail {
       recommendationBreakdown: {
         skillWeight,
         positionWeight,
+        prioritySkillWeight: nonnegativeNumber(assessment.priority_skill_weight),
+        nonPrioritySkillWeight: nonnegativeNumber(assessment.non_priority_skill_weight),
+        ...(assessment.priority_skill_total != null ? {
+          prioritySkills: {
+            matched: num(assessment.priority_skill_match_count), total: num(assessment.priority_skill_total),
+          },
+        } : {}),
+        ...(assessment.non_priority_skill_total != null ? {
+          nonPrioritySkills: {
+            matched: num(assessment.non_priority_skill_match_count), total: num(assessment.non_priority_skill_total),
+          },
+        } : {}),
         matchedSkillCount: nonnegativeNumber(assessment.skill_match_count) ?? matched.length,
         totalSkillCount: nonnegativeNumber(assessment.skill_total) ?? matched.length + missing.length,
         positionScore: positionScore == null ? null : positionScore * 100,
@@ -400,8 +430,8 @@ export function toResume(row: ApiRow): Resume {
         link: optStr(c.credential_url),
       }),
     ),
-    skills: skills.map((s) => str(s.name)).filter(Boolean),
-    detailedSkills: Array.isArray(fe.detailedSkills) ? (fe.detailedSkills as SkillItem[]) : undefined,
+    skills: consolidatedNames(skills.map((s) => str(s.name))),
+    detailedSkills: Array.isArray(fe.detailedSkills) ? consolidatedLevels(fe.detailedSkills as SkillItem[]) : undefined,
     softSkills: Array.isArray(fe.softSkills) ? texts(fe.softSkills) : undefined,
     languages: Array.isArray(fe.languages) ? (fe.languages as Resume['languages']) : undefined,
     awards: Array.isArray(fe.awards) ? (fe.awards as Resume['awards']) : undefined,
@@ -444,7 +474,9 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
   ] as const) {
     if (cv[key] !== undefined) frontendFields[key] = cv[key];
   }
-  const levelOf = (name: string) => cv.detailedSkills?.find((s) => s.name === name)?.level?.toLowerCase();
+  const detailedSkills = consolidatedLevels(cv.detailedSkills);
+  if (detailedSkills) frontendFields.detailedSkills = detailedSkills;
+  const levelOf = (name: string) => detailedSkills?.find((s) => s.name === name)?.level?.toLowerCase();
 
   return {
     full_name: cv.fullName || undefined,
@@ -498,7 +530,7 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
       display_date: c.date || undefined,
       credential_url: c.link || undefined,
     })),
-    skills: (cv.skills ?? []).filter(Boolean).map((name) => ({ name, proficiency_level: levelOf(name) })),
+    skills: consolidatedNames(cv.skills ?? []).map((name) => ({ name, proficiency_level: levelOf(name) })),
   };
 }
 
@@ -544,7 +576,7 @@ function profileSkillLevels(value: unknown): SkillItem[] | undefined {
   const items = rows(value).flatMap((skill): SkillItem[] => {
     const name = str(skill.name);
     const level = levels[str(skill.proficiency_level).toUpperCase()];
-    return name && level ? [{ name, level }] : [];
+    return name && level ? [{ name, level, ...(skill.assessed === true ? { source: 'assessment' as const } : {}) }] : [];
   });
   return items.length ? items : undefined;
 }
@@ -553,7 +585,13 @@ export function toCandidateProfile(row: ApiRow, user?: { name?: string; email?: 
   const preferences = obj(row.preferences_json);
   const fe = obj(preferences.frontend) as ProfileFrontendFields;
   const beSkills = rows(row.skills).map((s) => str(s.name)).filter(Boolean);
-  const skills = Array.from(new Set([...(fe.skills ?? []), ...beSkills]));
+  const skills = consolidatedNames([...(fe.skills ?? []), ...beSkills]);
+  const storedLevels = profileSkillLevels(row.skills) ?? [];
+  const assessed = storedLevels.filter((item) => item.source === 'assessment');
+  const preferredLevels = fe.detailedSkills?.length
+    ? fe.detailedSkills.filter((item) => typeof item?.name === 'string').map((item) => ({ ...item, source: undefined }))
+    : storedLevels;
+  const detailedSkills = [...preferredLevels.filter((item) => !assessed.some((skill) => sameSkill(skill.name, item.name))), ...assessed];
   const headline =
     fe.headline || [str(row.current_job_title), str(row.current_company)].filter(Boolean).join(' · ');
   const years = row.years_experience == null ? '' : `${num(row.years_experience)} năm kinh nghiệm`;
@@ -591,7 +629,7 @@ export function toCandidateProfile(row: ApiRow, user?: { name?: string; email?: 
     availability: fe.availability,
     careerGoal: optStr(row.career_goal),
     skills,
-    detailedSkills: fe.detailedSkills?.length ? fe.detailedSkills : profileSkillLevels(row.skills),
+    detailedSkills: detailedSkills.length ? consolidatedLevels(detailedSkills) : undefined,
     softSkills: fe.softSkills,
     completion: 0,
   };

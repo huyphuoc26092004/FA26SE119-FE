@@ -47,10 +47,22 @@ function RecommendationScore({ job }: { job: Job }) {
           <div className="jd-bar h-full bg-brand" style={{ width: `${job.match}%` }} />
         </div>
       <dl className="mt-3 space-y-1 text-xs">
-        <div className="flex flex-wrap justify-between gap-x-3">
-          <dt className="text-slate-600">Kỹ năng khớp</dt>
-          <dd className="tabular-nums text-ink">{total > 0 ? `${have}/${total}` : 'Chưa có dữ liệu'}</dd>
-        </div>
+        {total > 0 && breakdown?.prioritySkills && breakdown.nonPrioritySkills ? (
+          [
+            { label: 'Kỹ năng bắt buộc', counts: breakdown.prioritySkills },
+            { label: 'Kỹ năng ưu tiên thêm', counts: breakdown.nonPrioritySkills },
+          ].filter(({ counts }) => counts.total > 0).map(({ label, counts }) => (
+            <div key={label} className="flex flex-wrap justify-between gap-x-3">
+              <dt className="text-slate-600">{label}</dt>
+              <dd className="tabular-nums text-ink">{counts.matched}/{counts.total}</dd>
+            </div>
+          ))
+        ) : (
+          <div className="flex flex-wrap justify-between gap-x-3">
+            <dt className="text-slate-600">Kỹ năng khớp</dt>
+            <dd className="tabular-nums text-ink">{total > 0 ? `${have}/${total}` : 'Chưa có dữ liệu'}</dd>
+          </div>
+        )}
         <div className="flex flex-wrap justify-between gap-x-3">
           <dt className="text-slate-600">Vị trí</dt>
           <dd className="tabular-nums text-ink">{position == null ? 'Chưa có dữ liệu' : `${scoreFormat.format(position)}%`}</dd>
@@ -189,7 +201,6 @@ export default function JobsPage() {
         return original ? { ...original, match: job.match, semanticMatch: job.semanticMatch } : job;
       });
   }, [allJobs, recommendationResult]);
-  // Recommendation v8 scores 90% on skill coverage: with no overlapping skill every job sits at a few percent.
   const noSkillOverlap = rankedJobs.length > 0 && rankedJobs.every((job) => {
     const match = job.semanticMatch;
     return (match?.recommendationBreakdown?.matchedSkillCount ?? match?.matchedSkills.length ?? 0) === 0;
@@ -376,6 +387,10 @@ export default function JobsPage() {
                   <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
                     Điểm tương đồng = {scoreFormat.format(weights.skillWeight * 100)}% kỹ năng khớp với JD
                     {' + '}{scoreFormat.format(weights.positionWeight * 100)}% mức tương đồng vị trí.
+                    {weights.prioritySkillWeight != null && weights.nonPrioritySkillWeight != null && (
+                      <> Điểm kỹ năng tính theo tỷ trọng {scoreFormat.format(weights.prioritySkillWeight * 100)}% cho kỹ năng bắt buộc
+                        {' và '}{scoreFormat.format(weights.nonPrioritySkillWeight * 100)}% cho kỹ năng ưu tiên thêm.</>
+                    )}
                   </p>
                 )}
               </div>

@@ -26,8 +26,23 @@ modules.set('./textSearch', textSearch);
 modules.set('../../../utils/textSearch', textSearch);
 modules.set('../../../utils/skillTools', load('utils/skillTools.ts'));
 modules.set('../../../components/common/SkillRubric', load('components/common/SkillRubric.tsx'));
-const { jdAssessmentFields, jdLanguageEntries, jdRubricTargets, summarizeJdSkills, readJdReview, saveJdReview } = load('pages/candidate/resume-builder/jdSkills.ts');
+const { jdAssessmentFields, jdLanguageEntries, jdRubricTargets, jdSkillRatings, summarizeJdSkills, readJdReview, saveJdReview } = load('pages/candidate/resume-builder/jdSkills.ts');
 const json = (value) => JSON.parse(JSON.stringify(value));
+
+test('fills matching JD skills from the profile without overwriting manual or saved L0 ratings', () => {
+  const profile = [
+    { name: 'ReactJS', level: 'Intermediate', source: 'assessment' },
+    { name: 'Docker', level: 'Advanced' },
+    { name: 'SQL' },
+    { name: 'Python', level: 'Expert' },
+  ];
+  const previous = { skills: [], languages: [], ratings: { Docker: 0 } };
+  const names = ['React', 'Docker', 'SQL'];
+  const filled = jdSkillRatings(names, {}, profile, previous);
+  assert.deepEqual(json(filled), { React: 2, Docker: 0 });
+  const edited = jdSkillRatings(names, { React: 0 }, profile, previous);
+  assert.deepEqual(json(edited), { React: 0, Docker: 0 });
+});
 
 test('lists only attached skills for a system JD and separates foreign languages', () => {
   const fields = jdAssessmentFields({

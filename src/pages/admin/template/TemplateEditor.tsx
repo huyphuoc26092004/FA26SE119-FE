@@ -888,7 +888,10 @@ export function TemplateEditor({
                           }
                           const property = field.properties.includes('this') ? 'this' : field.properties[0];
                           handleInsertSlot(field.type === 'ARRAY'
-                            ? `{{#each ${field.id}}}\n  <p>{{${property}}}</p>\n{{/each}}`
+                            ? field.id === 'skills'
+                              ? '<ul style="list-style-type: disc; padding-left: 1.25em;">\n'
+                                + '  {{#each skills}}<li>{{this}}</li>{{/each}}\n</ul>'
+                              : `{{#each ${field.id}}}\n  <p>{{${property}}}</p>\n{{/each}}`
                             : field.id === 'fullName' ? '<h1>{{fullName}}</h1>' : `<p>{{${field.id}}}</p>`);
                         }}>
                         {isAdded ? 'Gỡ' : 'Chèn'}

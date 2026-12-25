@@ -1,4 +1,4 @@
-import { Suspense, useDeferredValue, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Plus, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -32,7 +32,7 @@ import type {
 import { ErrorState, Loading } from '../../components/ui';
 import { ResumePaper } from '../../components/resume/ResumePaper';
 import { TemplateLockBadge, TemplatePlanBadge, TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
-import { renderTemplateWithResume } from '../../utils/resumeTemplateRender';
+import { renderTemplateWithResume, SKILL_GROUPS } from '../../utils/resumeTemplateRender';
 import { useTranslation } from '../../i18n';
 import { AiSuggest, StepTipsPanel } from './resume-builder/BuilderAssist';
 import { STEP_TIPS, stepChecks, type BuilderStep } from './resume-builder/builderTips';
@@ -43,6 +43,7 @@ import { ResumePhotoField } from './resume-builder/ResumePhotoField';
 import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
 import { getDocumentTemplateFields, openResumeWord, previewPowerPoint, previewResumeWord, readResumeWordFields, saveResumeWord, type PdfEditFormat } from '../../services/resumeWordService';
 import { PowerPointFieldsForm } from './resume-builder/PowerPointFieldsForm';
+import { groupTemplateFields, importedHtmlTemplateFields } from './resume-builder/templateFormFields';
 import { readJdReview, type JdReview } from './resume-builder/jdSkills';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
 import { lazyDocument } from '../../components/resume/lazyDocument';
@@ -272,7 +273,8 @@ const copy = {
 type Copy = (typeof copy)['vi'];
 type StepKey = keyof Copy['steps'];
 // Bố cục theo mẫu: Liên hệ → Kinh nghiệm → Học vấn → Kỹ năng → Tóm tắt → Hoàn tất (dự án, chứng chỉ, lưu).
-const STEPS: StepKey[] = ['personal', 'experience', 'education', 'skills', 'summary', 'finish'];
+const STEPS = ['personal', 'experience', 'education', 'skills', 'summary', 'finish'] as const;
+type WizardStep = (typeof STEPS)[number];
 
 const primaryButton =
   'inline-flex min-h-11 items-center justify-center gap-3 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-brand-800 disabled:pointer-events-none disabled:opacity-50 cursor-pointer';
@@ -388,11 +390,12 @@ function awardYearError(value: string | undefined, lang: 'vi' | 'en') {
   return dateError(value, lang);
 }
 
-function validateCv(cv: Partial<Resume>, lang: 'vi' | 'en', lockIdentity: boolean) {
+function validateCv(cv: Partial<Resume>, lang: 'vi' | 'en', lockIdentity: boolean, steps: readonly WizardStep[]) {
   const contact = lockIdentity ? undefined : emailError(cv.email, lang) || phoneError(cv.phone, lang);
   if (contact) return { step: 'personal' as const, message: contact };
 
   for (const step of ['experience', 'education'] as const) {
+    if (!steps.includes(step)) continue;
     for (const item of cv[step] ?? []) {
       const ongoing = step === 'experience' && 'isCurrent' in item && item.isCurrent;
       const message = dateError(item.startDate, lang)
@@ -543,10 +546,14 @@ function AddButton({ label, onClick }: { label: string; onClick: () => void }) {
   );
 }
 
-function SkillInput({ skills, onChange, placeholder, addLabel }: { skills: string[]; onChange: (skills: string[]) => void; placeholder: string; addLabel: string }) {
+type SkillGroup = (typeof SKILL_GROUPS)[number]['id'];
+
+function SkillInput({ skills, onChange, placeholder, label, addLabel, removeLabel }: {
+  skills: string[]; onChange: (skills: string[]) => void; placeholder: string; label: string; addLabel: string; removeLabel: string;
+}) {
   const [draft, setDraft] = useState('');
-  const add = () => {
-    const parts = draft.split(',').map((s) => s.trim()).filter(Boolean);
+  const add = (value: string) => {
+    const parts = value.split(/[,;\r\n]+/).map((s) => s.trim().replace(/^[•▪◦]\s*/, '')).filter(Boolean);
     if (!parts.length) return;
     onChange(dedupeSkills([...skills, ...parts]));
     setDraft('');
@@ -555,20 +562,27 @@ function SkillInput({ skills, onChange, placeholder, addLabel }: { skills: strin
     <div>
       <div className="flex items-end gap-4">
         <input
+          aria-label={label}
           value={draft}
           placeholder={placeholder}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              add();
-            } else if (e.key === 'Backspace' && !draft && skills.length) {
-              onChange(skills.slice(0, -1));
+              add(draft);
+            }
+          }}
+          onPaste={(e) => {
+            const pasted = e.clipboardData.getData('text');
+            if (/[\r\n]/.test(pasted.trim())) {
+              e.preventDefault();
+              add([draft, pasted].filter(Boolean).join('\n'));
             }
           }}
           className={inputClass}
         />
-        <button type="button" onClick={add} className={`${textLink} mb-2 shrink-0 text-ink`}>
+        <button type="button" onClick={() => add(draft)} disabled={!draft.trim()}
+          className={`${textLink} mb-2 shrink-0 text-ink disabled:opacity-50`}>
           {addLabel}
         </button>
       </div>
@@ -579,7 +593,7 @@ function SkillInput({ skills, onChange, placeholder, addLabel }: { skills: strin
               {skill}
               <button
                 type="button"
-                aria-label={`× ${skill}`}
+                aria-label={`${removeLabel} ${skill}`}
                 onClick={() => onChange(skills.filter((s) => s !== skill))}
                 className="cursor-pointer rounded-full p-0.5 text-slate-400 hover:bg-slate-100 hover:text-ink"
               >
@@ -648,7 +662,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     if (generation?.jobId && generation.resumeId) rememberResumeTargetJob(generation.resumeId, generation.jobId);
   }, [generationQuery.data]);
   const candidateQuery = useQuery({
-    queryKey: ['generation-candidate', generationId],
+    queryKey: ['generation-candidate', generationId, routeTemplateId],
     queryFn: () => getGenerationCandidate(generationId!),
     enabled: preparing,
     retry: false,
@@ -684,10 +698,16 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const [draftCv, setCv] = useState<Partial<Resume> | null>(
     isEdit || preparing ? null : { ...blankCv(isVietnamese ? 'Vietnamese' : 'English'), ...guest?.initialCv },
   );
-  const [templateId, setTemplateId] = useState<string | undefined>(routeTemplateId);
+  const [templateChoice, setTemplateChoice] = useState<{ routeId?: string; id: string }>();
+  const templateId = templateChoice && templateChoice.routeId === routeTemplateId
+    ? templateChoice.id
+    : routeTemplateId ?? (preparing ? generationQuery.data?.templateId : resumeQuery.data?.templateId);
   const [lockedChoiceId, setLockedChoiceId] = useState<string>();
-  const [step, setStep] = useState(0);
+  const [activeStep, setActiveStep] = useState<WizardStep>('personal');
+  const [emptySkillGroups, setEmptySkillGroups] = useState<SkillGroup[]>([]);
+  const [choosingSkillGroup, setChoosingSkillGroup] = useState(false);
   const [openItem, setOpenItem] = useState<string | null>(null);
+  const stepFormRef = useRef<HTMLDivElement>(null);
   const [mobileView, setMobileView] = useState<'edit' | 'preview'>(isEdit && generationId ? 'preview' : 'edit');
   const [pageCount, setPageCount] = useState(1);
   const [dirty, setDirty] = useState(false);
@@ -699,7 +719,6 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   useEffect(() => {
     if (resumeQuery.data && !draftCv) {
       setCv({ ...blankCv(resumeQuery.data.language), ...resumeQuery.data });
-      if (resumeQuery.data.templateId) setTemplateId((prev) => prev ?? resumeQuery.data!.templateId);
     }
   }, [resumeQuery.data, draftCv]);
 
@@ -714,7 +733,6 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
           languages: jdReview.languages,
         } : {}),
       });
-      setTemplateId(seed.templateId);
     }
   }, [candidateQuery.data, draftCv, jdReview]);
 
@@ -736,7 +754,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   }, [dirty]);
 
   const templates = useMemo(() => (guest ? (templatesQuery.data ?? []).slice(0, 1) : templatesQuery.data ?? []), [templatesQuery.data, guest]);
-  const template: CvTemplate | undefined = templates.find((t) => t.id === (templateId ?? resumeQuery.data?.templateId))
+  const template: CvTemplate | undefined = templates.find((t) => t.id === templateId)
     ?? (generationId ? undefined : templates.find((t) => t.canUse) ?? templates[0]);
   const lockedTemplate = !guest && template?.canUse === false;
   const lockedChoice = templates.find((t) => t.id === lockedChoiceId && !t.canUse);
@@ -750,8 +768,18 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   const isPowerPointTemplate = needsDocumentFields && documentFields.data?.format === 'pptx';
   const isWordTemplate = needsDocumentFields && documentFields.data?.format === 'docx';
   const waitingForDocument = needsDocumentFields && !documentFields.isSuccess;
-  const hasWordFields = isWordTemplate && Boolean(documentFields.data?.fields.length);
-  const keepIndexedRows = isPowerPointTemplate || hasWordFields || sawPowerPointTemplate || Boolean(draftCv?.powerPointFormTemplateId);
+  const importedFields = useMemo(() => !guest && template && !template.hasWordDocument
+    ? importedHtmlTemplateFields(template.htmlContent) : undefined, [guest, template]);
+  const boundFields = needsDocumentFields ? documentFields.data?.fields : importedFields;
+  const groupedFields = boundFields?.length ? groupTemplateFields(boundFields) : undefined;
+  const steps = groupedFields
+    ? STEPS.filter((key) => key === 'personal' || key === 'finish' || groupedFields[key].length > 0)
+    : STEPS;
+  const step = Math.max(0, steps.indexOf(activeStep));
+  const stepKey = steps[step];
+  const stepFields = groupedFields?.[stepKey] ?? [];
+  const keepIndexedRows = isPowerPointTemplate || (isWordTemplate && Boolean(boundFields?.length))
+    || sawPowerPointTemplate || Boolean(draftCv?.powerPointFormTemplateId);
   useEffect(() => {
     if (isPowerPointTemplate) setSawPowerPointTemplate(true);
   }, [isPowerPointTemplate]);
@@ -789,16 +817,16 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     enabled: isWordTemplate && previewDraft != null,
     gcTime: 0,
     retry: false,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) => query?.queryKey[1] === template?.id ? previous : undefined,
   });
   const powerPointPreview = useQuery({
-    queryKey: ['candidate-pptx-slide', powerPointDocument.dataUpdatedAt, powerPointSlide],
+    queryKey: ['candidate-pptx-slide', template?.id, powerPointDocument.dataUpdatedAt, powerPointSlide],
     queryFn: () => previewPowerPoint(powerPointDocument.data!, powerPointSlide),
     enabled: isPowerPointTemplate && powerPointDocument.isSuccess
       && powerPointSlide < (documentFields.data?.slideCount ?? 0),
     gcTime: 0,
     retry: false,
-    placeholderData: (previous) => previous,
+    placeholderData: (previous, query) => query?.queryKey[1] === template?.id ? previous : undefined,
   });
   const serverPreview = useQuery({
     queryKey: ['candidate-template-preview', Boolean(guest), template?.id, cvLang, previewDraft],
@@ -835,6 +863,31 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     setDirty(true);
     setNotice(null);
   };
+  const updateSkills = (skills: string[]) => update({
+    skills,
+    detailedSkills: cv.detailedSkills?.filter(({ name }) => skills.some((skill) => sameSkill(skill, name))),
+  });
+  const categoryOf = (name: string) =>
+    cv.detailedSkills?.find((skill) => sameSkill(skill.name, name))?.category;
+  const ungroupedSkills = (cv.skills ?? []).filter((name) => !categoryOf(name));
+  const activeSkillGroups = SKILL_GROUPS.filter(({ id }) =>
+    emptySkillGroups.includes(id) || (cv.skills ?? []).some((name) => categoryOf(name) === id),
+  );
+  const availableSkillGroups = SKILL_GROUPS.filter((group) => !activeSkillGroups.includes(group));
+  const updateSkillGroup = (category: SkillGroup, names: string[]) => {
+    const skills = dedupeSkills([
+      ...(cv.skills ?? []).filter((name) => categoryOf(name) !== category),
+      ...names,
+    ]);
+    update({
+      skills,
+      detailedSkills: skills.flatMap((name) => {
+        const previous = cv.detailedSkills?.find((skill) => sameSkill(skill.name, name));
+        if (names.some((skill) => sameSkill(skill, name))) return [{ ...previous, name, category }];
+        return previous ? [previous] : [];
+      }),
+    });
+  };
   // Kỹ năng nhắc tới trong kinh nghiệm/dự án nhưng chưa có trong mục Kỹ năng.
   const skillSuggestions = extractSkills([
     ...(cv.experience ?? []).flatMap((e) => [e.role, e.description, ...(e.highlights ?? [])]),
@@ -866,8 +919,8 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const toggle = (id: string) => setOpenItem((prev) => (prev === id ? null : id));
 
-  const issue = validateCv(cv, cvLang, lockIdentity);
-  const issueStep = issue ? STEPS.indexOf(issue.step) : STEPS.length;
+  const issue = validateCv(cv, cvLang, lockIdentity, steps);
+  const issueStep = issue ? steps.indexOf(issue.step) : steps.length;
   const isForwardBlocked = (index: number) => index > step && index > issueStep;
 
   const canRegenerate = !!generationId && generationQuery.data?.resumeId === resumeId
@@ -992,10 +1045,83 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   };
 
   const percent = completeness(cv);
-  const stepKey = STEPS[step];
   const tipsKey: BuilderStep = stepKey === 'finish' ? 'projects' : stepKey;
-  const isLast = step === STEPS.length - 1;
+  const isLast = step === steps.length - 1;
   const f = c.f;
+  const experienceEntered = experience.items.some((item) =>
+    item.role?.trim() || item.company?.trim() || item.description?.trim() || item.highlights?.some((line) => line.trim()),
+  ) || Object.entries(cv.powerPointFields?.[template.id] ?? {}).some(([field, value]) =>
+    stepFields.includes(field) && /^experience\d+Highlight\d+$/.test(field) && value.trim(),
+  );
+  const focusBoundExperience = Boolean(groupedFields && (!stepFields.includes('experiences') || experience.items.length > 0));
+  const openExperienceFromNote = () => {
+    if (focusBoundExperience) {
+      stepFormRef.current?.querySelector<HTMLElement>('input:not([readonly]), textarea:not([readonly])')?.focus();
+    } else {
+      experience.add();
+    }
+  };
+  const skillList = (
+    <>
+      <p className="text-[13px] text-slate-500">{f.skills}</p>
+      <div className="mt-1">
+        <SkillInput skills={ungroupedSkills}
+          onChange={(names) => updateSkills(dedupeSkills([
+            ...names,
+            ...(cv.skills ?? []).filter((name) => categoryOf(name)),
+          ]))}
+          placeholder={f.skillPh} label={f.skills}
+          addLabel={f.add} removeLabel={cvLang === 'vi' ? 'Xóa kỹ năng' : 'Remove skill'} />
+      </div>
+      {activeSkillGroups.map(({ id, vi, en }) => (
+        <fieldset key={id} className="mt-5 rounded-lg border border-border px-4 pb-4">
+          <legend className="px-2 text-sm font-medium text-ink">{cvLang === 'vi' ? vi : en}</legend>
+          <SkillInput skills={(cv.skills ?? []).filter((name) => categoryOf(name) === id)}
+            onChange={(names) => updateSkillGroup(id, names)} placeholder={f.skillPh}
+            label={cvLang === 'vi' ? vi : en} addLabel={f.add}
+            removeLabel={cvLang === 'vi' ? 'Xóa kỹ năng' : 'Remove skill'} />
+          <button type="button" className="mt-3 text-sm text-slate-600 underline underline-offset-4"
+            onClick={() => {
+              setEmptySkillGroups((groups) => groups.filter((group) => group !== id));
+              update({ detailedSkills: cv.detailedSkills?.map((skill) =>
+                skill.category === id ? { ...skill, category: undefined } : skill,
+              ) });
+            }}>
+            {cvLang === 'vi' ? 'Bỏ nhóm' : 'Remove group'}
+          </button>
+        </fieldset>
+      ))}
+      {availableSkillGroups.length > 0 && (
+        <div className="mt-4">
+          {choosingSkillGroup ? (
+            <select value="" className="rounded-md border border-border bg-surface px-3 py-2 text-sm"
+              aria-label={cvLang === 'vi' ? 'Loại kỹ năng' : 'Skill type'}
+              onChange={(event) => {
+                const group = availableSkillGroups.find(({ id }) => id === event.target.value);
+                if (!group) return;
+                setEmptySkillGroups((groups) => [...groups, group.id]);
+                setChoosingSkillGroup(false);
+              }}>
+              <option value="" disabled>{cvLang === 'vi' ? 'Chọn loại kỹ năng' : 'Select skill type'}</option>
+              {availableSkillGroups.map(({ id, vi, en }) => (
+                <option key={id} value={id}>{cvLang === 'vi' ? vi : en}</option>
+              ))}
+            </select>
+          ) : (
+            <button type="button" className="text-sm text-brand underline underline-offset-4"
+              onClick={() => setChoosingSkillGroup(true)}>
+              {cvLang === 'vi' ? '+ Thêm nhóm kỹ năng' : '+ Add skill group'}
+            </button>
+          )}
+        </div>
+      )}
+      <SkillSuggestions suggestions={skillSuggestions}
+        onAdd={(added) => updateSkills(dedupeSkills([...(cv.skills ?? []), ...added]))} />
+      <SkillLevelEditor skills={cv.skills ?? []} detailed={cv.detailedSkills}
+        onChange={(detailedSkills) => update({ detailedSkills })} />
+    </>
+  );
+  const templateStepFields = stepFields.filter((field) => field !== 'skills');
 
   const renderStep = (key: StepKey = stepKey): ReactNode => {
     switch (key) {
@@ -1007,15 +1133,18 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 {cvLang === 'vi' ? 'Cập nhật thông tin trong hồ sơ cá nhân' : 'Update your personal profile'}
               </Link>
             )}
-            <ContactFields cv={cv} lang={cvLang} onChange={update} lockIdentity={lockIdentity} profileOnly={!!generationId} />
-            <ResumePhotoField
+            {groupedFields
+              ? <PowerPointFieldsForm fields={groupedFields.personal} cv={cv} templateId={template.id}
+                  vi={cvLang === 'vi'} lockIdentity={lockIdentity} lockPosition={!!generationId} assist={{ resumeId }} update={update} />
+              : <ContactFields cv={cv} lang={cvLang} onChange={update} lockIdentity={lockIdentity} profileOnly={!!generationId} />}
+            {(!groupedFields || groupedFields.personal.includes('photo')) && <ResumePhotoField
               lang={cvLang}
               photo={cv.avatarUrl}
               busy={photoBusy}
               disabled={saving}
               onBusyChange={setPhotoBusy}
               onChange={(avatarUrl) => update({ avatarUrl })}
-            />
+            />}
           </>
         );
       case 'summary':
@@ -1169,13 +1298,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
       case 'skills':
         return (
           <>
-            <p className="text-[13px] text-slate-500">{f.skills}</p>
-            <div className="mt-1">
-              <SkillInput skills={cv.skills ?? []} onChange={(skills) => update({ skills })} placeholder={f.skillPh} addLabel={f.add} />
-            </div>
-            <SkillSuggestions suggestions={skillSuggestions} onAdd={(added) => update({ skills: dedupeSkills([...(cv.skills ?? []), ...added]) })} />
-            <SkillLevelEditor skills={cv.skills ?? []} detailed={cv.detailedSkills} onChange={(detailedSkills) => update({ detailedSkills })} />
-            <p className="mt-2 text-[13px] text-slate-500">{f.gitSkillNote}</p>
+            {skillList}
             <p className="mt-10 text-[13px] text-slate-500">{f.languages}</p>
             <ul className="mt-2 border-t border-border">
               {languages.items.map((l) => (
@@ -1302,7 +1425,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const goTo = (index: number) => {
     if (isForwardBlocked(index)) return;
-    setStep(index);
+    setActiveStep(steps[index]);
     setOpenItem(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1314,9 +1437,10 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
         {guest ? (
           <span className="text-sm text-slate-600">{c.guestNote}</span>
         ) : (
-          <Link to="/candidate/resumes" className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-brand">
+          <Link to={preparing ? `/candidate/resumes/ai-builder?session=${encodeURIComponent(generationId)}` : '/candidate/resumes'}
+            className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-brand">
             <ArrowLeft size={15} aria-hidden="true" />
-            {c.back}
+            {preparing ? (cvLang === 'vi' ? 'Chọn mẫu CV khác' : 'Choose another template') : c.back}
           </Link>
         )}
         {guest ? (
@@ -1453,14 +1577,6 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 <button type="button" className={textLink} onClick={() => void documentFields.refetch()}>{cvLang === 'vi' ? 'Thử lại' : 'Retry'}</button>
               </> : <Loading />}
             </div>
-          ) : isPowerPointTemplate || hasWordFields ? (
-            <div className="mt-8 space-y-4">
-              <h2 className="text-xl text-ink">{cvLang === 'vi' ? 'Thông tin theo mẫu' : 'Template fields'}</h2>
-              <UnmappedDocumentNotice fields={documentFields.data!.fields} cv={cv} vi={cvLang === 'vi'} />
-              {documentFields.data!.fields.length ? <PowerPointFieldsForm fields={documentFields.data!.fields} cv={cv}
-                templateId={template.id} vi={cvLang === 'vi'} lockIdentity={lockIdentity} update={update} />
-                : <p className="text-sm text-slate-600">{cvLang === 'vi' ? 'Mẫu chưa có trường để điền.' : 'This template has no fillable fields.'}</p>}
-            </div>
           ) : <>
           {/* Completeness */}
           <div className="mt-8">
@@ -1476,7 +1592,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
           {/* Steps */}
           <nav className="mt-8 border-b border-border" aria-label={c.sections}>
             <ol className="flex flex-wrap gap-x-6 gap-y-1">
-              {STEPS.map((key, i) => (
+              {steps.map((key, i) => (
                 <li key={key}>
                   <button
                     type="button"
@@ -1499,10 +1615,23 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
             <h2 className="text-[clamp(1.375rem,2.2vw,1.75rem)] font-normal tracking-[-0.01em] text-ink">{c.steps[stepKey]}</h2>
             <p className="mt-2 max-w-[36rem] text-[15px] leading-7 text-slate-600">{c.hints[stepKey]}</p>
             <StepTipsPanel tips={STEP_TIPS[cvLang][tipsKey]} checks={stepChecks(tipsKey, cv, cvLang)} lang={cvLang} />
-            <div className="mt-8">{renderStep()}</div>
+            <div ref={stepFormRef} className="mt-8 space-y-6">
+              {!groupedFields || stepKey === 'personal' ? renderStep() : (
+                <>
+                  {stepFields.includes('skills') && <div>{skillList}</div>}
+                  {templateStepFields.length > 0 && <PowerPointFieldsForm fields={templateStepFields} cv={cv} templateId={template.id}
+                    vi={cvLang === 'vi'} lockIdentity={lockIdentity} assist={{ resumeId }} update={update} />}
+                  {stepKey === 'finish' && needsDocumentFields &&
+                    <UnmappedDocumentNotice fields={boundFields ?? []} cv={cv} vi={cvLang === 'vi'} />}
+                </>
+              )}
+              {stepKey === 'skills' && (
+                <p role="note" className="text-[13px] leading-6 text-slate-500">{f.gitSkillNote}</p>
+              )}
+            </div>
           </div>
 
-          {stepKey === 'experience' && !(cv.experience ?? []).some((e) => e.role?.trim() || e.company?.trim()) && (
+          {stepKey === 'experience' && !experienceEntered && (
             <div role="note" className="mt-10 rounded-xl border border-warning/40 bg-amber-50/60 p-4 text-sm leading-6 text-ink">
               <p className="font-medium">
                 {cvLang === 'vi' ? 'Bạn đang bỏ qua phần Kinh nghiệm' : 'You are skipping Experience'}
@@ -1521,9 +1650,9 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                   ? 'Chưa đi làm? Bạn có thể ghi thực tập, dự án môn học, đồ án, việc làm thêm hoặc hoạt động câu lạc bộ.'
                   : 'No job yet? Add internships, course projects, a capstone, part-time work or club activities.'}
               </p>
-              <button type="button" onClick={experience.add} className="mt-3 inline-flex items-center gap-1.5 text-sm text-brand underline underline-offset-4">
+              <button type="button" onClick={openExperienceFromNote} className="mt-3 inline-flex items-center gap-1.5 text-sm text-brand underline underline-offset-4">
                 <Plus size={14} aria-hidden="true" />
-                {f.addExperience}
+                {focusBoundExperience ? (cvLang === 'vi' ? 'Điền kinh nghiệm' : 'Enter experience') : f.addExperience}
               </button>
             </div>
           )}
@@ -1548,7 +1677,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                 disabled={isForwardBlocked(step + 1)}
                 className={`${primaryButton} disabled:cursor-not-allowed disabled:opacity-50`}
               >
-                {c.next(c.steps[STEPS[step + 1]])}
+                {c.next(c.steps[steps[step + 1]])}
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
             )}
@@ -1581,7 +1710,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                       return;
                     }
                     setLockedChoiceId(undefined);
-                    setTemplateId(selected.id);
+                    setTemplateChoice({ routeId: routeTemplateId, id: selected.id });
                     setDirty(true);
                   }}
                   aria-label={c.changeTemplate}

@@ -22,6 +22,9 @@ export interface SkillScore {
   score: number;
   correct: number;
   total: number;
+  assessedLevel?: number;
+  profileStatus?: string;
+  previousProfileLevel?: number;
 }
 
 export interface JdAssessment {
@@ -81,6 +84,9 @@ function toAssessment(session: ApiRow): JdAssessment {
     score: Math.round(num(s.score)),
     correct: num(s.correct),
     total: num(s.total),
+    assessedLevel: s.assessed_level == null ? undefined : num(s.assessed_level),
+    profileStatus: optStr(s.profile_status),
+    previousProfileLevel: s.previous_profile_level == null ? undefined : num(s.previous_profile_level),
   }));
   const questions = rows(session.questions)
     .sort((a, b) => num(a.sequence_order) - num(b.sequence_order))
@@ -190,6 +196,11 @@ export async function submitJdAssessment(sessionId: string): Promise<JdAssessmen
   return toAssessment(await apiClient.post<ApiRow>(`/assessments/${sessionId}/submit`).then((res) => res.data));
 }
 
+export async function confirmAssessmentSkillLevel(sessionId: string, skill: string): Promise<JdAssessment> {
+  const result = await apiClient.post<ApiRow>(`/assessments/${sessionId}/profile-skill`, undefined, { params: { skill } });
+  return toAssessment(result.data);
+}
+
 export async function getLatestLearningPath(jobId: string, resumeId = ''): Promise<LearningPath | null> {
   const latest = (await get<ApiRow[]>('/roadmaps')).find(
     (r) => str(r.market_job_id) === jobId && str(obj(r.input_context).resume_id) === resumeId,
@@ -218,7 +229,8 @@ export interface LearningPathSummary {
 /** Lộ trình lập theo một việc làm (GET /roadmaps, mới nhất trước), dùng cho mục "Lộ trình gần đây". */
 export async function listJobLearningPaths(): Promise<LearningPathSummary[]> {
   return (await get<ApiRow[]>('/roadmaps'))
-    .filter((row) => str(row.market_job_id) && !['generating', 'failed'].includes(str(row.status)))
+    .filter((row) => (str(row.market_job_id) || str(obj(row.input_context).context_key).startsWith('paste:profile:'))
+      && !['generating', 'failed'].includes(str(row.status)))
     .map((row) => ({
       id: str(row.id),
       jobId: str(row.market_job_id),
@@ -247,7 +259,7 @@ export async function listSavedPastedLearningPaths() {
 }
 
 /** Lập lộ trình cho kỹ năng bắt buộc của JD mà CV chưa có hoặc bài đánh giá dưới 70 điểm. */
-export async function createLearningPath(params: { jobId?: string; resumeId?: string; assessmentId?: string }): Promise<LearningPath> {
+export async function createLearningPath(params: { jobId?: string; resumeId?: string; assessmentId?: string; jdText?: string; targetJobTitle?: string }): Promise<LearningPath> {
   const roadmap = await apiClient
     .post<ApiRow>('/roadmaps', params, { timeout: AI_TIMEOUT })
     .then((res) => res.data);

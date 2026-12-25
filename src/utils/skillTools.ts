@@ -7,7 +7,7 @@ import { foldText } from './textSearch';
  * - tính số năm kinh nghiệm từ CV và đọc số năm JD yêu cầu.
  */
 const SYNONYMS: Record<string, string[]> = {
-  JavaScript: ['javascript', 'js', 'ecmascript', 'es6'],
+  JavaScript: ['javascript', 'java script', 'javascipt', 'javscript', 'js', 'ecmascript', 'es6'],
   TypeScript: ['typescript', 'ts'],
   React: ['react', 'reactjs', 'react.js', 'react js'],
   'React Native': ['react native', 'react-native'],
@@ -18,7 +18,8 @@ const SYNONYMS: Record<string, string[]> = {
   'Express.js': ['express', 'expressjs', 'express.js'],
   NestJS: ['nestjs', 'nest.js', 'nest js'],
   Java: ['java'],
-  'Spring Boot': ['spring boot', 'springboot', 'spring'],
+  Spring: ['spring'],
+  'Spring Boot': ['spring boot', 'springboot', 'java spring boot'],
   Python: ['python'],
   Django: ['django'],
   FastAPI: ['fastapi'],
@@ -55,7 +56,7 @@ const SYNONYMS: Record<string, string[]> = {
   'CI/CD': ['ci/cd', 'cicd', 'ci cd', 'github actions', 'gitlab ci', 'jenkins'],
   Git: ['git', 'github', 'gitlab'],
   Linux: ['linux', 'ubuntu'],
-  'REST API': ['rest api', 'restful', 'restful api', 'rest'],
+  'REST API': ['rest api', 'restful', 'restful api', 'rest apis', 'restful apis', 'rest'],
   GraphQL: ['graphql'],
   Microservices: ['microservices', 'microservice', 'micro service'],
   'Unit Testing': ['unit test', 'unit testing', 'jest', 'junit', 'pytest'],
@@ -68,7 +69,11 @@ const SYNONYMS: Record<string, string[]> = {
   Pandas: ['pandas'],
   'Power BI': ['power bi', 'powerbi'],
   Tableau: ['tableau'],
-  Excel: ['excel', 'microsoft excel'],
+  Microsoft: [
+    'microsoft office', 'microsoft office 365', 'microsoft 365', 'ms office', 'office 365',
+    'word', 'microsoft word', 'ms word', 'excel', 'excell', 'microsoft excel', 'ms excel',
+    'powerpoint', 'power point', 'microsoft powerpoint', 'ms powerpoint', 'microsoft documentation', 'microsoft docs',
+  ],
   Figma: ['figma'],
   Photoshop: ['photoshop'],
   'UI/UX': ['ui/ux', 'ux/ui', 'ui ux', 'ux design', 'ui design'],
@@ -92,7 +97,7 @@ Object.entries(SYNONYMS).forEach(([canonical, aliases]) => {
 });
 
 /** Các bí danh dễ trùng từ thường: chỉ nhận khi đứng riêng và người dùng gõ đúng chữ đó. */
-const AMBIGUOUS = new Set(['go', 'node', 'spring', 'rest', 'ml', 'dl', 'ts', 'js', 'oracle', 'swift', 'dart', 'express', 'flask']);
+const AMBIGUOUS = new Set(['go', 'node', 'spring', 'rest', 'ml', 'dl', 'ts', 'js', 'oracle', 'swift', 'dart', 'express', 'flask', 'microsoft', 'word']);
 
 /** Tên chuẩn của kỹ năng (không biết thì giữ nguyên, chỉ bỏ khoảng trắng thừa). */
 export function canonicalSkill(name: string): string {
@@ -102,10 +107,17 @@ export function canonicalSkill(name: string): string {
 
 export const sameSkill = (a: string, b: string) => foldText(canonicalSkill(a)) === foldText(canonicalSkill(b));
 
+const consolidatedSkills = new Set(['Microsoft', 'JavaScript', 'Spring Boot', 'REST API']);
+
+export function consolidatedSkillName(name: string): string {
+  const canonical = canonicalSkill(name);
+  return consolidatedSkills.has(canonical) ? canonical : name.trim();
+}
+
 /** Bỏ kỹ năng trùng sau khi chuẩn hoá, giữ cách viết đầu tiên người dùng nhập. */
 export function dedupeSkills(skills: string[]): string[] {
   const seen = new Set<string>();
-  return skills.filter((skill) => {
+  return skills.map(consolidatedSkillName).filter((skill) => {
     const key = foldText(canonicalSkill(skill));
     if (!key || seen.has(key)) return false;
     seen.add(key);
