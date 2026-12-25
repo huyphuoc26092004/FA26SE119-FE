@@ -57,7 +57,7 @@ export function SkillLevelEditor({ skills, detailed, onChange }: {
     const others = (detailed ?? []).filter((d) => !sameSkill(d.name, skill) && skills.some((s) => sameSkill(s, d.name)));
     const prev = detailed?.find((d) => sameSkill(d.name, skill));
     const nextLevel = itemFromLevel(level);
-    onChange(nextLevel ? [...others, { ...prev, name: skill, level: nextLevel }] : others);
+    onChange(nextLevel || prev?.category ? [...others, { ...prev, name: skill, level: nextLevel }] : others);
   };
   const rated = skills.filter((s) => levelOf(s) > 0).length;
   return (

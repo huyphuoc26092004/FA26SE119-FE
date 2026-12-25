@@ -1,5 +1,5 @@
 import { AI_QUEUE_MUTATION, useCandidateAi, useRegisterAiTask } from '../../layouts/CandidateAiTasks';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Loader2 } from 'lucide-react';
@@ -90,6 +90,10 @@ export default function LearningPathPage() {
   const jobId = searchParams.get('jobId') ?? '';
   const autoBuild = searchParams.get('build') === '1';
   const roadmapId = searchParams.get('roadmapId');
+  const pastedMode = searchParams.get('source') === 'pasted';
+  const [pastedJd, setPastedJd] = useState('');
+  const [pastedTitle, setPastedTitle] = useState('');
+  const [pastedTaskId, setPastedTaskId] = useState('');
   const ai = useCandidateAi();
   const registerAiTask = useRegisterAiTask();
 
@@ -99,7 +103,7 @@ export default function LearningPathPage() {
 
   // Cùng khoá với trang Đánh giá kỹ năng khi không dùng CV, nên hai trang thấy cùng một lộ trình.
   const pathKey = roadmapId ? ['learningPath', 'result', roadmapId] : ['learningPath', jobId, ''];
-  const pathQuery = useQuery({ queryKey: pathKey, queryFn: () => roadmapId ? getLearningPathById(roadmapId) : getLatestLearningPath(jobId, ''), enabled: !!jobId });
+  const pathQuery = useQuery({ queryKey: pathKey, queryFn: () => roadmapId ? getLearningPathById(roadmapId) : getLatestLearningPath(jobId, ''), enabled: !!jobId || !!roadmapId });
   const path = pathQuery.data ?? null;
 
   const buildPath = useMutation({
@@ -107,6 +111,19 @@ export default function LearningPathPage() {
     mutationFn: () => enqueueLearningPath({ jobId }),
     onSuccess: registerAiTask,
   });
+  const buildPastedPath = useMutation({
+    mutationKey: AI_QUEUE_MUTATION,
+    mutationFn: () => enqueueLearningPath({ jdText: pastedJd.trim(), targetJobTitle: pastedTitle.trim() || undefined }),
+    onSuccess: (task) => {
+      setPastedTaskId(task.id);
+      registerAiTask(task);
+    },
+  });
+  useEffect(() => {
+    const done = ai.completed;
+    if (!pastedMode || !pastedTaskId || done?.id !== pastedTaskId || !done.result_id) return;
+    setSearchParams({ roadmapId: done.result_id });
+  }, [ai.completed, pastedMode, pastedTaskId, setSearchParams]);
   const buildingPath = buildPath.isPending || (ai.active?.kind === 'ROADMAP' && ai.active.job_id === jobId);
   const nodeStatus = useMutation({
     mutationFn: ({ nodeId, status }: { nodeId: string; status: LearningPathNode['status'] }) => setLearningNodeStatus(path!.id, nodeId, status),
@@ -124,7 +141,7 @@ export default function LearningPathPage() {
 
   const clearJob = () => {
     const next = new URLSearchParams(searchParams);
-    ['jobId', 'build', 'roadmapId'].forEach((key) => next.delete(key));
+    ['jobId', 'build', 'roadmapId', 'source'].forEach((key) => next.delete(key));
     setSearchParams(next);
   };
 
@@ -153,7 +170,41 @@ export default function LearningPathPage() {
         <p className="mt-3 max-w-[40rem] text-[15px] leading-7 text-slate-600">{c.intro}</p>
       </header>
 
-      {!jobId ? (
+      {!jobId && !roadmapId && (
+        <div className="mt-6 flex gap-4">
+          <button type="button" aria-pressed={!pastedMode} className={textLink} onClick={clearJob}>
+            {isVietnamese ? 'Chọn việc làm' : 'Choose a job'}
+          </button>
+          <button type="button" aria-pressed={pastedMode} className={textLink} onClick={() => setSearchParams({ source: 'pasted' })}>
+            {isVietnamese ? 'Dán JD trực tiếp' : 'Paste a job description'}
+          </button>
+        </div>
+      )}
+      {!jobId && !roadmapId ? pastedMode ? (
+        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(17rem,21rem)]">
+          <section className="space-y-4">
+            <label className="block text-sm text-ink">
+              {isVietnamese ? 'Vị trí mục tiêu (tùy chọn)' : 'Target job title (optional)'}
+              <input className="mt-2 block w-full rounded-lg border border-border bg-white p-3"
+                maxLength={255} value={pastedTitle} onChange={(event) => setPastedTitle(event.target.value)} />
+            </label>
+            <label className="block text-sm text-ink">
+              {isVietnamese ? 'Mô tả công việc' : 'Job description'}
+              <textarea className="mt-2 block w-full rounded-lg border border-border bg-white p-3" rows={8}
+                maxLength={50_000} value={pastedJd} onChange={(event) => setPastedJd(event.target.value)}
+                placeholder={isVietnamese ? 'Dán JD (ít nhất 30 ký tự)' : 'Paste a JD (at least 30 characters)'} />
+            </label>
+            <button type="button" className={primaryButton}
+              disabled={pastedJd.trim().length < 30 || ai.busy || buildPastedPath.isPending}
+              onClick={() => buildPastedPath.mutate()}>
+              {c.create} <ArrowRight size={15} aria-hidden="true" />
+            </button>
+            {pastedTaskId && ai.active?.id === pastedTaskId && <p role="status" className="text-sm text-slate-600">{c.creating}</p>}
+            <RoadmapBuildError error={buildPastedPath.error} c={sc} vi={isVietnamese} />
+          </section>
+          <aside><FeatureList vi={isVietnamese} /><RecentPaths vi={isVietnamese} jobs={jobsQuery.data ?? []} /></aside>
+        </div>
+      ) : (
         <LearningPathStart
           jobs={jobsQuery.data ?? []}
           jobsLoading={jobsQuery.isPending}
@@ -181,7 +232,7 @@ export default function LearningPathPage() {
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                  <p className="min-w-0 text-[16px] font-medium leading-snug text-ink">{job?.title ?? '…'}</p>
+                  <p className="min-w-0 text-[16px] font-medium leading-snug text-ink">{job?.title ?? path?.title ?? '…'}</p>
                   {job && (
                     <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-slate-600`}>
                       {c.viewJd}
@@ -202,7 +253,7 @@ export default function LearningPathPage() {
                 <span className="text-xs tabular-nums text-slate-500">02</span>
                 <span className="min-w-0">{c.pathTitle}</span>
               </h2>
-              {path && !buildingPath && (
+              {jobId && path && !buildingPath && (
                 <button type="button" onClick={() => buildPath.mutate()} disabled={ai.busy} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-brand hover:text-ink`}>
                   {c.rebuild}
                 </button>
@@ -228,7 +279,7 @@ export default function LearningPathPage() {
                   <p className="text-[15px] font-medium text-ink">{c.noPath}</p>
                   <p className="mt-1 text-[13px] leading-5 text-slate-600">{c.noPathNote}</p>
                 </div>
-                <button type="button" onClick={() => buildPath.mutate()} disabled={ai.busy} className={`${primaryButton} shrink-0 whitespace-nowrap`}>
+                <button type="button" onClick={() => jobId ? buildPath.mutate() : setSearchParams({ source: 'pasted' })} disabled={ai.busy} className={`${primaryButton} shrink-0 whitespace-nowrap`}>
                   {c.create}
                   <ArrowRight size={15} aria-hidden="true" />
                 </button>

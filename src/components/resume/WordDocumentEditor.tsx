@@ -365,8 +365,13 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
                 {en === 'Experience details' && <option value="experienceHighlight">{tr('Một dòng nội dung kinh nghiệm', 'Single experience bullet')}</option>}
                 {en === 'Lists from the CV' && <option value="skill">{tr('Một kỹ năng', 'Single skill')}</option>}
               </optgroup>)}
+              <option value="socialLinks">{tr('Liên kết mạng xã hội', 'Social links')}</option>
               <option value="custom">{tr('Trường tự thêm', 'Custom field')}</option>
             </select>
+            {field === 'socialLinks' && <p className="text-xs text-slate-600">
+              {tr('Chèn trên một dòng riêng. GitHub và LinkedIn sẽ hiện icon theo link ứng viên nhập.',
+                'Insert on its own line. GitHub and LinkedIn icons follow the links entered by the candidate.')}
+            </p>}
             {(field === 'familyName' || field === 'givenName') && <p className="text-xs text-slate-600">
               {tr('CV tiếng Việt lấy họ ở đầu tên đầy đủ. CV tiếng Anh lấy họ ở cuối.', 'Vietnamese CVs take the family name from the beginning. English CVs take it from the end.')}
             </p>}

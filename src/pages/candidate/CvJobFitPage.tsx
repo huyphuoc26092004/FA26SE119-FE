@@ -5,7 +5,7 @@ import axios from 'axios';
 import { useSearchParams, Link} from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftRight, ArrowRight, ArrowUpRight, Bookmark, Check, ChevronDown, Loader2, X } from 'lucide-react';
-import { getResumes, getJobs, getJobById, getCvJobFitAnalysis } from '../../services/candidateService';
+import { getResumes, getJobs, getJobById, getCvJobFitAnalysis, getPastedJdCvFit } from '../../services/candidateService';
 import {
   JOB_ACTIVITY_QUERY_KEY,
   formatActivityDate,
@@ -453,6 +453,10 @@ export default function CvJobFitPage() {
   const selectedCvId = resumes?.some((resume) => resume.id === requestedCvId) ? requestedCvId : '';
   const selectedJobId = jobs?.some((job) => job.id === requestedJobId) ? requestedJobId : '';
   const [selectionError, setSelectionError] = useState('');
+  const [pastedMode, setPastedMode] = useState(false);
+  const [pastedJd, setPastedJd] = useState('');
+  const jdText = pastedJd.trim();
+  const canMatchPasted = jdText.length >= 30 && jdText.length <= 20_000;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [redirectModalOpen, setRedirectModalOpen] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
@@ -505,15 +509,16 @@ export default function CvJobFitPage() {
   // Chấm ATS theo CV và JD khi người dùng bấm nút.
   const matchMutation = useMutation({
     mutationKey: AI_QUEUE_MUTATION,
-    mutationFn: async ({ cvId, jobId }: { cvId: string; jobId: string }): Promise<StoredFit> => {
-      const fit = await getCvJobFitAnalysis(cvId, jobId);
+    mutationFn: async ({ cvId, jobId, pasted }: { cvId: string; jobId: string; pasted?: string }): Promise<StoredFit> => {
+      const fit = pasted ? await getPastedJdCvFit(cvId, pasted) : await getCvJobFitAnalysis(cvId, jobId);
       return {
         fit,
         savedAt: new Date().toISOString(),
       };
     },
-    onSuccess: (result, { cvId, jobId }) => {
+    onSuccess: (result, { cvId, jobId, pasted }) => {
       setSelectionError('');
+      if (pasted) return;
       setStoredFits((prev) => {
         const next = { ...prev, [fitKey(cvId, jobId)]: result };
         writeStoredFits(next);
@@ -532,21 +537,24 @@ export default function CvJobFitPage() {
   });
 
   const pairKey = fitKey(selectedCvId, selectedJobId);
-  const runningThisPair =
-    matchMutation.isPending && !!matchMutation.variables && fitKey(matchMutation.variables.cvId, matchMutation.variables.jobId) === pairKey;
-  const failedThisPair =
-    matchMutation.isError && !!matchMutation.variables && fitKey(matchMutation.variables.cvId, matchMutation.variables.jobId) === pairKey;
-  const stored = storedFits[pairKey];
+  const attempt = matchMutation.variables;
+  const sameAttempt = attempt?.cvId === selectedCvId && (pastedMode
+    ? attempt.pasted === jdText
+    : !attempt.pasted && attempt.jobId === selectedJobId);
+  const runningThisPair = matchMutation.isPending && sameAttempt;
+  const failedThisPair = matchMutation.isError && sameAttempt;
+  const stored = pastedMode ? (sameAttempt ? matchMutation.data : undefined) : storedFits[pairKey];
   const fitResult = stored?.fit;
 
   const startMatch = () => {
-    if (aiBusy || !selectedCvId || !selectedJobId || resumesError || jobsError || matchMutation.isPending) return;
+    if (aiBusy || !selectedCvId || resumesError || matchMutation.isPending
+      || (pastedMode ? !canMatchPasted : !selectedJobId || jobsError)) return;
     setSelectionError('');
-    matchMutation.mutate({ cvId: selectedCvId, jobId: selectedJobId });
+    matchMutation.mutate({ cvId: selectedCvId, jobId: pastedMode ? '' : selectedJobId, pasted: pastedMode ? jdText : undefined });
   };
 
   const currentCv = useMemo(() => resumes?.find((r) => r.id === selectedCvId), [resumes, selectedCvId]);
-  const currentJob = useMemo(() => jobs?.find((j) => j.id === selectedJobId), [jobs, selectedJobId]);
+  const currentJob = useMemo(() => pastedMode ? undefined : jobs?.find((j) => j.id === selectedJobId), [jobs, selectedJobId, pastedMode]);
   const unavailableLink = (!!queryCvId && !!resumes && !resumes.some((resume) => resume.id === queryCvId))
     || (!!queryJobId && !isJobsPending && (!needsExplicitJob || !explicitJob.isPending)
       && !jobs.some((job) => job.id === queryJobId));
@@ -624,9 +632,9 @@ export default function CvJobFitPage() {
     }, 2500);
   };
 
-  if (isResumesPending || isJobsPending || (needsExplicitJob && explicitJob.isPending)) return <Loading />;
-  if (resumesError || jobsError) return <ErrorState message={authErrorMessage(resumesError || jobsError, c.fitError)} />;
-  if (!resumes?.length || !jobs?.length) {
+  if (isResumesPending) return <Loading />;
+  if (resumesError) return <ErrorState message={authErrorMessage(resumesError, c.fitError)} />;
+  if (!resumes?.length) {
     return (
       <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
         <h1 className="text-[clamp(2.25rem,5vw,4.25rem)] font-normal leading-[1.08] tracking-[-0.03em] text-ink">
@@ -635,7 +643,7 @@ export default function CvJobFitPage() {
         </h1>
         <div className="mt-[clamp(2rem,4vw,2.75rem)] border-t border-slate-400 py-6">
           {selectionNotice && <p role="alert" className="mb-3 text-[15px] leading-7 text-danger">{selectionNotice}</p>}
-          <p className="text-[15px] leading-7 text-ink">{!resumes?.length ? c.noCv : c.noJobsYet}</p>
+          <p className="text-[15px] leading-7 text-ink">{c.noCv}</p>
           <p className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
             {!resumes?.length && (
               <Link to="/candidate/resumes/upload" className={`${textLink} text-ink`}>
@@ -679,7 +687,7 @@ export default function CvJobFitPage() {
   const editCvHref = `/candidate/resumes/${selectedCvId}/edit?returnTo=${encodeURIComponent(
     `/candidate/cv-job-fit?cvId=${selectedCvId}&jobId=${selectedJobId}`,
   )}`;
-  const assessHref = skillAssessmentHref(selectedJobId, selectedCvId);
+  const assessHref = skillAssessmentHref(pastedMode ? '' : selectedJobId, selectedCvId);
   const missingNames = fitResult?.skillsAnalysis.filter((s) => s.status === 'missing').map((s) => s.name) ?? [];
   const strengthList = fitResult?.strengths ?? [];
   const hasTailoring = !!fitResult && (fitResult.tailoringTips.length > 0 || fitResult.suggestedBulletPoints.length > 0);
@@ -854,9 +862,26 @@ export default function CvJobFitPage() {
               <span className="font-medium tabular-nums text-brand">02</span>
               {c.jobLabel}
             </p>
-            <div className="mt-3">
-              <JobPicker jobs={jobs} selectedId={selectedJobId} activity={activity} includeTrackedJobs={false} onSelect={handleSelectJob} c={pickerCopy} label={c.jobLabel} />
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button type="button" aria-pressed={!pastedMode} className={metaLink} onClick={() => setPastedMode(false)}>
+                {isVietnamese ? 'Chọn việc làm' : 'Choose a job'}
+              </button>
+              <button type="button" aria-pressed={pastedMode} className={metaLink} onClick={() => setPastedMode(true)}>
+                {isVietnamese ? 'Dán JD trực tiếp' : 'Paste a job description'}
+              </button>
             </div>
+            {pastedMode ? (
+              <textarea className="mt-3 w-full rounded-lg border border-border bg-surface p-3 text-sm"
+                aria-label={isVietnamese ? 'Mô tả công việc' : 'Job description'}
+                placeholder={isVietnamese ? 'Dán mô tả công việc (ít nhất 30 ký tự)' : 'Paste the job description (at least 30 characters)'}
+                rows={5} maxLength={20_000} value={pastedJd} onChange={(event) => setPastedJd(event.target.value)} />
+            ) : <div className="mt-3">
+              {isJobsPending || (needsExplicitJob && explicitJob.isPending) ? <Loading /> : jobsError ? (
+                <p role="alert" className="text-sm text-danger">{authErrorMessage(jobsError, c.fitError)}</p>
+              ) : jobs.length > 0 ? (
+                <JobPicker jobs={jobs} selectedId={selectedJobId} activity={activity} includeTrackedJobs={false} onSelect={handleSelectJob} c={pickerCopy} label={c.jobLabel} />
+              ) : <p className="text-sm text-slate-600">{c.noJobsYet}</p>}
+            </div>}
             {currentJob ? (
               <>
                 <p className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[13px] leading-6 text-slate-600">
@@ -904,7 +929,7 @@ export default function CvJobFitPage() {
                   )}
                 </p>
               </>
-            ) : (
+            ) : !pastedMode && (
               <p className="mt-3 text-[13px] text-slate-500">{c.jobHint}</p>
             )}
           </div>
@@ -918,7 +943,7 @@ export default function CvJobFitPage() {
           <button
             type="button"
             onClick={startMatch}
-            disabled={aiBusy || !currentCv || !currentJob || matchMutation.isPending}
+            disabled={aiBusy || !currentCv || (pastedMode ? !canMatchPasted : !currentJob) || matchMutation.isPending}
             className={`${primaryButton} group w-full shrink-0 px-7 sm:w-auto`}
           >
             {runningThisPair && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
@@ -1203,7 +1228,7 @@ export default function CvJobFitPage() {
             <SectionHead index="03" title={c.previewSteps[2].title} note={c.skillsNote(missingRequired, missingPreferred)} />
             <div className="grid gap-x-[clamp(1.5rem,3vw,2.5rem)] lg:grid-cols-2">
               <SkillCoverage cv={currentCv} job={currentJob} analysis={fitResult.skillsAnalysis} flat />
-              <ExperienceFit cv={currentCv} job={currentJob} flat />
+              <ExperienceFit cv={currentCv} job={currentJob} jdText={pastedMode ? jdText : undefined} flat />
             </div>
             {fitResult.skillsAnalysis.length > 0 && (
               <div className="flex justify-end border-b border-border py-3">
@@ -1290,11 +1315,11 @@ export default function CvJobFitPage() {
           <section className={`${sectionGap} border-t border-ink pt-6`}>
             <p className="text-[clamp(1.0625rem,1.4vw,1.25rem)] leading-7 text-ink">{c.ctaQuestion}</p>
             <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-4">
-              <Link to={`/candidate/applications?cvId=${currentCv?.id}&jobId=${currentJob?.id}`} className={primaryButton}>
+              {currentJob && <Link to={`/candidate/applications?cvId=${currentCv?.id}&jobId=${currentJob.id}`} className={primaryButton}>
                 {c.writeLetter}
                 <ArrowRight size={15} aria-hidden="true" />
-              </Link>
-              <Link to={`/candidate/assistant?cvId=${currentCv?.id}&jobId=${currentJob?.id}`} className={`${textLink} text-ink`}>
+              </Link>}
+              <Link to={`/candidate/assistant?cvId=${currentCv?.id}${currentJob ? '&jobId=' + currentJob.id : ''}`} className={`${textLink} text-ink`}>
                 {c.askAssistant}
               </Link>
             </div>

@@ -30,7 +30,7 @@ const readStored = (key: string) => {
 };
 const isActive = (task: AiTask) => task.status === 'QUEUED' || task.status === 'RUNNING';
 
-const AiContext = createContext<{ busy: boolean; active?: AiTask }>({ busy: false });
+const AiContext = createContext<{ busy: boolean; active?: AiTask; completed?: AiTask }>({ busy: false });
 export const useCandidateAi = () => useContext(AiContext);
 
 export function useRegisterAiTask() {
@@ -54,6 +54,7 @@ function resultHref(task: AiTask) {
     const search = new URLSearchParams({ pastedSessionId: task.assessment_id, roadmapId: task.result_id });
     return '/candidate/skill-assessment?' + search + '#step-3';
   }
+  return '/candidate/learning-path?' + new URLSearchParams({ roadmapId: task.result_id });
 }
 
 /** Mở lại đúng chỗ tạo tác vụ để chạy lại sau khi lỗi. */
@@ -67,6 +68,7 @@ function retryHref(task: AiTask) {
   if (task.kind === 'ROADMAP' && task.assessment_id) {
     return '/candidate/skill-assessment?' + new URLSearchParams({ pastedSessionId: task.assessment_id }) + '#step-3';
   }
+  if (task.kind === 'ROADMAP') return '/candidate/learning-path?source=pasted';
 }
 
 const toastCopy = {
@@ -238,7 +240,7 @@ export function CandidateAiTasks({ children }: { children: ReactNode }) {
   const secondary = 'inline-flex h-7 items-center text-[12.5px] text-slate-600 transition-colors hover:text-ink';
 
   return (
-    <AiContext.Provider value={{ busy, active }}>
+    <AiContext.Provider value={{ busy, active, completed }}>
       {children}
       {state && (
         <aside

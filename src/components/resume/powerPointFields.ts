@@ -44,6 +44,7 @@ export const boundFields = (text: string) => Array.from(text.matchAll(/\{\{([^}]
 export const indexedFieldPattern = /^(experience|education)(\d*)([A-Z].+)$/;
 
 export function powerPointFieldLabel(name: string, vi: boolean) {
+  if (name === 'socialLinks') return vi ? 'Liên kết mạng xã hội' : 'Social links';
   if (name.startsWith('custom:')) return name.slice(7);
   const skill = /^skill(\d+)$/.exec(name);
   if (skill) return vi ? `Kỹ năng · Dòng ${skill[1]}` : `Skill · Line ${skill[1]}`;

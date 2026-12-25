@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { SkillItem } from '../../../types/domain';
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { SKILL_LEVELS, SkillRubricButton, levelFromItem, levelInfo, type SkillLevelNumber } from '../../../components/common/SkillRubric';
+import { SKILL_LEVELS, SkillRubricButton, type SkillLevelNumber } from '../../../components/common/SkillRubric';
 import { useTranslation } from '../../../i18n';
-import { sameSkill } from '../../../utils/skillTools';
-import { JD_RUBRIC_THRESHOLD, jdLanguageEntries, summarizeJdSkills, type JdReview, type JdLanguage } from './jdSkills';
+import { JD_RUBRIC_THRESHOLD, jdLanguageEntries, jdSkillRatings, summarizeJdSkills, type JdReview, type JdLanguage } from './jdSkills';
 
 interface Props {
   required: string[];
@@ -28,25 +27,8 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
   const { isVietnamese: vi } = useTranslation();
   const tr = (vn: string, en: string) => vi ? vn : en;
   const names = [...required, ...optional];
-  const [ratings, setRatings] = useState<Record<string, SkillLevelNumber>>(() => previous
-    ? Object.fromEntries(names.map((name) => [name, levelFromItem(previous.skills.find((skill) => sameSkill(skill.name, name))?.level)]))
-    : {});
-  // Fill JD skills the candidate already rated in the profile (the profile may load after this step opens).
-  const [prefilled, setPrefilled] = useState<string[]>([]);
-  useEffect(() => {
-    if (previous || !profileSkills?.length) return;
-    const found = names.flatMap((name) => {
-      const level = levelFromItem(profileSkills.find((skill) => sameSkill(skill.name, name))?.level);
-      return level > 0 ? [[name, level] as const] : [];
-    });
-    if (!found.length) return;
-    setRatings((current) => {
-      const next = { ...current };
-      for (const [name, level] of found) if (next[name] == null) next[name] = level;
-      return next;
-    });
-    setPrefilled(found.map(([name]) => name));
-  }, [profileSkills, previous]);
+  const [edits, setEdits] = useState<Record<string, SkillLevelNumber>>({});
+  const ratings = jdSkillRatings(names, edits, profileSkills, previous);
   const [evidence, setEvidence] = useState<Record<string, string>>(() => Object.fromEntries(
     languages.map(({ id }) => [id, previous?.languages.find((entry) => entry.id === "jd-language-" + id)?.level ?? ""]),
   ));
@@ -65,35 +47,20 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
           'Chọn trình độ hiện tại cho từng kỹ năng. Các kỹ năng bạn có sẽ được điền vào CV.',
           'Rate your current level for each skill. The skills you have will be added to your CV.',
         )}</p>
-        {prefilled.length > 0 && <p role="status" className="mt-1 text-sm text-slate-600">{tr(
-          `Đã điền sẵn ${prefilled.length} kỹ năng theo trình độ trong hồ sơ của bạn. Bạn vẫn có thể đổi lại.`,
-          `${prefilled.length} skills were pre-filled from your profile levels. You can still change them.`,
-        )}</p>}
         <div className="mt-4 divide-y divide-border border-y border-border">
           {names.map((name) => {
-            const target = rubricTargets.get(name);
-            const level = target == null ? undefined : levelInfo(target);
-            const met = target == null || !Object.hasOwn(ratings, name) ? undefined : ratings[name] >= target;
             return (
               <label key={name} className="grid items-center gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)]">
                 <span className="break-words text-sm font-medium text-ink">
                   {name}
-                  {optional.includes(name) && <span className="ml-2 text-xs font-normal text-slate-600">{tr("Ưu tiên", "Preferred")}</span>}
-                  {level && (
-                    <span className="mt-1 block text-xs font-normal text-slate-600">
-                      {tr("Mức JD", "JD level")} · {level.code} {level.label}
-                      {met != null && target !== 0 && (
-                        <span className={met ? "ml-2 text-brand" : "ml-2 text-amber-700"}>
-                          {met ? tr("Đạt", "Meets level") : tr("Dưới mức", "Below level")}
-                        </span>
-                      )}
-                    </span>
-                  )}
+                  <span className="ml-2 text-xs font-normal text-slate-600">
+                    {required.includes(name) ? tr("Bắt buộc", "Required") : tr("Ưu tiên", "Preferred")}
+                  </span>
                 </span>
                 <select className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm" value={Object.hasOwn(ratings, name) ? ratings[name] : ''}
                   onChange={(event) => {
                     const value = Number(event.target.value) as SkillLevelNumber;
-                    setRatings((current) => ({ ...current, [name]: value }));
+                    setEdits((current) => ({ ...current, [name]: value }));
                   }}>
                   <option value="" disabled>{tr('Chọn trình độ', 'Select your level')}</option>
                   {SKILL_LEVELS.map(({ code, level, label }) => (
@@ -171,7 +138,7 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
           )}
         </div>
       )}
-      <button type="button" disabled={!complete || findingJobs} onClick={() => onContinue({ skills, languages: jdLanguageEntries(languages, evidence, cvLanguage) })}
+      <button type="button" disabled={!complete || findingJobs} onClick={() => onContinue({ skills, ratings, languages: jdLanguageEntries(languages, evidence, cvLanguage) })}
         className="mt-5 inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-medium text-white hover:bg-brand disabled:opacity-50">
         {tr('Tiếp tục chọn mẫu CV', 'Continue to CV templates')}
         <ArrowRight size={15} aria-hidden="true" />

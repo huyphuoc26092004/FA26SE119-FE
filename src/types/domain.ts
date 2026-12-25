@@ -10,6 +10,7 @@ export interface User {
 }
 export interface SkillItem {
   name: string;
+  source?: 'assessment';
   level?: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert';
   category?: 'technical' | 'soft' | 'tool';
 }
@@ -276,6 +277,10 @@ export interface SemanticMatchingDetail {
   recommendationBreakdown?: {
     skillWeight: number;
     positionWeight: number;
+    prioritySkillWeight?: number;
+    nonPrioritySkillWeight?: number;
+    prioritySkills?: { matched: number; total: number };
+    nonPrioritySkills?: { matched: number; total: number };
     matchedSkillCount: number;
     totalSkillCount: number;
     positionScore: number | null;

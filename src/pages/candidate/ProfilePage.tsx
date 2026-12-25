@@ -660,7 +660,12 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                   key={item.name}
                   className="flex items-baseline justify-between gap-4 border-b border-border py-3"
                 >
-                  <span className="min-w-0 text-[15px] text-ink">{item.name}</span>
+                  <span className="min-w-0 text-[15px] text-ink">
+                    {item.name}
+                    {item.source === 'assessment' && <span className="block text-xs text-slate-500">
+                      {language === 'vi' ? 'Đánh giá kỹ năng' : 'Skill assessment'}
+                    </span>}
+                  </span>
                   <span className={`shrink-0 text-[13px] ${getLevelTextClass(item.level)}`}>
                     {formatLevelName(item.level)}
                   </span>
