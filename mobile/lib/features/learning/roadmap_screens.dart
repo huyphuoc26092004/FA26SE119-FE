@@ -63,6 +63,16 @@ class _NewRoadmapSheet extends ConsumerStatefulWidget {
 
 class _NewRoadmapSheetState extends ConsumerState<_NewRoadmapSheet> {
   String? _jobId;
+  bool _pasted = false;
+  final _jd = TextEditingController();
+  final _title = TextEditingController();
+
+  @override
+  void dispose() {
+    _jd.dispose();
+    _title.dispose();
+    super.dispose();
+  }
   bool _busy = false;
   Object? _error;
 
@@ -85,11 +95,37 @@ class _NewRoadmapSheetState extends ConsumerState<_NewRoadmapSheet> {
   Widget build(BuildContext context) {
     final repo = ref.watch(repositoryProvider);
     final tests = (ref.watch(assessmentsProvider).value ?? const <Assessment>[]).where((t) => t.completed).toList();
+    final jd = _jd.text.trim();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      JobField(label: tr('Việc làm bạn nhắm tới', 'Job you aim for'), value: _jobId, onChanged: (v) => setState(() => _jobId = v)),
+      PillRow(children: [
+        Pill(label: tr('Việc làm có sẵn', 'Existing job'), active: !_pasted, onTap: () => setState(() => _pasted = false)),
+        Pill(label: tr('JD dán tay', 'Pasted JD'), active: _pasted, onTap: () => setState(() => _pasted = true)),
+      ]),
+      const SizedBox(height: 16),
+      if (!_pasted)
+        JobField(label: tr('Việc làm bạn nhắm tới', 'Job you aim for'), value: _jobId, onChanged: (v) => setState(() => _jobId = v))
+      else ...[
+        LabeledField(label: tr('Vị trí (không bắt buộc)', 'Role (optional)'), controller: _title, hint: 'Data Analyst', maxLength: 150),
+        const SizedBox(height: 12),
+        LabeledField(
+          label: tr('Nội dung JD', 'Job description'),
+          controller: _jd,
+          minLines: 5,
+          maxLines: 10,
+          maxLength: 50000,
+          hint: tr('Lộ trình dành cho kỹ năng JD cần mà hồ sơ của bạn còn thiếu.', 'The roadmap covers skills the JD needs that your profile lacks.'),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
       const SizedBox(height: 16),
       if (_error != null) ...[ErrorBox(error: _error!), const SizedBox(height: 16)],
-      BigButton(label: tr('Tạo lộ trình', 'Make roadmap'), busy: _busy, onPressed: _jobId == null ? null : () => _run(() => repo.startJobRoadmap(_jobId!))),
+      BigButton(
+        label: tr('Tạo lộ trình', 'Make roadmap'),
+        busy: _busy,
+        onPressed: _pasted
+            ? (jd.length < 30 ? null : () => _run(() => repo.startPastedRoadmap(jd, title: _title.text.trim())))
+            : (_jobId == null ? null : () => _run(() => repo.startJobRoadmap(_jobId!))),
+      ),
       if (tests.isNotEmpty) ...[
         const SizedBox(height: 10),
         BigButton(

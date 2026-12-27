@@ -12,6 +12,8 @@ import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../widgets/kit.dart';
+import '../../widgets/document_view.dart';
+import 'resume_document.dart';
 import 'resumes_screen.dart';
 
 class ResumeDetailScreen extends ConsumerStatefulWidget {
@@ -60,19 +62,36 @@ class _ResumeDetailScreenState extends ConsumerState<ResumeDetailScreen> {
     });
   }
 
+  /// A CV with its own Word/PowerPoint document is edited on that document by default; the form stays available.
+  void _edit(Resume cv) {
+    if (!cv.hasDocument) {
+      context.push('/resumes/$id/edit');
+      return;
+    }
+    showAppSheet<void>(context,
+        title: tr('Sửa CV trên tài liệu Word', 'Edit the CV on its document'),
+        builder: (_) => DocumentEditSheet(cv: cv, onForm: () => context.push('/resumes/$id/edit')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final value = ref.watch(resumeProvider(id));
     final cv = value.value;
+    final template = cv?.templateId == null ? null : ref.watch(resumeTemplatesProvider).value?.where((t) => t.id == cv!.templateId).firstOrNull;
+    final locked = template != null && !template.canUse;
     return DetailPage(
       title: 'CV',
       onRefresh: () => ref.refresh(resumeProvider(id).future),
       actions: cv == null
           ? null
           : [
-              IconButton(tooltip: tr('Sửa', 'Edit'), icon: const Icon(Icons.edit_outlined), onPressed: () => context.push('/resumes/$id/edit')),
+              IconButton(tooltip: tr('Sửa', 'Edit'), icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(cv)),
               PopupMenuButton<String>(
                 onSelected: (v) => switch (v) {
+                  'jd' => context.push('/jd-fit?resumeId=$id'),
+                  'document' => _run(() async {
+                      await openResumeDocument(ref, cv);
+                    }),
                   'primary' => _run(() async {
                       await ref.read(repositoryProvider).setPrimary(id);
                       resumesChanged(ref, id);
@@ -80,6 +99,8 @@ class _ResumeDetailScreenState extends ConsumerState<ResumeDetailScreen> {
                   _ => _delete(cv),
                 },
                 itemBuilder: (_) => [
+                  if (cv.isReady) PopupMenuItem(value: 'jd', child: Text(tr('So với JD dán tay', 'Compare with a pasted JD'))),
+                  if (cv.hasDocument && !locked) PopupMenuItem(value: 'document', child: Text(tr('Mở tài liệu Word/PowerPoint', 'Open the Word/PowerPoint file'))),
                   if (!cv.isPrimary && cv.isReady) PopupMenuItem(value: 'primary', child: Text(tr('Đặt làm CV chính', 'Set as primary'))),
                   PopupMenuItem(value: 'delete', child: Text(tr('Xóa CV', 'Delete CV'), style: const TextStyle(color: AppColors.danger))),
                 ],
@@ -88,7 +109,12 @@ class _ResumeDetailScreenState extends ConsumerState<ResumeDetailScreen> {
       bottom: cv == null
           ? null
           : cv.isReady
-              ? BigButton(label: tr('Mở PDF', 'Open PDF'), icon: Icons.picture_as_pdf_outlined, busy: _busy, onPressed: () => _openPdf(cv))
+              ? BigButton(
+                  label: locked ? tr('Cần nâng cấp gói để tải', 'Upgrade to download') : tr('Mở PDF', 'Open PDF'),
+                  icon: locked ? Icons.lock_outline : Icons.picture_as_pdf_outlined,
+                  busy: _busy,
+                  onPressed: locked ? null : () => _openPdf(cv),
+                )
               : BigButton(label: tr('Xem lại và xác nhận', 'Review and confirm'), onPressed: () => context.push('/resumes/$id/edit')),
       children: cv == null
           ? [AsyncView(value: value, onRetry: () => ref.invalidate(resumeProvider(id)), data: (_) => const SizedBox.shrink())]
@@ -102,6 +128,23 @@ class _ResumeDetailScreenState extends ConsumerState<ResumeDetailScreen> {
                   Tag(cv.language == 'en' ? 'English' : 'Tiếng Việt'),
                 ]),
               ]),
+              if (locked) TemplatePlanNote(template: template, saved: true, onUpgrade: () => context.push('/plans')),
+              if (cv.hasDocument && !locked)
+                AppCard(
+                  onTap: () => _edit(cv),
+                  child: Row(children: [
+                    const Icon(Icons.description_outlined, color: AppColors.action),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(tr('Sửa trực tiếp trên Word', 'Edit directly in Word'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                        BodyText(tr('Mở tài liệu bằng Word trên điện thoại, sửa rồi tải bản đã sửa lên.', 'Open the document in Word on your phone, edit it, then upload it.'), size: 13, color: AppColors.muted),
+                      ]),
+                    ),
+                    const Icon(Icons.chevron_right, color: AppColors.subtle),
+                  ]),
+                ),
+              if (cv.templateId != null || cv.hasDocument) ResumeLookCard(cv: cv),
               if (cv.isReady) ...[_Analysis(resumeId: id), _Alignment(resumeId: id)],
               ResumeContent(cv),
             ],
@@ -154,7 +197,7 @@ class _AnalysisState extends ConsumerState<_Analysis> {
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(tr('Chất lượng CV: hạng ${a.grade}', 'CV quality: grade ${a.grade}'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
-                    BodyText(tr('ATS ${a.ats} · Nội dung ${a.content}', 'ATS ${a.ats} · Content ${a.content}'), color: AppColors.muted, size: 13),
+                    BodyText(tr('Chất lượng CV ${a.ats} · Nội dung ${a.content}', 'CV quality ${a.ats} · Content ${a.content}'), color: AppColors.muted, size: 13),
                     BodyText(tr('Xem ${a.suggestions.length} gợi ý sửa', 'See ${a.suggestions.length} suggestions'), color: AppColors.action, size: 13),
                   ]),
                 ),
@@ -214,7 +257,7 @@ class _ResumeAnalysisScreenState extends ConsumerState<ResumeAnalysisScreen> {
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      for (final (label, score) in [('ATS', a.ats), (tr('Nội dung', 'Content'), a.content)]) ...[
+                      for (final (label, score) in [(tr('Chất lượng CV (6 nhóm tiêu chí)', 'CV quality (6 criteria groups)'), a.ats), (tr('Nội dung', 'Content'), a.content)]) ...[
                         Row(children: [Expanded(child: BodyText(label, size: 13)), BodyText('$score', size: 13)]),
                         ThinBar(value: score),
                         const SizedBox(height: 8),
@@ -223,6 +266,15 @@ class _ResumeAnalysisScreenState extends ConsumerState<ResumeAnalysisScreen> {
                   ),
                 ]),
                 if (a.summary.isNotEmpty) ...[const SizedBox(height: 10), BodyText(a.summary)],
+                // Which criteria were not scored (they need the original file), so the score is read correctly.
+                for (final note in a.limitations) ...[
+                  const SizedBox(height: 8),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    const Padding(padding: EdgeInsets.only(top: 2), child: Icon(Icons.info_outline, size: 15, color: AppColors.muted)),
+                    const SizedBox(width: 6),
+                    Expanded(child: BodyText(note, size: 13, color: AppColors.muted)),
+                  ]),
+                ],
                 const SizedBox(height: 6),
                 BodyText(formatDateTime(a.createdAt), size: 12, color: AppColors.muted),
               ]),

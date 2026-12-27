@@ -6,6 +6,7 @@ import '../../core/i18n.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../widgets/kit.dart';
+import '../../widgets/location_field.dart';
 import '../../widgets/skills_field.dart';
 import '../auth/auth_controller.dart';
 
@@ -48,7 +49,7 @@ class _FormState extends ConsumerState<_Form> {
   late final _salary = TextEditingController(text: p.expectedSalary == null ? '' : groupDigits(p.expectedSalary!));
   late final _goal = TextEditingController(text: p.careerGoal);
   late final _bio = TextEditingController(text: p.bio);
-  late String? _dateOfBirth = p.dateOfBirth;
+  late final String? _dateOfBirth = p.dateOfBirth;
   late String _level = p.experienceLevel;
   late String _type = p.employmentType;
   late String _currency = p.salaryCurrency;
@@ -70,19 +71,6 @@ class _FormState extends ConsumerState<_Form> {
         selected: current,
         label: (v) => employmentLabel(v, vi: AppLanguage.vi.value));
     if (value != null) setState(() => onPicked(value));
-  }
-
-  Future<void> _pickBirthDate() async {
-    final now = DateTime.now();
-    final selected = await showDatePicker(
-      context: context,
-      firstDate: DateTime(1900),
-      lastDate: DateTime(now.year, now.month, now.day - 1),
-      initialDate: DateTime(now.year - 18),
-    );
-    if (selected != null && mounted) {
-      setState(() => _dateOfBirth = selected.toIso8601String().split('T').first);
-    }
   }
 
   Future<void> _save() async {
@@ -124,7 +112,7 @@ class _FormState extends ConsumerState<_Form> {
             onClear: () => setState(() => _level = ''),
           ),
           SkillsField(label: tr('Kỹ năng', 'Skills'), skills: _skills, onChanged: (v) => setState(() => _skills = v)),
-          LabeledField(label: tr('Nơi muốn làm việc', 'Preferred location'), controller: _location, hint: 'Hồ Chí Minh'),
+          LocationField(label: tr('Nơi muốn làm việc', 'Preferred location'), controller: _location, hint: 'Hồ Chí Minh'),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
               flex: 3,
@@ -158,23 +146,22 @@ class _FormState extends ConsumerState<_Form> {
           ),
           LabeledField(label: tr('Mục tiêu nghề nghiệp', 'Career goal'), controller: _goal, minLines: 2, maxLines: 5),
           SectionTitle(tr('Thông tin cá nhân', 'About you')),
-          if (p.name.trim().isEmpty)
-            LabeledField(label: tr('Họ và tên', 'Full name'), controller: _name)
-          else
-            PickField(label: tr('Họ và tên', 'Full name'), value: p.name, onTap: null),
+          PickField(label: tr('Họ và tên', 'Full name'), value: p.name, onTap: null),
           PickField(label: tr('Email đăng nhập', 'Sign-in email'), value: p.email, onTap: null),
-          PickField(label: tr('Ngày tháng năm sinh', 'Date of birth'), value: _dateOfBirth,
-            onTap: p.dateOfBirth == null ? _pickBirthDate : null),
+          PickField(label: tr('Ngày tháng năm sinh', 'Date of birth'), value: _dateOfBirth, onTap: null),
+          PickField(label: tr('Số điện thoại', 'Phone'), value: p.phone, onTap: null),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => context.push('/account/profile'),
+              child: Text(tr('Họ tên, ngày sinh, số điện thoại sửa ở Tài khoản', 'Edit name, birth date and phone in Account')),
+            ),
+          ),
           LabeledField(
             label: tr('Công việc hiện tại', 'Current job'),
             controller: _headline,
             hint: 'Java Developer · FPT Software',
             helper: tr('Viết chức danh, dấu · rồi tên công ty.', 'Title, then ·, then the company.'),
-          ),
-          LabeledField(
-            label: tr('Số điện thoại', 'Phone'),
-            controller: _phone,
-            keyboardType: TextInputType.phone,
           ),
           LabeledField(label: tr('Giới thiệu ngắn', 'Short bio'), controller: _bio, minLines: 3, maxLines: 8),
         ],

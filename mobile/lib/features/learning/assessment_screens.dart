@@ -388,6 +388,28 @@ class _Result extends ConsumerStatefulWidget {
 
 class _ResultState extends ConsumerState<_Result> {
   bool _busy = false;
+  String? _confirming;
+
+  /// Puts the level the test showed on the career profile, replacing a higher self-rating.
+  Future<void> _useAssessedLevel(SkillScore s) async {
+    final yes = await confirm(context,
+        title: tr('Dùng mức từ bài test?', 'Use the assessed level?'),
+        body: tr('Đổi mức ${s.skill} trong hồ sơ từ L${s.previousLevel} xuống L${s.assessedLevel}?', 'Lower ${s.skill} on your profile from L${s.previousLevel} to L${s.assessedLevel}?'),
+        action: tr('Đổi mức', 'Change level'));
+    if (!yes) return;
+    setState(() => _confirming = s.skill);
+    try {
+      await ref.read(repositoryProvider).confirmSkillLevel(widget.test.id, s.skill);
+      ref.invalidate(assessmentProvider(widget.test.id));
+      ref.invalidate(assessmentsProvider);
+      ref.invalidate(careerProfileProvider);
+      if (mounted) toast(context, tr('Đã cập nhật mức kỹ năng trong hồ sơ.', 'Skill level updated on your profile.'));
+    } catch (e) {
+      if (mounted) showError(context, e);
+    } finally {
+      if (mounted) setState(() => _confirming = null);
+    }
+  }
 
   Future<void> _roadmap() async {
     setState(() => _busy = true);
@@ -436,12 +458,29 @@ class _ResultState extends ConsumerState<_Result> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
                     Expanded(child: BodyText(s.skill)),
-                    Tag('${levelFromScore(s.score).code} · ${levelFromScore(s.score).label}', tone: s.score >= skillPassScore ? TagTone.brand : TagTone.warn),
+                    Tag(
+                      s.assessedLevel != null || s.profileStatus == null
+                          ? '${(s.assessedLevel != null ? skillLevels[s.assessedLevel!.clamp(0, 4)] : levelFromScore(s.score)).code} · ${(s.assessedLevel != null ? skillLevels[s.assessedLevel!.clamp(0, 4)] : levelFromScore(s.score)).label}'
+                          : tr('Chưa đủ dữ liệu xếp mức', 'Not enough evidence'),
+                      tone: s.score >= skillPassScore ? TagTone.brand : TagTone.warn,
+                    ),
                     const SizedBox(width: 8),
                     SizedBox(width: 28, child: Text('${s.score}', textAlign: TextAlign.right, style: const TextStyle(fontSize: 14))),
                   ]),
                   const SizedBox(height: 6),
                   ThinBar(value: s.score),
+                  if (s.profileStatus == 'APPLIED') ...[const SizedBox(height: 4), BodyText(tr('Đã cập nhật hồ sơ', 'Added to profile'), size: 12, color: AppColors.muted)],
+                  if (s.profileStatus == 'KEPT_HIGHER') ...[
+                    const SizedBox(height: 4),
+                    Row(children: [
+                      Expanded(child: BodyText(tr('Hồ sơ giữ mức hiện tại (L${s.previousLevel ?? '?'})', 'Profile keeps its level (L${s.previousLevel ?? '?'})'), size: 12, color: AppColors.muted)),
+                      if (s.previousLevel != null && s.assessedLevel != null)
+                        TextButton(
+                          onPressed: _confirming != null ? null : () => _useAssessedLevel(s),
+                          child: Text(_confirming == s.skill ? tr('Đang cập nhật…', 'Updating…') : tr('Dùng mức từ bài test', 'Use assessed level')),
+                        ),
+                    ]),
+                  ],
                 ]),
               ),
           ]),

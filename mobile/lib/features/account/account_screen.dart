@@ -85,6 +85,7 @@ class AccountScreen extends ConsumerWidget {
           ListRowTile(icon: Icons.route_outlined, title: tr('Lộ trình học', 'Learning roadmaps'), onTap: () => context.push('/roadmaps')),
           ListRowTile(icon: Icons.mail_outline, title: tr('Thư ứng tuyển', 'Application letters'), onTap: () => context.push('/applications')),
           ListRowTile(icon: Icons.payments_outlined, title: tr('Ước tính lương', 'Salary estimate'), onTap: () => context.push('/salary')),
+          ListRowTile(icon: Icons.content_paste_search_outlined, title: tr('So CV với JD dán tay', 'Compare a CV with a pasted JD'), onTap: () => context.push('/jd-fit')),
         ]),
         ListGroup(children: [
           ListRowTile(icon: Icons.workspace_premium_outlined, title: tr('Gói dịch vụ và token', 'Plans and tokens'), onTap: () => context.push('/plans')),

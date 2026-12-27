@@ -214,6 +214,18 @@ class _TargetedCvSheetState extends ConsumerState<_TargetedCvSheet> {
       if (_error != null) ...[ErrorBox(error: _error!), const SizedBox(height: 16)],
       if (_busy) ...[AiWaiting(tr('AI đang viết CV, có thể mất một phút.', 'AI is writing the CV. This can take a minute.')), const SizedBox(height: 16)],
       BigButton(label: tr('Tạo CV', 'Make CV'), busy: _busy, onPressed: source == null ? null : () => _create(source)),
+      const SizedBox(height: 8),
+      Center(
+        child: TextButton(
+          onPressed: _busy
+              ? null
+              : () {
+                  Navigator.of(context).pop();
+                  widget.page.push('/resumes/from-jd?jobId=${Uri.encodeQueryComponent(widget.job.id)}');
+                },
+          child: Text(tr('Hoặc tạo CV mới theo JD từ hồ sơ của bạn', 'Or build a new CV for this JD from your profile')),
+        ),
+      ),
     ]);
   }
 }

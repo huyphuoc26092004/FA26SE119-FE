@@ -5,15 +5,20 @@ import '../../core/i18n.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
-import '../../widgets/cv_paper.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../widgets/document_view.dart';
 import '../../widgets/kit.dart';
 import 'template_preview.dart';
 
 /// Opens the template gallery. Resolves to the chosen template, or null when the
 /// user goes back without choosing.
-Future<ResumeTemplate?> pickResumeTemplate(BuildContext context, {String? selectedId, bool allowSkip = false}) =>
+///
+/// [templates] limits the gallery to a given list (e.g. templates recommended for a JD); by default it
+/// shows every template with the plan lock of each.
+Future<ResumeTemplate?> pickResumeTemplate(BuildContext context, {String? selectedId, bool allowSkip = false, List<ResumeTemplate>? templates, String? title}) =>
     Navigator.of(context, rootNavigator: true).push<ResumeTemplate>(
-      MaterialPageRoute(builder: (_) => TemplatePickerScreen(selectedId: selectedId, allowSkip: allowSkip)),
+      MaterialPageRoute(builder: (_) => TemplatePickerScreen(selectedId: selectedId, allowSkip: allowSkip, templates: templates, title: title)),
     );
 
 /// Sentinel returned when the user skips choosing (keeps the default template).
@@ -21,9 +26,11 @@ final skippedTemplate = ResumeTemplate.fromJson(const {'id': ''});
 
 /// Grid of every template drawn as a real page with sample content.
 class TemplatePickerScreen extends ConsumerStatefulWidget {
-  const TemplatePickerScreen({super.key, this.selectedId, this.allowSkip = false});
+  const TemplatePickerScreen({super.key, this.selectedId, this.allowSkip = false, this.templates, this.title});
   final String? selectedId;
   final bool allowSkip;
+  final List<ResumeTemplate>? templates;
+  final String? title;
 
   @override
   ConsumerState<TemplatePickerScreen> createState() => _TemplatePickerScreenState();
@@ -41,9 +48,10 @@ class _TemplatePickerScreenState extends ConsumerState<TemplatePickerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final value = ref.watch(resumeTemplatesProvider);
+    final given = widget.templates;
+    final value = given == null ? ref.watch(resumeTemplatesProvider) : AsyncValue.data(given);
     return Scaffold(
-      appBar: AppBar(title: Text(tr('Chọn mẫu CV', 'Choose a CV template'))),
+      appBar: AppBar(title: Text(widget.title ?? tr('Chọn mẫu CV', 'Choose a CV template'))),
       bottomNavigationBar: widget.allowSkip
           ? SafeArea(
               top: false,
@@ -66,8 +74,8 @@ class _TemplatePickerScreenState extends ConsumerState<TemplatePickerScreen> {
               child: EmptyBox(title: tr('Chưa có mẫu CV nào.', 'No CV templates yet.'), detail: tr('CV sẽ dùng mẫu mặc định.', 'Your CV will use the default template.')),
             );
           }
-          final languages = all.map((t) => t.language).toSet();
-          final shown = _language == 'all' ? all : all.where((t) => t.language == _language).toList();
+          final languages = all.expand((t) => t.language == 'both' ? const ['vi', 'en'] : [t.language]).toSet();
+          final shown = _language == 'all' ? all : all.where((t) => t.fitsLanguage(_language)).toList();
           return CustomScrollView(slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
@@ -113,6 +121,13 @@ class _TemplatePickerScreenState extends ConsumerState<TemplatePickerScreen> {
   }
 }
 
+/// Language and kind under a template name, e.g. "Tiếng Việt · Word".
+String _meta(ResumeTemplate t) => [
+      switch (t.language) { 'en' => 'English', 'both' => tr('Việt / Anh', 'VI / EN'), _ => 'Tiếng Việt' },
+      if (t.hasDocument) tr('Tài liệu Word/PowerPoint', 'Word/PowerPoint'),
+      if ((t.careerMatch ?? 0) > 0) tr('Hợp ngành nghề', 'Fits the role'),
+    ].join(' · ');
+
 class _TemplateCard extends StatelessWidget {
   const _TemplateCard({required this.template, required this.selected, required this.onTap});
   final ResumeTemplate template;
@@ -135,8 +150,9 @@ class _TemplateCard extends StatelessWidget {
                   border: Border.all(color: selected ? AppColors.action : AppColors.border, width: selected ? 2 : 1),
                 ),
                 padding: EdgeInsets.all(selected ? 1 : 2),
-                child: ClipRRect(borderRadius: BorderRadius.circular(8), child: CvPaper(html: renderTemplateSample(template))),
+                child: ClipRRect(borderRadius: BorderRadius.circular(8), child: AspectRatio(aspectRatio: a4Width / a4Height, child: IgnorePointer(child: TemplateThumb(template: template)))),
               ),
+              if (!template.canUse) Positioned(left: 8, top: 8, child: TemplateLockBadge(template: template)),
               if (selected)
                 Positioned(
                   top: 8,
@@ -152,7 +168,7 @@ class _TemplateCard extends StatelessWidget {
             Text(template.name.isEmpty ? tr('Mẫu chưa đặt tên', 'Untitled template') : template.name,
                 maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
             const SizedBox(height: 2),
-            Text(template.language == 'en' ? 'English' : 'Tiếng Việt', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+            Text(_meta(template), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
           ]),
         ),
       );
@@ -185,7 +201,7 @@ class _TemplatePreviewScreenState extends State<TemplatePreviewScreen> {
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(t.name.isEmpty ? tr('Mẫu chưa đặt tên', 'Untitled template') : t.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text('${_index + 1} / $count · ${t.language == 'en' ? 'English' : 'Tiếng Việt'}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          Text('${_index + 1} / $count · ${_meta(t)}', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
         ]),
       ),
       body: Column(children: [
@@ -201,10 +217,15 @@ class _TemplatePreviewScreenState extends State<TemplatePreviewScreen> {
             padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
             child: DecoratedBox(
               decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.border)),
-              child: CvPaper(key: ValueKey(t.id), html: renderTemplateSample(t), interactive: true),
+              child: TemplateThumb(key: ValueKey(t.id), template: t, interactive: true),
             ),
           ),
         ),
+        if (!t.canUse)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            child: TemplatePlanNote(template: t, onUpgrade: () => context.push('/plans')),
+          ),
       ]),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(color: AppColors.canvas, border: Border(top: BorderSide(color: AppColors.border))),
@@ -220,9 +241,11 @@ class _TemplatePreviewScreenState extends State<TemplatePreviewScreen> {
               ),
               Expanded(
                 child: BigButton(
-                  label: current ? tr('Đang dùng mẫu này', 'Current template') : tr('Dùng mẫu này', 'Use this template'),
-                  icon: current ? Icons.check : null,
-                  onPressed: () => Navigator.of(context).pop(t),
+                  label: current
+                      ? tr('Đang dùng mẫu này', 'Current template')
+                      : t.canUse ? tr('Dùng mẫu này', 'Use this template') : tr('Cần nâng cấp gói', 'Upgrade needed'),
+                  icon: current ? Icons.check : t.canUse ? null : Icons.lock_outline,
+                  onPressed: current || t.canUse ? () => Navigator.of(context).pop(t) : null,
                 ),
               ),
               IconButton(
