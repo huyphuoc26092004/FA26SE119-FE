@@ -30,6 +30,9 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
   const { isVietnamese: vi } = useTranslation();
   const editor = useRef<SuperDocRef>(null);
   const [ready, setReady] = useState(false);
+  // SuperDoc báo lỗi xuất DOCX qua onException rồi trả lại file gốc, nên phải tự bắt để không báo "đã lưu" sai.
+  const exportFailed = useRef(false);
+  const exporting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [changed, setChanged] = useState(false);
@@ -271,7 +274,14 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
     setError('');
     setBusy(true);
     try {
+      exportFailed.current = false;
+      exporting.current = true;
       const edited = changed ? await instance.export({ triggerDownload: false, isFinalDoc: true }) : word;
+      exporting.current = false;
+      if (exportFailed.current) {
+        throw new Error(tr('Không xuất được bản Word đã sửa nên chưa lưu. Hãy thử lại hoặc tải DOCX lên lại.',
+          'Could not export the edited Word file, so nothing was saved. Try again or upload the DOCX again.'));
+      }
       if (download) {
         downloadWord(edited, title);
       } else {
@@ -282,6 +292,7 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : tr('Không lưu được tệp Word.', 'Could not save the Word document.'));
     } finally {
+      exporting.current = false;
       setBusy(false);
     }
   };
@@ -335,7 +346,8 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
           } : undefined}>
           <SuperDocEditor ref={editor} document={word} documentMode="editing" contained telemetry={telemetry}
             zoom={zoom} style={{ height: 'min(65vh, 760px)', width: '100%', minWidth: 0 }}
-            onReady={() => setReady(true)} onContentError={rejectContent} onException={rejectContent}
+            onReady={() => setReady(true)} onContentError={rejectContent}
+            onException={() => { if (exporting.current) exportFailed.current = true; else rejectContent(); }}
             onTransaction={template ? ({ transaction }) => {
               if (transaction.selectionSet || transaction.docChanged) inspectSelection();
             } : undefined}
