@@ -794,7 +794,7 @@ class Resume {
   /// Skill levels L1–L4 kept with the CV (`frontend_fields.detailedSkills`), by skill name.
   Map<String, int> get skillLevels => {
         for (final s in maps(asMap(structured['frontend_fields']), ['detailedSkills']))
-          if (str(s, ['name']) case final name?) name: _itemLevels.indexOf(str(s, ['level']) ?? '') + 1,
+          ?str(s, ['name']): _itemLevels.indexOf(str(s, ['level']) ?? '') + 1,
       };
 
   Resume copyWith({Json? structured, String? templateId, List<String>? skills, String? language, String? name}) => Resume(

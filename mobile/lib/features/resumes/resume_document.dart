@@ -197,7 +197,7 @@ class _DocumentEditSheetState extends ConsumerState<DocumentEditSheet> {
               ? null
               : () => _run(() async {
                     final saved = await uploadEditedDocument(ref, widget.cv);
-                    if (!saved || !mounted) return;
+                    if (!saved || !context.mounted) return;
                     Navigator.of(context).pop();
                     toast(context, tr('Đã cập nhật CV từ tài liệu đã sửa.', 'CV updated from the edited document.'));
                   }),

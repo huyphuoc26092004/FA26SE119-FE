@@ -327,8 +327,7 @@ class CandidateRepository {
     final body = asMap(await api.post('/assessments/skill-proficiency', data: {'jdText': jdText}, timeout: const Duration(minutes: 3)));
     return {
       for (final r in maps(body, ['results']))
-        if (str(r, ['skill_name']) case final name?)
-          name: r['status'] == 'ASSESSED' && r['required_level'] is num ? (r['required_level'] as num).round().clamp(0, 4) : null,
+        ?str(r, ['skill_name']): r['status'] == 'ASSESSED' && r['required_level'] is num ? (r['required_level'] as num).round().clamp(0, 4) : null,
     };
   }
 
