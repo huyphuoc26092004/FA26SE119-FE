@@ -1,6 +1,29 @@
 /// Backend error texts (ProblemDetail.detail, always English) in Vietnamese.
 /// The first group is the same table as the web app (authService.ts).
 const _known = <String, String>{
+  // Tải lên bản Word/PowerPoint đã sửa (PUT /resumes/{id}/word).
+  'This CV does not have an editable Word document': 'CV này không có tài liệu Word để sửa.',
+  'Upload a DOCX or PPTX document': 'Hãy tải lên tệp DOCX hoặc PPTX.',
+  'Upload a PPTX document': 'Hãy tải lên tệp PPTX.',
+  'Expected a DOCX or PPTX document': 'Hãy chọn tệp DOCX hoặc PPTX.',
+  'Keep the editable format of the selected template': 'Hãy giữ đúng định dạng của mẫu CV (Word vẫn là .docx, PowerPoint vẫn là .pptx).',
+  'Keep the format of the uploaded document': 'Hãy giữ đúng định dạng của tài liệu đã tải lên ban đầu.',
+  'Invalid editable document': 'Tài liệu tải lên không hợp lệ.',
+  'Invalid DOCX document': 'Tệp DOCX không hợp lệ.',
+  'Invalid or encrypted DOCX document signature': 'Tệp DOCX không hợp lệ hoặc đã đặt mật khẩu.',
+  'DOCX has no editable content': 'Tệp DOCX không có nội dung chỉnh sửa được.',
+  'DOCX is missing its Word document structure': 'Tệp DOCX bị thiếu cấu trúc tài liệu Word.',
+  'DOCX macros and embedded objects are not accepted': 'Không nhận tệp DOCX có macro hoặc đối tượng nhúng.',
+  'DOCX contains a linked external resource': 'Tệp DOCX có liên kết tới tài nguyên bên ngoài, hệ thống không nhận.',
+  'DOCX expanded content exceeds 20 MB': 'Nội dung tệp DOCX sau khi giải nén vượt quá 20 MB.',
+  'Could not read the DOCX document': 'Không đọc được tệp DOCX.',
+  'Invalid PPTX file': 'Tệp PPTX không hợp lệ.',
+  'PPTX macros and embedded objects are not accepted': 'Không nhận tệp PPTX có macro hoặc đối tượng nhúng.',
+  'PPTX contains a linked external resource': 'Tệp PPTX có liên kết tới tài nguyên bên ngoài, hệ thống không nhận.',
+  'PowerPoint must be between 1 byte and 10 MB': 'Tệp PowerPoint phải nhỏ hơn 10 MB.',
+  'PowerPoint must contain 1 to 50 slides': 'Tệp PowerPoint phải có từ 1 đến 50 trang chiếu.',
+  'Could not read PowerPoint': 'Không đọc được tệp PowerPoint.',
+  'Word template not found': 'Không tìm thấy tài liệu Word của mẫu này.',
   'AI CV support returned an invalid proposal. Please try again.': 'AI chưa trả về gợi ý CV hợp lệ. Vui lòng thử lại.',
   'AI provider failed or returned an invalid result. Retry the request or check provider configuration.':
       'AI chưa trả về kết quả hợp lệ. Vui lòng thử lại.',
