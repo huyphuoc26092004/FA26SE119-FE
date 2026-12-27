@@ -29,6 +29,7 @@ import 'features/notifications/notifications_screen.dart';
 import 'features/payments/payments_screen.dart';
 import 'features/payments/sepay_screen.dart';
 import 'features/plans/plans_screen.dart';
+import 'features/resumes/jd_resume_screen.dart';
 import 'features/resumes/resume_detail_screen.dart';
 import 'features/resumes/resume_edit_screen.dart';
 import 'features/resumes/resumes_screen.dart';
@@ -102,6 +103,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, s) => JobFitScreen(jobId: s.pathParameters['id']!, resumeId: s.uri.queryParameters['cvId']),
       ),
       GoRoute(path: '/salary', builder: (_, _) => const SalaryScreen()),
+      GoRoute(path: '/jd-fit', builder: (_, s) => PastedJdFitScreen(resumeId: s.uri.queryParameters['resumeId'])),
       GoRoute(
         path: '/applications',
         builder: (_, s) => ApplicationDraftsScreen(jobId: s.uri.queryParameters['jobId']),
@@ -111,14 +113,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         redirect: (_, s) => s.extra is ApplicationDraft ? null : '/applications',
         builder: (_, s) => ApplicationEditScreen(draft: s.extra! as ApplicationDraft),
       ),
-      GoRoute(path: '/resumes/new', builder: (_, s) => ResumeEditScreen(templateId: s.uri.queryParameters['template'])),
+      GoRoute(
+        path: '/resumes/new',
+        builder: (_, s) => ResumeEditScreen(templateId: s.uri.queryParameters['template'], generationId: s.uri.queryParameters['generation']),
+      ),
+      GoRoute(path: '/resumes/from-jd', builder: (_, s) => JdResumeScreen(jobId: s.uri.queryParameters['jobId'])),
       GoRoute(
         path: '/resumes/:id',
         builder: (_, s) => ResumeDetailScreen(resumeId: s.pathParameters['id']!),
       ),
       GoRoute(
         path: '/resumes/:id/edit',
-        builder: (_, s) => ResumeEditScreen(resumeId: s.pathParameters['id']),
+        builder: (_, s) => ResumeEditScreen(resumeId: s.pathParameters['id'], generationId: s.uri.queryParameters['generation']),
       ),
       GoRoute(
         path: '/resumes/:id/analysis',

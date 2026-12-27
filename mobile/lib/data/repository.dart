@@ -158,6 +158,10 @@ class CandidateRepository {
   Future<AtsResult> ats(String jobId, String resumeId) async =>
       AtsResult.fromJson(asMap(await api.post('/jobs/$jobId/ats', data: {'resumeId': resumeId}, timeout: aiTimeout)));
 
+  /// ATS fit of a CV against a JD the candidate pasted (not a posting on the platform).
+  Future<AtsResult> pastedAts(String resumeId, String jdText) async =>
+      AtsResult.fromJson(asMap(await api.post('/jobs/pasted/ats', data: {'resumeId': resumeId, 'jdText': jdText}, timeout: aiTimeout)));
+
   Future<SalaryEstimate> estimateJobSalary(String jobId) async =>
       SalaryEstimate.fromJson(asMap(await api.post('/jobs/$jobId/salary-estimation', timeout: aiTimeout)));
 
@@ -238,8 +242,95 @@ class CandidateRepository {
   Future<List<Resume>> resumes() async => asList(await api.get('/resumes')).map(Resume.fromJson).toList();
   Future<Resume> resume(String id) async => Resume.fromJson(asMap(await api.get('/resumes/$id')));
 
+  /// Every template with whether the current plan may use it (can_use, requires_paid_plan).
   Future<List<ResumeTemplate>> resumeTemplates() async =>
-      asList(await api.get('/resumes/templates')).map(ResumeTemplate.fromJson).where((t) => t.html.isNotEmpty).toList();
+      asList(await api.get('/resumes/templates/access')).map(ResumeTemplate.fromJson).where((t) => t.html.isNotEmpty).toList();
+
+  /// Templates ranked for a job (career category and title), with plan access.
+  Future<List<ResumeTemplate>> templatesForJob(String jobId) async =>
+      asList(await api.get('/resumes/generation/template-recommendations', query: {'jobId': jobId})).map(ResumeTemplate.fromJson).toList();
+
+  /// A server-rendered template filled with the backend's sample content.
+  Future<String> templateSample(String id, {String? language}) async =>
+      str(asMap(await api.get('/resumes/templates/$id/sample-preview', query: {'language': ?language})), ['html']) ?? '';
+
+  /// A server-rendered template filled with [cv] (unsaved edits included).
+  Future<String> templatePreview(String id, Resume cv) async => str(asMap(await api.post('/resumes/templates/$id/preview', data: {
+        'language': cv.language,
+        'structuredData': cv.toWriteJson()['structured_data'],
+      })), ['html']) ?? '';
+
+  /// A saved CV drawn with its own template.
+  Future<String> resumePreview(String id) async => str(asMap(await api.get('/resumes/$id/preview')), ['html']) ?? '';
+
+  // ---- Word / PowerPoint documents ----
+
+  Future<DocumentFields> documentFields(String templateId) async =>
+      DocumentFields.fromJson(asMap(await api.get('/resumes/templates/$templateId/document-fields')));
+
+  /// The template's own Word/PowerPoint file filled with sample content.
+  Future<List<int>> documentSample(String templateId, String language) =>
+      api.getBytes('/resumes/templates/$templateId/document-sample', query: {'language': language}, accept: '*/*');
+
+  /// The template's Word/PowerPoint file filled with [cv].
+  Future<List<int>> documentPreview(String templateId, Resume cv) => api.postBytes('/resumes/templates/$templateId/word-preview',
+      data: {'language': cv.language, 'structuredData': cv.toWriteJson()['structured_data']}, timeout: const Duration(minutes: 2));
+
+  /// The CV's own document (DOCX or PPTX), as last saved.
+  Future<List<int>> resumeDocument(String id) => api.getBytes('/resumes/$id/word', accept: '*/*');
+
+  /// Replaces the CV's document with an edited copy; the format must stay the same (DOCX stays DOCX).
+  Future<void> saveResumeDocument(String id, List<int> bytes, String fileName) => api.put('/resumes/$id/word',
+      data: FormData.fromMap({'file': MultipartFile.fromBytes(bytes, filename: fileName, contentType: _mime(fileName))}),
+      timeout: const Duration(minutes: 2));
+
+  /// The text fields the backend read back from the CV's document.
+  Future<Resume> resumeDocumentFields(String id) async => Resume.fromJson(asMap(await api.get('/resumes/$id/word-review')));
+
+  Future<SlideImage> powerPointSlide(List<int> pptx, int slide) async => SlideImage.fromJson(asMap(await api.post(
+        '/resumes/powerpoint/preview?slide=$slide',
+        data: FormData.fromMap({'file': MultipartFile.fromBytes(pptx, filename: 'cv.pptx', contentType: _mime('cv.pptx'))}),
+        timeout: const Duration(minutes: 2),
+      )));
+
+  // ---- CV from a JD ----
+
+  /// Text of a JD file (PDF or DOCX).
+  Future<String> extractJd(List<int> bytes, String fileName) async => str(asMap(await api.post('/resumes/generation/extract',
+      data: FormData.fromMap({'file': MultipartFile.fromBytes(bytes, filename: fileName, contentType: _mime(fileName))}))), ['jd_text']) ?? '';
+
+  Future<CvGeneration> prepareGeneration({String? jobId, String? jdText, required String language, String? position}) async =>
+      CvGeneration.fromJson(asMap(await api.post('/resumes/generation/prepare', data: {
+        'jobId': ?jobId,
+        'jdText': ?jdText,
+        'language': language,
+        'position': ?position,
+      })));
+
+  Future<CvGeneration> generation(String id) async => CvGeneration.fromJson(asMap(await api.get('/resumes/generation/$id')));
+
+  Future<CvGeneration> chooseGenerationTemplate(String id, String templateId) async =>
+      CvGeneration.fromJson(asMap(await api.put('/resumes/generation/$id/template', data: {'templateId': templateId})));
+
+  /// The facts the CV will be built from (career profile), and what is still missing.
+  Future<(Resume, List<String>)> generationCandidate(String id) async {
+    final row = asMap(await api.get('/resumes/generation/$id/candidate'));
+    return (Resume.fromJson(row), strings(row, ['missing_fields', 'missing_identity']));
+  }
+
+  /// AI writes the CV for the JD from [cv]; returns the saved draft.
+  Future<Resume> generateResume(String id, Resume cv, {bool regenerate = false}) async =>
+      Resume.fromJson(asMap(await api.post('/resumes/generation/$id/generate', data: {...cv.toWriteJson(), 'regenerate': regenerate}, timeout: aiTimeout)));
+
+  /// Skills of a pasted JD with the level each needs (AI).
+  Future<Map<String, int?>> jdSkillLevels(String jdText) async {
+    final body = asMap(await api.post('/assessments/skill-proficiency', data: {'jdText': jdText}, timeout: const Duration(minutes: 3)));
+    return {
+      for (final r in maps(body, ['results']))
+        if (str(r, ['skill_name']) case final name?)
+          name: r['status'] == 'ASSESSED' && r['required_level'] is num ? (r['required_level'] as num).round().clamp(0, 4) : null,
+    };
+  }
 
   /// The backend reads the file with AI and returns a CV waiting for review.
   Future<Resume> uploadResume({required List<int> bytes, required String fileName, required String language}) async =>
@@ -250,6 +341,7 @@ class CandidateRepository {
   static DioMediaType? _mime(String fileName) => switch (fileName.split('.').last.toLowerCase()) {
         'pdf' => DioMediaType('application', 'pdf'),
         'docx' => DioMediaType('application', 'vnd.openxmlformats-officedocument.wordprocessingml.document'),
+        'pptx' => DioMediaType('application', 'vnd.openxmlformats-officedocument.presentationml.presentation'),
         'txt' => DioMediaType('text', 'plain'),
         'png' => DioMediaType('image', 'png'),
         'jpg' || 'jpeg' => DioMediaType('image', 'jpeg'),
@@ -313,7 +405,9 @@ class CandidateRepository {
       'subtitle': ?subtitle,
       'background': ?background,
     }, timeout: aiTimeout));
-    final text = cleanSuggestion(str(body, ['answer']) ?? '', field);
+    // `answer` is the assistant's note about the change; the text for the CV is in suggestions[].suggested_content.
+    final suggested = maps(body, ['suggestions']).map((s) => str(s, ['suggested_content'])?.trim()).whereType<String>().where((s) => s.isNotEmpty).firstOrNull;
+    final text = cleanSuggestion(suggested ?? str(body, ['answer']) ?? '', field);
     if (text.isEmpty) throw ApiException(tr('Trợ lý chưa trả về gợi ý nào.', 'The assistant returned no suggestion.'));
     return text;
   }
@@ -340,6 +434,10 @@ class CandidateRepository {
 
   Future<Assessment> submitAssessment(String id) async => Assessment.fromJson(asMap(await api.post('/assessments/$id/submit')));
 
+  /// Saves the level a skill test showed for [skill] to the career profile.
+  Future<Assessment> confirmSkillLevel(String id, String skill) async =>
+      Assessment.fromJson(asMap(await api.post('/assessments/$id/profile-skill?skill=${Uri.encodeQueryComponent(skill)}')));
+
   // ---- Roadmaps and background tasks ----
 
   Future<List<AiTask>> aiTasks() async => asList(await api.get('/ai-tasks')).map(AiTask.fromJson).toList();
@@ -358,6 +456,12 @@ class CandidateRepository {
       });
 
   /// From the job description alone, without a test or CV.
+  /// Roadmap for the skills a pasted JD needs that the career profile lacks (queued AI task).
+  Future<AiTask> startPastedRoadmap(String jdText, {String? title}) async => AiTask.fromJson({
+        ...asMap(await api.post('/ai-tasks/roadmaps', data: {'jdText': jdText, if (title != null && title.isNotEmpty) 'targetJobTitle': title})),
+        'kind': 'ROADMAP',
+      });
+
   Future<AiTask> startJobRoadmap(String jobId) async => AiTask.fromJson({
         ...asMap(await api.post('/ai-tasks/roadmaps', data: {'jobId': jobId})),
         'kind': 'ROADMAP',
@@ -563,9 +667,8 @@ Json careerProfileBody(
   final stored = {for (final s in maps(row, ['skills'])) str(s, ['skill_id']): s};
   final levels = {for (final s in maps(frontend, ['detailedSkills'])) str(s, ['name'])?.toLowerCase(): str(s, ['level'])?.toUpperCase()};
   return {
-    'fullName': text(name),
-    'dateOfBirth': dateOfBirth,
-    'phone': phone.trim(),
+    // Full name, date of birth and phone are edited only on the account page (PUT /me), as on the web;
+    // sending them here could overwrite newer values with old ones.
     'currentJobTitle': text(parts.first) ?? str(row, ['current_job_title']),
     'currentCompany': (parts.length > 1 ? text(parts[1]) : null) ?? str(row, ['current_company']),
     'targetJobTitle': text(targetPosition),

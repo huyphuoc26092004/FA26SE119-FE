@@ -150,6 +150,15 @@ class _MatchResultState extends ConsumerState<_MatchResult> {
                 : m.reason.trim()),
           ),
         ]),
+        if (m.skillTotal != null || m.positionScore != null) ...[
+          const SizedBox(height: 12),
+          if (m.priority != null && m.extra != null) ...[
+            if (m.priority!.$2 > 0) InfoRow(tr('Kỹ năng bắt buộc', 'Required skills'), '${m.priority!.$1}/${m.priority!.$2}'),
+            if (m.extra!.$2 > 0) InfoRow(tr('Kỹ năng ưu tiên thêm', 'Extra skills'), '${m.extra!.$1}/${m.extra!.$2}'),
+          ] else
+            InfoRow(tr('Kỹ năng khớp', 'Skills matched'), (m.skillTotal ?? 0) > 0 ? '${m.skillMatched ?? 0}/${m.skillTotal}' : tr('Chưa có dữ liệu', 'No data')),
+          InfoRow(tr('Vị trí', 'Role title'), m.positionScore == null ? tr('Chưa có dữ liệu', 'No data') : '${trimNumber((m.positionScore! * 10).round() / 10)}%'),
+        ],
         if (years.isNotEmpty) ...[
           const SizedBox(height: 12),
           Row(children: [
@@ -389,4 +398,81 @@ Future<void> showScoreBreakdown(BuildContext context, AtsResult r) {
       ],
     ]),
   );
+}
+
+/// ATS fit of a CV against a JD the candidate pastes (a posting that is not on the platform).
+class PastedJdFitScreen extends ConsumerStatefulWidget {
+  const PastedJdFitScreen({super.key, this.resumeId});
+  final String? resumeId;
+  @override
+  ConsumerState<PastedJdFitScreen> createState() => _PastedJdFitScreenState();
+}
+
+class _PastedJdFitScreenState extends ConsumerState<PastedJdFitScreen> {
+  late String? _resumeId = widget.resumeId;
+  final _jd = TextEditingController();
+  AtsResult? _result;
+  bool _busy = false;
+  Object? _error;
+
+  @override
+  void dispose() {
+    _jd.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(String resumeId) async {
+    final jd = _jd.text.trim();
+    if (jd.length < 30) {
+      setState(() => _error = tr('Hãy dán JD, ít nhất 30 ký tự.', 'Paste the JD, at least 30 characters.'));
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+      _result = null;
+    });
+    try {
+      final result = await ref.read(repositoryProvider).pastedAts(resumeId, jd);
+      if (mounted) setState(() => _result = result);
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ready = readyResumes(ref.watch(resumesProvider).value ?? const []);
+    final resumeId = ready.where((r) => r.id == _resumeId).firstOrNull?.id ?? ready.firstOrNull?.id;
+    final result = _result;
+    return DetailPage(
+      title: tr('So CV với JD', 'Compare a CV with a JD'),
+      bottom: BigButton(label: tr('Chấm độ phù hợp', 'Check fit'), busy: _busy, onPressed: resumeId == null ? null : () => _run(resumeId)),
+      children: [
+        BodyText(tr('Dán mô tả công việc từ bất kỳ đâu để xem CV hợp đến đâu và còn thiếu kỹ năng nào.', 'Paste a job description from anywhere to see how well the CV fits and which skills are missing.'),
+            color: AppColors.muted),
+        ResumeField(label: tr('CV', 'CV'), value: resumeId, onChanged: (id) => setState(() {
+          _resumeId = id;
+          _result = null;
+        })),
+        if (resumeId == null) BodyText(tr('Bạn cần ít nhất một CV đã xác nhận.', 'You need at least one confirmed CV.'), color: AppColors.muted),
+        LabeledField(
+          label: tr('Nội dung JD', 'Job description'),
+          controller: _jd,
+          minLines: 6,
+          maxLines: 14,
+          maxLength: 50000,
+          hint: tr('Dán mô tả công việc, yêu cầu…', 'Paste the duties, requirements…'),
+          onChanged: (_) {
+            if (_result != null) setState(() => _result = null);
+          },
+        ),
+        if (_error != null) ErrorBox(error: _error!),
+        if (_busy) AiWaiting(tr('AI đang chấm CV theo JD…', 'AI is scoring the CV against the JD…')),
+        if (result != null) _AtsView(result: result),
+      ],
+    );
+  }
 }

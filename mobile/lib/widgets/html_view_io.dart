@@ -5,9 +5,12 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 /// Shows a self-contained HTML document in a native WebView (Android / iOS).
 class HtmlView extends StatefulWidget {
-  const HtmlView({super.key, required this.document, this.interactive = false});
+  const HtmlView({super.key, required this.document, this.interactive = false, this.scripts = false});
   final String document;
   final bool interactive;
+
+  /// Runs the page's own scripts (the bundled Word renderer). Templates stay script-free.
+  final bool scripts;
 
   @override
   State<HtmlView> createState() => _HtmlViewState();
@@ -15,7 +18,7 @@ class HtmlView extends StatefulWidget {
 
 class _HtmlViewState extends State<HtmlView> {
   late final WebViewController _web = WebViewController()
-    ..setJavaScriptMode(JavaScriptMode.disabled)
+    ..setJavaScriptMode(widget.scripts ? JavaScriptMode.unrestricted : JavaScriptMode.disabled)
     ..setBackgroundColor(Colors.white)
     // Templates are static; links inside them must not navigate away from the preview.
     ..setNavigationDelegate(NavigationDelegate(onNavigationRequest: (r) => r.url.startsWith('about:') || r.url.startsWith('data:') ? NavigationDecision.navigate : NavigationDecision.prevent))

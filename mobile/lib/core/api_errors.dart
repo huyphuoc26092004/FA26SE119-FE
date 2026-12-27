@@ -11,9 +11,62 @@ const _known = <String, String>{
   'Verification attempt limit reached; request a new code': 'Bạn đã nhập sai quá số lần cho phép. Hãy gửi lại mã mới.',
   'AI token quota exceeded; upgrade your subscription or wait for the next quota period':
       'Bạn đã dùng hết lượt AI của gói hiện tại trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.',
-  'Feature token quota exceeded': 'Bạn đã dùng hết lượt AI cho tính năng này trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.',
   'Confirm the CV before analysis': 'Hãy xác nhận (lưu hoàn tất) CV trước khi đánh giá.',
+  // CV from a JD (/resumes/generation) and the CV identity checks.
+  'JD files must be PDF or DOCX': 'Tệp JD phải là PDF hoặc DOCX.',
+  'Choose an existing job or enter a custom JD': 'Hãy chọn một việc làm có sẵn hoặc dán JD của bạn.',
+  'Job is no longer available': 'Tin tuyển dụng này không còn hoạt động. Hãy chọn việc khác.',
+  'No suitable CV templates are available for this language':
+      'Chưa có mẫu CV phù hợp cho ngôn ngữ này. Hãy chọn ngôn ngữ khác hoặc liên hệ quản trị viên.',
+  'A CV has already been generated for this session': 'Phiên này đã tạo CV. Hãy mở CV đã tạo để chỉnh sửa.',
+  'Choose a recommended CV template': 'Hãy chọn một trong các mẫu CV được đề xuất.',
+  'Select an available CV template for this session': 'Mẫu CV đã chọn không còn dùng được. Hãy quay lại chọn mẫu khác.',
+  'Regeneration is available only before confirming the CV': 'Chỉ tạo lại được khi CV chưa được xác nhận.',
+  'The job description contains no readable text': 'Không đọc được nội dung trong JD. Hãy dán JD dạng văn bản.',
+  'Add CV facts such as a summary, skills, education or work experience':
+      'Hãy nhập ít nhất một thông tin cho CV, ví dụ giới thiệu, kỹ năng, học vấn hoặc kinh nghiệm.',
+  'Invalid CV photo': 'Ảnh CV không hợp lệ. Hãy chọn ảnh JPG hoặc PNG khác.',
+  'Review and complete CV content before confirmation': 'Hãy điền nội dung CV trước khi xác nhận.',
 };
+
+/// Backend messages with a variable part, such as the plan codes a CV template needs.
+final _withValues = <(RegExp, String Function(RegExpMatch))>[
+  (RegExp(r'^This CV template requires an active subscription: (.+)$'),
+      (m) => 'Mẫu CV này chỉ dùng được với gói ${m[1]!.trim()}. Hãy nâng cấp gói hoặc chuyển CV sang mẫu khác.'),
+  (RegExp(r'^This CV template is not available in your current subscription package \((.+)\)$'),
+      (m) => 'Mẫu CV này không có trong gói hiện tại của bạn (${m[1]!.trim()}). Hãy nâng cấp gói hoặc chuyển CV sang mẫu khác.'),
+];
+
+/// AI failures come from many places in the backend (task queue, provider, quota checks) and their wording
+/// changes, so they are matched loosely, as on the web. The first match wins.
+final _aiMessages = <(RegExp, String Function(RegExpMatch))>[
+  (RegExp('learning guidance|learning item|missing JD skill|Missing-skill guidance', caseSensitive: false),
+      (_) => 'AI chưa tạo đủ hướng dẫn học cho từng kỹ năng còn thiếu trong JD. Vui lòng thử lại.'),
+  (RegExp('roadmap|skill gaps', caseSensitive: false), (_) => 'AI trả về lộ trình học chưa hợp lệ. Vui lòng thử lại.'),
+  (RegExp('^Feature token quota exceeded', caseSensitive: false),
+      (_) => 'Tính năng này đã dùng hết hạn mức AI riêng của gói trong kỳ này, nên chưa chạy được dù ví vẫn còn token. Hãy nâng cấp gói hoặc đợi kỳ sau.'),
+  (RegExp('^AI token quota exceeded', caseSensitive: false),
+      (_) => 'Bạn đã dùng hết token AI của gói trong kỳ này. Hãy nâng cấp gói, nạp thêm token hoặc đợi kỳ sau.'),
+  (RegExp('^AI API call quota exceeded', caseSensitive: false),
+      (_) => 'Bạn đã dùng hết số lượt gọi AI của gói trong kỳ này. Hãy nâng cấp gói hoặc đợi kỳ sau.'),
+  (RegExp('quota is not configured', caseSensitive: false), (_) => 'Gói hiện tại chưa được cấu hình hạn mức AI. Vui lòng liên hệ quản trị viên.'),
+  (RegExp('paid AI plan or sufficient purchased tokens', caseSensitive: false), (_) => 'Cần gói AI trả phí hoặc mua thêm token để dùng tính năng này.'),
+  (RegExp(r'temporarily unavailable \(HTTP (\d{3})\)', caseSensitive: false),
+      (m) => 'Dịch vụ AI đang tạm thời gián đoạn (mã ${m[1]}). Vui lòng thử lại sau ít phút.'),
+  (RegExp('AI provider (returned HTTP|request failed)', caseSensitive: false), (_) => 'Dịch vụ AI đang gặp sự cố. Vui lòng thử lại sau ít phút.'),
+  (RegExp('timed out|timeout', caseSensitive: false), (_) => 'AI xử lý quá lâu nên đã dừng. Vui lòng thử lại.'),
+  (RegExp('^AI task was cancelled', caseSensitive: false), (_) => 'Tác vụ AI đã bị dừng.'),
+  (RegExp(r'exceeds [\d,]+ characters', caseSensitive: false), (_) => 'Nội dung gửi cho AI quá dài. Hãy rút gọn rồi thử lại.'),
+  (RegExp('token limit before finishing', caseSensitive: false), (_) => 'Kết quả AI quá dài nên chưa hoàn tất. Vui lòng thử lại.'),
+  (RegExp(r'\bAI\b.*\b(disabled|not configured|unavailable)\b|runtime configuration is unavailable', caseSensitive: false),
+      (_) => 'Tính năng AI đang tắt hoặc chưa được cấu hình trên hệ thống. Vui lòng liên hệ quản trị viên.'),
+  (RegExp('invalid|validation failed|could not finish|returned', caseSensitive: false), (_) => 'AI chưa trả về kết quả hợp lệ. Vui lòng thử lại.'),
+];
+
+/// An English backend sentence about AI: no Vietnamese letters, mentions AI, a model, quota, tokens…
+bool _englishAiMessage(String text) =>
+    RegExp(r'\b(AI|model|provider|quota|token|embedding|roadmap|guidance|skill gaps)\b', caseSensitive: false).hasMatch(text) &&
+    !RegExp('[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]', caseSensitive: false).hasMatch(text);
 
 /// Other errors a candidate can meet, matched by their stable part; first match wins.
 const _patterns = <(String, String)>[
@@ -24,9 +77,6 @@ const _patterns = <(String, String)>[
   ('AI is disabled', 'Tính năng AI đang tắt trên máy chủ. Vui lòng thử lại sau.'),
   ('A paid AI plan or sufficient purchased tokens', 'Cần gói trả phí hoặc đủ token đã mua để tạo lộ trình học.'),
   ('Feature unavailable in this subscription', 'Gói hiện tại chưa có tính năng này.'),
-  ('quota exceeded', 'Bạn đã dùng hết token AI trong kỳ này. Hãy nâng cấp gói, nạp token hoặc đợi kỳ sau.'),
-  ('The AI provider', 'Dịch vụ AI đang lỗi. Vui lòng thử lại sau.'),
-  ('AI returned', 'AI chưa trả về kết quả hợp lệ. Vui lòng thử lại.'),
   ('output token limit', 'Nội dung quá dài nên AI chưa trả lời hết. Hãy rút ngắn rồi thử lại.'),
   // Account
   ('Invalid or expired verification code', 'Mã xác minh không đúng hoặc đã hết hạn.'),
@@ -107,8 +157,19 @@ String translateApiError(String detail, {required bool vi}) {
   if (!vi) return detail;
   final exact = _known[detail];
   if (exact != null) return exact;
+  for (final (pattern, format) in _withValues) {
+    final match = pattern.firstMatch(detail);
+    if (match != null) return format(match);
+  }
   for (final (part, text) in _patterns) {
     if (detail.toLowerCase().contains(part.toLowerCase())) return text;
+  }
+  if (_englishAiMessage(detail)) {
+    for (final (pattern, format) in _aiMessages) {
+      final match = pattern.firstMatch(detail);
+      if (match != null) return format(match);
+    }
+    return 'AI chưa xử lý xong yêu cầu. Vui lòng thử lại sau.';
   }
   return detail;
 }

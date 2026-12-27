@@ -48,6 +48,7 @@ class JobCard extends StatelessWidget {
             const SizedBox(height: 12),
             Wrap(spacing: 6, runSpacing: 6, children: [
               if (match != null && match!.scoreAvailable != false) Tag(tr('Phù hợp ${match!.scoreText}%', '${match!.scoreText}% match'), tone: TagTone.brand),
+              if (match != null && (match!.skillTotal ?? 0) > 0) Tag(tr('Kỹ năng ${match!.skillMatched ?? 0}/${match!.skillTotal}', 'Skills ${match!.skillMatched ?? 0}/${match!.skillTotal}')),
               for (final s in job.skills.take(3)) Tag(s),
             ]),
           ],

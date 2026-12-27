@@ -102,7 +102,7 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
           itemBuilder: (_) => [
             PopupMenuItem(value: _CvSort.updated, child: Text(tr('Cập nhật gần nhất', 'Recently updated'))),
             PopupMenuItem(value: _CvSort.name, child: Text(tr('Tên A–Z', 'Name A–Z'))),
-            PopupMenuItem(value: _CvSort.ats, child: Text(tr('Điểm ATS cao nhất', 'Highest ATS score'))),
+            PopupMenuItem(value: _CvSort.ats, child: Text(tr('Điểm CV cao nhất', 'Highest CV score'))),
           ],
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
@@ -112,7 +112,7 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
               Text(switch (_sort) {
                 _CvSort.updated => tr('Cập nhật gần nhất', 'Recently updated'),
                 _CvSort.name => tr('Tên A–Z', 'Name A–Z'),
-                _CvSort.ats => tr('Điểm ATS cao nhất', 'Highest ATS score'),
+                _CvSort.ats => tr('Điểm CV cao nhất', 'Highest CV score'),
               }, style: const TextStyle(fontSize: 13)),
             ]),
           ),
@@ -122,7 +122,7 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
   }
 
   Future<void> _upload() async {
-    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'docx', 'txt', 'png', 'jpg', 'jpeg']);
+    final files = await FilePicker.pickFiles(type: FileType.custom, allowedExtensions: const ['pdf', 'docx', 'pptx', 'txt', 'png', 'jpg', 'jpeg']);
     final file = files.firstOrNull;
     if (file == null || !mounted) return;
     setState(() {
@@ -165,7 +165,13 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
               if (picked == null || !context.mounted) return;
               context.push(picked.id.isEmpty ? '/resumes/new' : '/resumes/new?template=${Uri.encodeQueryComponent(picked.id)}');
             }),
-            Center(child: BodyText(tr('PDF, DOCX, TXT hoặc ảnh, tối đa 10 MB', 'PDF, DOCX, TXT or image, up to 10 MB'), size: 13, color: AppColors.muted)),
+            BigButton(
+              label: tr('Tạo CV theo JD bằng AI', 'AI CV for a job description'),
+              icon: Icons.auto_awesome_outlined,
+              tone: ButtonTone.secondary,
+              onPressed: () => context.push('/resumes/from-jd'),
+            ),
+            Center(child: BodyText(tr('PDF, DOCX, PPTX, TXT hoặc ảnh, tối đa 10 MB', 'PDF, DOCX, PPTX, TXT or image, up to 10 MB'), size: 13, color: AppColors.muted)),
           ],
           AsyncView(
             value: ref.watch(resumesProvider),
@@ -197,7 +203,7 @@ class _ResumesScreenState extends ConsumerState<ResumesScreen> {
                                 Wrap(spacing: 6, runSpacing: 6, children: [
                                   Tag(resumeStatus(cv).$1, tone: resumeStatus(cv).$2),
                                   if (cv.isPrimary) Tag(tr('CV chính', 'Primary')),
-                                  if (cv.atsScore != null) Tag('ATS ${cv.atsScore}'),
+                                  if (cv.atsScore != null) Tag(tr('Điểm CV ${cv.atsScore}', 'CV score ${cv.atsScore}')),
                                 ]),
                                 if (cv.position.isNotEmpty) ...[const SizedBox(height: 6), BodyText(cv.position, size: 13)],
                                 const SizedBox(height: 6),

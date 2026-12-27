@@ -184,9 +184,23 @@ class ApiClient {
         return dio.get(path, queryParameters: query);
       });
 
-  Future<List<int>> getBytes(String path) async => List<int>.from(await _wrap(() => dio.get<List<int>>(
+  Future<List<int>> getBytes(String path, {Map<String, dynamic>? query, String accept = 'application/pdf'}) async =>
+      List<int>.from(await _wrap(() => dio.get<List<int>>(
+            path,
+            queryParameters: query,
+            options: Options(responseType: ResponseType.bytes, headers: {'Accept': '$accept, application/problem+json'}),
+          )));
+
+  /// POST that answers with a file (Word or PowerPoint document).
+  Future<List<int>> postBytes(String path, {Object? data, Duration? timeout}) async => List<int>.from(await _wrap(() => dio.post<List<int>>(
         path,
-        options: Options(responseType: ResponseType.bytes, headers: {'Accept': 'application/pdf, application/problem+json'}),
+        data: data,
+        options: Options(
+          responseType: ResponseType.bytes,
+          contentType: data is FormData ? 'multipart/form-data' : null,
+          receiveTimeout: timeout,
+          headers: {'Accept': '*/*'},
+        ),
       )));
 
   /// [timeout] overrides the 60 s receive limit for longer AI tasks.
@@ -198,7 +212,8 @@ class ApiClient {
             contentType: data is FormData ? 'multipart/form-data' : null,
             receiveTimeout: timeout,
           )));
-  Future<dynamic> put(String path, {Object? data}) => _wrap(() => dio.put(path, data: data));
+  Future<dynamic> put(String path, {Object? data, Duration? timeout}) => _wrap(() => dio.put(path,
+      data: data, options: Options(contentType: data is FormData ? 'multipart/form-data' : null, receiveTimeout: timeout, sendTimeout: timeout)));
   Future<dynamic> patch(String path, {Object? data}) => _wrap(() => dio.patch(path, data: data));
   Future<dynamic> delete(String path) => _wrap(() => dio.delete(path));
 

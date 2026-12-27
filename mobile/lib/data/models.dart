@@ -80,6 +80,7 @@ class CareerProfile {
     required this.salaryCurrency,
     required this.careerGoal,
     required this.skills,
+    required this.skillLevels,
   });
 
   /// The response row; saving merges into it because PUT replaces every field.
@@ -97,6 +98,9 @@ class CareerProfile {
   final String salaryCurrency;
   final String careerGoal;
   final List<String> skills;
+
+  /// L0–L4 per skill: the profile's own ratings, with levels confirmed by a skill test on top (same as the web).
+  final Map<String, int> skillLevels;
 
   factory CareerProfile.fromJson(Json row, {String userName = ''}) {
     final fe = asMap(asMap(row['preferences_json'])['frontend']);
@@ -119,7 +123,32 @@ class CareerProfile {
       salaryCurrency: str(row, ['salary_currency']) ?? 'VND',
       careerGoal: str(row, ['career_goal']) ?? '',
       skills: {...strings(fe, ['skills']), ...maps(row, ['skills']).map((s) => str(s, ['name'])).whereType<String>()}.toList(),
+      skillLevels: _profileLevels(row, fe),
     );
+  }
+
+  static Map<String, int> _profileLevels(Json row, Json fe) {
+    int level(String? v) => switch ((v ?? '').toUpperCase()) { 'BEGINNER' => 1, 'INTERMEDIATE' => 2, 'ADVANCED' => 3, 'EXPERT' => 4, _ => 0 };
+    final stored = {
+      for (final s in maps(row, ['skills']))
+        if (str(s, ['name']) case final name? when level(str(s, ['proficiency_level'])) > 0) name: (level(str(s, ['proficiency_level'])), s['assessed'] == true),
+    };
+    final own = maps(fe, ['detailedSkills']);
+    return {
+      if (own.isNotEmpty)
+        for (final s in own)
+          if (str(s, ['name']) case final name?) name: level(str(s, ['level']))
+      else
+        for (final e in stored.entries) e.key: e.value.$1,
+      for (final e in stored.entries)
+        if (e.value.$2) e.key: e.value.$1,
+    };
+  }
+
+  /// Level for [skill], matched without case or accents.
+  int levelOf(String skill) {
+    final key = skill.trim().toLowerCase();
+    return skillLevels.entries.where((e) => e.key.trim().toLowerCase() == key).firstOrNull?.value ?? 0;
   }
 
   /// Same 10 fields as the web.
@@ -181,6 +210,8 @@ class Job {
         type = str(j, ['employment_type', 'role_category']) ?? '',
         level = _level(str(j, ['parsed_seniority'])),
         skills = maps(j, ['skills']).map((s) => str(s, ['skill_name', 'name'])).whereType<String>().toList(),
+        requiredSkills = maps(j, ['skills']).where((s) => s['is_required'] == true).map((s) => str(s, ['skill_name', 'name'])).whereType<String>().toList(),
+        skillTargets = _targets(asMap(j['skill_proficiency_analysis'])),
         postedAt = date(j, ['posted_at', 'collected_at']),
         deadline = date(j, ['valid_through']),
         description = str(j, ['parsed_description', 'raw_content']) ?? '',
@@ -204,6 +235,12 @@ class Job {
   final String type;
   final String? level;
   final List<String> skills;
+
+  /// Skills the posting marks as required (`skills[].is_required`).
+  final List<String> requiredSkills;
+
+  /// Level L0–L4 the JD asks for, per skill, where the backend could assess it.
+  final Map<String, int> skillTargets;
   final DateTime? postedAt;
   final DateTime? deadline;
   final String description;
@@ -215,10 +252,45 @@ class Job {
   final String sourceName;
   final String sourceUrl;
 
+  static Map<String, int> _targets(Json analysis) => {
+        for (final r in maps(analysis, ['results']))
+          if (r['status'] == 'ASSESSED' && r['required_level'] is num && str(r, ['skill_name']) != null)
+            str(r, ['skill_name'])!: (r['required_level'] as num).round().clamp(0, 4),
+      };
+
   static String? _level(String? raw) {
     final value = raw?.toLowerCase() ?? '';
     return _seniority.where((e) => value.contains(e.$1)).firstOrNull?.$2;
   }
+}
+
+// ---- CV from a JD ----
+
+/// A CV-from-JD session (/resumes/generation).
+class CvGeneration {
+  CvGeneration.fromJson(Json j)
+      : id = str(j, ['id']) ?? '',
+        analysis = asMap(j['analysis']),
+        language = str(j, ['language']) == 'en' ? 'en' : 'vi',
+        jdText = str(j, ['jd_text']) ?? '',
+        resumeId = str(j, ['resume_id']),
+        templateId = str(j, ['template_id']),
+        jobId = str(j, ['job_id']),
+        templates = maps(j, ['templates']).map(ResumeTemplate.fromJson).toList();
+  final String id;
+  final Json analysis;
+  final String language;
+  final String jdText;
+  final String? resumeId, templateId, jobId;
+  final List<ResumeTemplate> templates;
+
+  String get jobTitle => str(analysis, ['job_title']) ?? '';
+  Json get experience => asMap(analysis['experience_comparison']);
+
+  /// MATCHED, INSUFFICIENT, UNVERIFIED or NOT_SPECIFIED.
+  String get experienceStatus => str(experience, ['status']) ?? '';
+  num? get candidateYears => number(experience, ['candidate_years']);
+  num? get requiredYears => number(experience, ['required_years']);
 }
 
 // ---- Matching ----
@@ -243,9 +315,18 @@ class JobMatch {
     required this.id, required this.job, required this.score, required this.scoreAvailable, required this.rank,
     required this.matchedSkills, required this.missingSkills, required this.reason, required this.requirements,
     required this.experienceStatus, required this.candidateYears, required this.requiredYears,
+    this.skillMatched, this.skillTotal, this.priority, this.extra, this.positionScore,
   });
   final String id;
   final Job job;
+
+  /// Recommendation v8 (skill coverage + title similarity): skills matched of the JD's total,
+  /// split into required (priority) and extra skills when the backend sends them.
+  final int? skillMatched, skillTotal;
+  final (int, int)? priority, extra;
+
+  /// Title similarity 0–100, null when not computed.
+  final double? positionScore;
 
   /// 0–100 with one decimal, cut (not rounded) so 99.97 never reads as 100.
   final double score;
@@ -282,6 +363,11 @@ class JobMatch {
       experienceStatus: str(a, ['experience_status']),
       candidateYears: number(a, ['candidate_years']),
       requiredYears: number(a, ['required_years']),
+      skillMatched: number(a, ['skill_match_count'])?.round(),
+      skillTotal: number(a, ['skill_total'])?.round(),
+      priority: a['priority_skill_total'] is num ? (integer(a, ['priority_skill_match_count']), integer(a, ['priority_skill_total'])) : null,
+      extra: a['non_priority_skill_total'] is num ? (integer(a, ['non_priority_skill_match_count']), integer(a, ['non_priority_skill_total'])) : null,
+      positionScore: number(a, ['position_similarity']) == null ? null : number(a, ['position_similarity'])!.toDouble() * 100,
     );
   }
 }
@@ -630,6 +716,7 @@ class Resume {
     this.summary = '', this.website = '', this.linkedin = '', this.github = '', this.skills = const [],
     this.experience = const [], this.education = const [], this.projects = const [], this.certifications = const [],
     this.softSkills = const [], this.languages = const [], this.structured = const {}, this.source,
+    this.hasDocument = false, this.originalFormat,
   });
 
   factory Resume.fromJson(Json row) {
@@ -647,6 +734,8 @@ class Resume {
       updatedAt: date(row, ['updated_at', 'created_at']),
       atsScore: number(row, ['ats_score'])?.round(),
       source: str(row, ['source']),
+      hasDocument: row['has_word_document'] == true,
+      originalFormat: str(row, ['original_document_format']),
       position: str(data, ['position']) ?? (experience.isEmpty ? null : str(experience.first, ['job_title'])) ?? '',
       fullName: str(data, ['full_name']) ?? '',
       email: str(data, ['email']) ?? '',
@@ -692,6 +781,30 @@ class Resume {
   final Json structured;
   final String? source;
 
+  /// The CV has a Word/PowerPoint document (document template or uploaded file) that can be opened and edited.
+  final bool hasDocument;
+  final String? originalFormat;
+
+  /// Values typed into a document template's own fields (`frontend_fields.powerPointFields[templateId]`).
+  Map<String, String> documentValues(String templateId) => {
+        for (final e in asMap(asMap(asMap(structured['frontend_fields'])['powerPointFields'])[templateId]).entries)
+          if (e.value is String) e.key: e.value as String,
+      };
+
+  /// Skill levels L1–L4 kept with the CV (`frontend_fields.detailedSkills`), by skill name.
+  Map<String, int> get skillLevels => {
+        for (final s in maps(asMap(structured['frontend_fields']), ['detailedSkills']))
+          if (str(s, ['name']) case final name?) name: _itemLevels.indexOf(str(s, ['level']) ?? '') + 1,
+      };
+
+  Resume copyWith({Json? structured, String? templateId, List<String>? skills, String? language, String? name}) => Resume(
+        id: id, name: name ?? this.name, status: status, isPrimary: isPrimary, language: language ?? this.language, templateId: templateId ?? this.templateId,
+        updatedAt: updatedAt, atsScore: atsScore, position: position, fullName: fullName, email: email, phone: phone, dob: dob,
+        location: location, summary: summary, website: website, linkedin: linkedin, github: github, skills: skills ?? this.skills,
+        experience: experience, education: education, projects: projects, certifications: certifications, softSkills: softSkills,
+        languages: languages, structured: structured ?? this.structured, source: source, hasDocument: hasDocument, originalFormat: originalFormat,
+      );
+
   bool get isReady => status == 'READY';
   bool get needsReview => status == 'REVIEW_REQUIRED' || status == 'INVALID';
 
@@ -702,6 +815,7 @@ class Resume {
     for (final (key, value) in [('website', website), ('linkedin', linkedin), ('github', github), ('dob', dob)]) {
       value.trim().isEmpty ? fe.remove(key) : fe[key] = value.trim();
     }
+    final levels = skillLevels;
     return {
       'title': name.trim().isNotEmpty ? name.trim() : position.trim().isNotEmpty ? position.trim() : 'CV mới',
       'language': language,
@@ -715,10 +829,32 @@ class Resume {
         'education': [for (final e in education) e.toJson()],
         'projects': [for (final p in projects) p.toJson()],
         'certifications': [for (final c in certifications) c.toJson()],
-        'skills': [for (final s in skills) {...?oldSkills[s], 'name': s}],
+        'skills': [
+          for (final s in skills)
+            {...?oldSkills[s], 'name': s, if ((levels[s] ?? 0) > 0) 'proficiency_level': _itemLevels[levels[s]! - 1].toLowerCase()},
+        ],
       }),
     };
   }
+}
+
+/// Web SkillItem levels; L0 means no level.
+const _itemLevels = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
+
+/// `frontend_fields` with [skills] levels (L0–L4) stored as the web does.
+Json withSkillLevels(Json structured, Map<String, int> levels) {
+  final fe = {...asMap(structured['frontend_fields'])};
+  fe['detailedSkills'] = [
+    for (final e in levels.entries) {'name': e.key, if (e.value > 0) 'level': _itemLevels[e.value.clamp(1, 4) - 1]},
+  ];
+  return {...structured, 'frontend_fields': fe};
+}
+
+/// `frontend_fields.powerPointFields[templateId]` set to [values].
+Json withDocumentValues(Json structured, String templateId, Map<String, String> values) {
+  final fe = {...asMap(structured['frontend_fields'])};
+  fe['powerPointFields'] = {...asMap(fe['powerPointFields']), templateId: values};
+  return {...structured, 'frontend_fields': fe};
 }
 
 /// Drops null values, as JSON.stringify does with undefined on the web.
@@ -737,13 +873,66 @@ class ResumeTemplate {
       : id = str(j, ['id']) ?? '',
         name = str(j, ['name']) ?? '',
         description = str(j, ['description']) ?? '',
-        language = str(j, ['language'])?.startsWith('en') == true ? 'en' : 'vi',
-        html = str(j, ['html_content']) ?? '';
+        language = switch (str(j, ['language'])) { 'both' => 'both', final l? when l.startsWith('en') => 'en', _ => 'vi' },
+        html = str(j, ['html_content']) ?? '',
+        css = str(j, ['css_content']),
+        canUse = j['can_use'] != false,
+        requiresPaidPlan = j['requires_paid_plan'] == true,
+        hasDocument = j['has_word_document'] == true,
+        allowedTiers = strings(j, ['allowed_tier_codes']),
+        careerMatch = number(j, ['career_match_score']),
+        updatedAt = str(j, ['updated_at']) ?? '';
   final String id;
   final String name;
   final String description;
+
+  /// vi, en or both.
   final String language;
   final String html;
+  final String? css;
+
+  /// False when the current plan does not include this template (GET /resumes/templates/access).
+  final bool canUse;
+  final bool requiresPaidPlan;
+
+  /// The template was made from a Word or PowerPoint file: the document, not [html], is what the CV looks like.
+  final bool hasDocument;
+  final List<String> allowedTiers;
+
+  /// How well the template's career path fits the job (higher is better; 0 = no match), on ranked lists only.
+  final num? careerMatch;
+  final String updatedAt;
+
+  bool fitsLanguage(String lang) => language == 'both' || language == lang;
+
+  /// Handlebars templates, imported PDF layouts and templates with their own CSS are drawn by the backend
+  /// (same rule as needsServerTemplateRender on the web).
+  bool get serverRendered => html.contains('{{') || html.contains('pdf-document') || (css?.isNotEmpty ?? false);
+
+  /// Plan names for the lock note, e.g. "PRO, PREMIUM".
+  String get tiersLabel => allowedTiers.join(', ');
+}
+
+/// GET /resumes/templates/{id}/document-fields: the fields a Word/PowerPoint template is bound to.
+class DocumentFields {
+  DocumentFields.fromJson(Json j)
+      : format = str(j, ['format']) == 'pptx' ? 'pptx' : 'docx',
+        fields = strings(j, ['fields']),
+        slideCount = integer(j, ['slideCount']);
+  final String format;
+  final List<String> fields;
+  final int slideCount;
+  bool get isPowerPoint => format == 'pptx';
+}
+
+/// One PowerPoint slide drawn by the backend (POST /resumes/powerpoint/preview).
+class SlideImage {
+  SlideImage.fromJson(Json j)
+      : image = str(j, ['image']) ?? '',
+        width = number(j, ['width']) ?? 0,
+        height = number(j, ['height']) ?? 0;
+  final String image;
+  final num width, height;
 }
 
 class CvSuggestion {
@@ -773,8 +962,13 @@ class ResumeAnalysis {
         strengths = strings(j, ['strengths_json']),
         issues = strings(j, ['issues_json']),
         suggestions = maps(j, ['suggestions']).map(CvSuggestion.fromJson).toList(),
+        limitations = strings(asMap(j['writing_quality'] ?? j['writing_quality_json']), ['limitations']),
         createdAt = date(j, ['created_at']);
   final String id;
+
+  /// Notes on what could not be judged, e.g. the ATS criteria that need the original file
+  /// ("ATS: điểm được quy đổi từ 73/100 trọng số chấm được; chưa chấm: …").
+  final List<String> limitations;
   final int score;
   final int ats;
   final int content;
@@ -869,11 +1063,21 @@ class SkillScore {
       : skill = str(j, ['skill']) ?? '',
         score = integer(j, ['score']),
         correct = integer(j, ['correct']),
-        total = integer(j, ['total']);
+        total = integer(j, ['total']),
+        assessedLevel = number(j, ['assessed_level'])?.round(),
+        profileStatus = str(j, ['profile_status']),
+        previousLevel = number(j, ['previous_profile_level'])?.round();
   final String skill;
   final int score;
   final int correct;
   final int total;
+
+  /// Level L0–L4 the test showed, when the backend graded it.
+  final int? assessedLevel;
+
+  /// Whether the level is on the career profile yet (e.g. PENDING, UPDATED, UNCHANGED).
+  final String? profileStatus;
+  final int? previousLevel;
 }
 
 class Assessment {

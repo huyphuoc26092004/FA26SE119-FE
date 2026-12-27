@@ -3,29 +3,71 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/i18n.dart';
+import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../../data/repository.dart';
 import '../../widgets/kit.dart';
+import '../../widgets/location_field.dart';
 import '../../widgets/skills_field.dart';
 import '../../widgets/cv_paper.dart';
 import '../auth/auth_controller.dart';
+import '../../widgets/document_view.dart';
 import 'template_picker_screen.dart';
 import 'template_preview.dart';
 
+/// Facts for a CV built from a JD (career profile), and the fields still missing.
+final generationCandidateProvider = FutureProvider.autoDispose.family<(Resume, List<String>), String>((ref, id) => ref.watch(repositoryProvider).generationCandidate(id));
+final generationProvider = FutureProvider.autoDispose.family<CvGeneration, String>((ref, id) => ref.watch(repositoryProvider).generation(id));
+final documentFieldsProvider = FutureProvider.autoDispose.family<DocumentFields, String>((ref, id) => ref.watch(repositoryProvider).documentFields(id));
+
+/// Skill levels the candidate rated for a JD session (L0–L4), applied when the CV is built.
+final jdSkillReviews = <String, Map<String, int>>{};
+
 /// Creates a CV ([resumeId] null), edits one, or reviews what AI read from an upload.
+/// With [generationId] the CV is written by AI for a JD (/resumes/generation).
 class ResumeEditScreen extends ConsumerWidget {
-  const ResumeEditScreen({super.key, this.resumeId, this.templateId});
+  const ResumeEditScreen({super.key, this.resumeId, this.templateId, this.generationId});
   final String? resumeId;
 
   /// Template chosen in the gallery before a new CV is opened.
   final String? templateId;
+  final String? generationId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = resumeId;
+    final gen = generationId;
     final user = ref.watch(authProvider).user;
+    if (id == null && gen != null) {
+      final candidate = ref.watch(generationCandidateProvider(gen));
+      final session = ref.watch(generationProvider(gen));
+      if (candidate.hasValue && session.hasValue) {
+        final (base, missing) = candidate.requireValue;
+        final review = jdSkillReviews[gen] ?? const {};
+        final skills = {...base.skills, ...review.keys.where((k) => review[k]! > 0)}.toList();
+        return _Editor(
+          profile: user,
+          generation: session.requireValue,
+          missing: missing,
+          cv: base.copyWith(
+            name: base.name.isEmpty ? (session.requireValue.jobTitle.isEmpty ? 'CV theo JD' : 'CV ${session.requireValue.jobTitle}') : base.name,
+            language: session.requireValue.language,
+            templateId: templateId ?? session.requireValue.templateId,
+            skills: skills,
+            structured: review.isEmpty ? base.structured : withSkillLevels(base.structured, {...base.skillLevels, ...review}),
+          ),
+        );
+      }
+      final failed = candidate.hasError ? candidate : session;
+      return DetailPage(title: tr('CV theo JD', 'CV for a JD'), children: [
+        AsyncView(value: failed, onRetry: () {
+          ref.invalidate(generationCandidateProvider(gen));
+          ref.invalidate(generationProvider(gen));
+        }, data: (_) => const SizedBox.shrink()),
+      ]);
+    }
     if (id == null) {
       final profile = ref.watch(careerProfileProvider);
       // Start from the career profile so nothing has to be typed twice.
@@ -41,18 +83,25 @@ class ResumeEditScreen extends ConsumerWidget {
       );
     }
     final value = ref.watch(resumeProvider(id));
+    final session = gen == null ? null : ref.watch(generationProvider(gen)).value;
     if (value.hasValue) {
       final cv = value.requireValue;
-      return _Editor(cv: cv, profile: cv.source == 'MANUAL' ? user : null);
+      return _Editor(cv: cv, profile: cv.source == 'MANUAL' || gen != null ? user : null, generation: session);
     }
     return DetailPage(title: tr('Sửa CV', 'Edit CV'), children: [AsyncView(value: value, onRetry: () => ref.invalidate(resumeProvider(id)), data: (_) => const SizedBox.shrink())]);
   }
 }
 
 class _Editor extends ConsumerStatefulWidget {
-  const _Editor({required this.cv, this.profile});
+  const _Editor({required this.cv, this.profile, this.generation, this.missing = const []});
   final Resume cv;
   final AppUser? profile;
+
+  /// The JD session when AI writes this CV for a job.
+  final CvGeneration? generation;
+
+  /// Profile facts the backend found missing for a JD CV.
+  final List<String> missing;
   @override
   ConsumerState<_Editor> createState() => _EditorState();
 }
@@ -73,6 +122,9 @@ class _EditorState extends ConsumerState<_Editor> {
   late List<CvProject> _projects = cv.projects;
   late List<CvEducation> _education = cv.education;
   late List<CvCertification> _certifications = cv.certifications;
+
+  /// Values of document-template fields, per template (custom fields such as "custom:Sở thích").
+  late final Map<String, Map<String, String>> _docValues = {if (cv.templateId != null) cv.templateId!: cv.documentValues(cv.templateId!)};
   bool _dirty = false;
   bool _busy = false;
   Object? _error;
@@ -96,15 +148,56 @@ class _EditorState extends ConsumerState<_Editor> {
 
   String _t(String key) => _c[key]!.text;
 
-  bool get _lockIdentity => cv.id.isEmpty || cv.source == 'MANUAL' || cv.source == 'UPLOAD';
+  bool get _lockIdentity => cv.id.isEmpty || cv.source == 'MANUAL' || cv.source == 'UPLOAD' || widget.generation != null;
+
+  bool get _generating => widget.generation != null;
+
+  /// A JD CV not written yet, or written but not confirmed, can be (re)generated.
+  bool get _canGenerate => _generating && (cv.id.isEmpty || (!cv.isReady && widget.generation!.resumeId == cv.id));
+
+  Json get _structured {
+    final tid = _templateId;
+    final values = tid == null ? null : _docValues[tid];
+    return tid == null || values == null || values.isEmpty ? cv.structured : withDocumentValues(cv.structured, tid, values);
+  }
 
   Resume get _value => Resume(
-        id: cv.id, name: _t('name'), status: cv.status, isPrimary: cv.isPrimary, language: _language, templateId: _templateId, structured: cv.structured,
+        id: cv.id, name: _t('name'), status: cv.status, isPrimary: cv.isPrimary, language: _language, templateId: _templateId, structured: _structured,
+        hasDocument: cv.hasDocument, source: cv.source,
         position: _t('position'), fullName: widget.profile?.name ?? _t('fullName'), email: widget.profile?.contactEmail ?? _t('email'),
         phone: widget.profile?.phone ?? _t('phone'), dob: widget.profile?.dateOfBirth ?? cv.dob, location: _t('location'), summary: _t('summary'),
         website: _t('website'), linkedin: _t('linkedin'), github: _t('github'), skills: _skills, experience: _experience, education: _education,
         projects: _projects, certifications: _certifications, softSkills: cv.softSkills, languages: cv.languages,
       );
+
+  /// AI writes the CV for the JD from the facts in the form; the result opens for review before saving.
+  Future<void> _generate() async {
+    final session = widget.generation!;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final saved = await ref.read(repositoryProvider).generateResume(session.id, _value, regenerate: cv.id.isNotEmpty);
+      resumesChanged(ref, saved.id);
+      ref.invalidate(generationProvider(session.id));
+      if (!mounted) return;
+      setState(() => _dirty = false);
+      toast(context, tr('Đã tạo bản nháp.', 'Draft generated.'), detail: tr('Xem lại rồi bấm Lưu CV khi sẵn sàng.', 'Review it, then save the CV.'));
+      context.pushReplacement('/resumes/${saved.id}/edit?generation=${Uri.encodeQueryComponent(session.id)}');
+    } catch (e) {
+      if (mounted) setState(() => _error = e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _preview() => Navigator.of(context).push(MaterialPageRoute(builder: (_) => _PreviewScreen(cv: _value, template: _template)));
+
+  ResumeTemplate? get _template {
+    final all = [...?widget.generation?.templates, ...?ref.read(resumeTemplatesProvider).value];
+    return all.where((t) => t.id == _templateId).firstOrNull;
+  }
 
   Future<void> _save({required bool draft}) async {
     setState(() {
@@ -136,9 +229,36 @@ class _EditorState extends ConsumerState<_Editor> {
       );
 
   Future<void> _pickTemplate() async {
-    final picked = await pickResumeTemplate(context, selectedId: _templateId);
-    if (picked != null && picked.id.isNotEmpty && picked.id != _templateId) _edit(() => _templateId = picked.id);
+    final session = widget.generation;
+    final picked = await pickResumeTemplate(context,
+        selectedId: _templateId,
+        templates: session == null || session.templates.isEmpty ? null : session.templates,
+        title: session == null ? null : tr('Mẫu đề xuất cho JD', 'Templates for this JD'));
+    if (picked == null || picked.id.isEmpty || picked.id == _templateId) return;
+    if (session != null && cv.id.isEmpty) {
+      try {
+        await ref.read(repositoryProvider).chooseGenerationTemplate(session.id, picked.id);
+      } catch (e) {
+        if (mounted) showError(context, e);
+        return;
+      }
+    }
+    _edit(() {
+      _templateId = picked.id;
+      _docValues.putIfAbsent(picked.id, () => cv.documentValues(picked.id));
+    });
   }
+
+  /// Text inputs for a document template's own fields ("custom:…"), kept per template.
+  List<Widget> _customFields(String templateId, List<String> fields) => [
+        for (final f in fields.where((f) => f.startsWith('custom:')))
+          _DocField(
+            key: ValueKey('$templateId/$f'),
+            label: f.substring(7),
+            value: _docValues[templateId]?[f] ?? '',
+            onChanged: (v) => _edit(() => (_docValues[templateId] ??= {})[f] = v),
+          ),
+      ];
 
   /// Opens the form of one entry; returns the new list, or null when cancelled.
   Future<List<T>?> _editEntry<T>(List<T> list, int? index, String title, List<_F> fields, T Function(Map<String, String>) build, {String? aiField, bool hasCurrent = false, bool current = false}) async {
@@ -238,8 +358,15 @@ class _EditorState extends ConsumerState<_Editor> {
 
   @override
   Widget build(BuildContext context) {
-    final templates = ref.watch(resumeTemplatesProvider).value;
+    final templates = [...?widget.generation?.templates, ...?ref.watch(resumeTemplatesProvider).value];
+    final template = templates.where((t) => t.id == _templateId).firstOrNull;
+    final docFields = template != null && template.hasDocument && template.canUse ? ref.watch(documentFieldsProvider(template.id)) : null;
+    final bound = docFields == null ? (template == null ? null : _Sections.fromHtml(template.html)) : docFields.value?.fields.toSet();
+    final sections = bound == null || bound.isEmpty ? null : _Sections(bound);
+    bool shows(String field) => sections == null || sections.has(field);
     final reviewing = cv.needsReview;
+    final locked = template != null && !template.canUse;
+    final generate = _canGenerate && cv.id.isEmpty;
     return PopScope(
       canPop: !_dirty,
       onPopInvokedWithResult: (didPop, _) async {
@@ -252,28 +379,58 @@ class _EditorState extends ConsumerState<_Editor> {
         });
       },
       child: DetailPage(
-        title: cv.id.isEmpty ? tr('CV mới', 'New CV') : reviewing ? tr('Xem lại CV', 'Review CV') : tr('Sửa CV', 'Edit CV'),
-        actions: [if (!cv.isReady) TextButton(onPressed: _busy ? null : () => _save(draft: true), child: Text(tr('Lưu nháp', 'Save draft')))],
-        bottom: BigButton(label: reviewing ? tr('Xác nhận CV', 'Confirm CV') : tr('Lưu CV', 'Save CV'), busy: _busy, onPressed: () => _save(draft: false)),
+        title: _generating && cv.id.isEmpty
+            ? tr('CV theo JD', 'CV for a JD')
+            : cv.id.isEmpty ? tr('CV mới', 'New CV') : reviewing ? tr('Xem lại CV', 'Review CV') : tr('Sửa CV', 'Edit CV'),
+        actions: [
+          if (template != null) IconButton(tooltip: tr('Xem trước', 'Preview'), icon: const Icon(Icons.visibility_outlined), onPressed: _busy ? null : _preview),
+          if (_canGenerate && cv.id.isNotEmpty) TextButton(onPressed: _busy ? null : _generate, child: Text(tr('Tạo lại', 'Regenerate'))),
+          if (!cv.isReady && !generate) TextButton(onPressed: _busy ? null : () => _save(draft: true), child: Text(tr('Lưu nháp', 'Save draft'))),
+        ],
+        bottom: generate
+            ? BigButton(label: tr('Tạo CV bằng AI', 'Write the CV with AI'), icon: Icons.auto_awesome_outlined, busy: _busy, onPressed: _generate)
+            : BigButton(label: reviewing ? tr('Xác nhận CV', 'Confirm CV') : tr('Lưu CV', 'Save CV'), busy: _busy, onPressed: () => _save(draft: false)),
         children: [
           if (_error != null) ErrorBox(error: _error!),
+          if (_busy && generate) AiWaiting(tr('AI đang viết CV theo JD, có thể mất một phút.', 'AI is writing the CV for the JD. This can take a minute.')),
+          if (generate)
+            BodyText(tr(
+              'AI viết CV cho “${widget.generation!.jobTitle.isEmpty ? 'JD này' : widget.generation!.jobTitle}” từ thông tin dưới đây (lấy từ hồ sơ của bạn). Bổ sung kinh nghiệm, học vấn, dự án thật rồi bấm Tạo CV.',
+              'AI writes the CV for “${widget.generation!.jobTitle.isEmpty ? 'this JD' : widget.generation!.jobTitle}” from the facts below (taken from your profile). Add your real experience, education and projects, then generate.',
+            )),
+          if (widget.missing.isNotEmpty && generate)
+            AppCard(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(tr('Hồ sơ còn thiếu', 'Missing from your profile'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 4),
+                BodyText(widget.missing.map(_missingLabel).join(', '), size: 13, color: AppColors.muted),
+              ]),
+            ),
           if (reviewing) BodyText(tr('Kiểm tra lại nội dung, sửa chỗ chưa đúng rồi bấm Xác nhận.', 'Check the content, fix anything wrong, then confirm.')),
           _field('name', tr('Tên CV', 'CV name')),
-          _TemplateField(template: templates?.where((t) => t.id == _templateId).firstOrNull, onTap: _pickTemplate),
+          _TemplateField(template: template, onTap: _pickTemplate),
+          if (locked) TemplatePlanNote(template: template, saved: cv.id.isNotEmpty, onUpgrade: () => context.push('/plans')),
+          if (docFields != null && docFields.isLoading) const Skeleton(rows: 1),
+          if (sections != null)
+            BodyText(
+              tr('Mẫu này chỉ dùng một số trường, nên biểu mẫu chỉ hiện các mục mẫu có.', 'This template uses only some fields, so the form shows just those.'),
+              size: 13,
+              color: AppColors.muted,
+            ),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             FieldLabel(tr('Ngôn ngữ CV', 'CV language')),
             Row(children: [
-              Pill(label: 'Tiếng Việt', active: _language == 'vi', onTap: () => _edit(() => _language = 'vi')),
+              Pill(label: 'Tiếng Việt', active: _language == 'vi', onTap: _generating ? null : () => _edit(() => _language = 'vi')),
               const SizedBox(width: 8),
-              Pill(label: 'English', active: _language == 'en', onTap: () => _edit(() => _language = 'en')),
+              Pill(label: 'English', active: _language == 'en', onTap: _generating ? null : () => _edit(() => _language = 'en')),
             ]),
           ]),
           SectionTitle(tr('Thông tin liên hệ', 'Contact')),
           if (_lockIdentity) ...[
             PickField(label: tr('Họ và tên', 'Full name'), value: widget.profile?.name ?? cv.fullName, onTap: null),
-            PickField(label: tr('Ngày sinh', 'Date of birth'), value: widget.profile?.dateOfBirth ?? cv.dob, onTap: null),
-            PickField(label: tr('Số điện thoại', 'Phone'), value: widget.profile?.phone ?? cv.phone, onTap: null),
-            PickField(label: 'Email', value: widget.profile?.contactEmail ?? cv.email, onTap: null),
+            if (shows('dateOfBirth')) PickField(label: tr('Ngày sinh', 'Date of birth'), value: widget.profile?.dateOfBirth ?? cv.dob, onTap: null),
+            if (shows('phone')) PickField(label: tr('Số điện thoại', 'Phone'), value: widget.profile?.phone ?? cv.phone, onTap: null),
+            if (shows('email')) PickField(label: 'Email', value: widget.profile?.contactEmail ?? cv.email, onTap: null),
             if (cv.source != 'UPLOAD')
               TextButton(
                 onPressed: () => context.push('/account/profile'),
@@ -281,36 +438,101 @@ class _EditorState extends ConsumerState<_Editor> {
               ),
           ] else ...[
             _field('fullName', tr('Họ và tên', 'Full name')),
-            _field('email', 'Email', type: TextInputType.emailAddress),
-            _field('phone', tr('Số điện thoại', 'Phone'), type: TextInputType.phone),
+            if (shows('email')) _field('email', 'Email', type: TextInputType.emailAddress),
+            if (shows('phone')) _field('phone', tr('Số điện thoại', 'Phone'), type: TextInputType.phone),
           ],
-          LabeledField(
-            label: tr('Vị trí ứng tuyển', 'Target position'),
-            controller: _c['position'],
-            hint: 'Frontend Developer',
-            helper: tr(
-              'Chức danh này hiển thị trên CV và được dùng khi chọn CV này làm nguồn gợi ý việc làm. Hãy nhập tên vị trí cụ thể, ví dụ “Frontend Developer”. Chức danh quá chung hoặc lệch với hướng ứng tuyển có thể làm gợi ý kém phù hợp.',
-              'This title appears on your CV and is used when this CV is selected for job recommendations. Enter a specific title, such as “Frontend Developer”. A broad or unrelated title may lead to less relevant suggestions.',
-            ),
-          ),
-          _field('location', tr('Địa chỉ', 'Location')),
-          _field('linkedin', 'LinkedIn', type: TextInputType.url),
-          _field('github', 'GitHub', type: TextInputType.url),
-          _field('website', 'Website', type: TextInputType.url),
-          SectionTitle(tr('Giới thiệu', 'Summary'), action: tr('AI viết giúp', 'Write with AI'), onAction: () async {
-            final text = await _suggest('summary', current: _t('summary'));
-            if (text != null) _c['summary']!.text = text;
-          }),
-          LabeledField(label: '', controller: _c['summary'], minLines: 4, maxLines: 10, hint: tr('2 đến 4 câu về kinh nghiệm và thế mạnh', '2 to 4 sentences about your experience and strengths')),
-          SkillsField(label: tr('Kỹ năng', 'Skills'), skills: _skills, onChanged: (v) => _edit(() => _skills = v)),
-          _list(tr('Kinh nghiệm', 'Experience'), tr('Chưa có kinh nghiệm nào.', 'No experience yet.'), [for (final e in _experience) (e.role, [e.company, e.period].where((s) => s.isNotEmpty).join(' · '))], _experienceForm),
-          _list(tr('Dự án', 'Projects'), tr('Chưa có dự án nào.', 'No projects yet.'), [for (final p in _projects) (p.name, p.technologies.join(', '))], _projectForm),
-          _list(tr('Học vấn', 'Education'), tr('Chưa có học vấn nào.', 'No education yet.'), [for (final e in _education) (e.school, [e.degree, e.major, e.period].where((s) => s.isNotEmpty).join(' · '))], _educationForm),
-          _list(tr('Chứng chỉ', 'Certifications'), tr('Chưa có chứng chỉ nào.', 'No certifications yet.'), [for (final c in _certifications) (c.name, [c.issuer, c.date].where((s) => s.isNotEmpty).join(' · '))], _certificationForm),
+          if (shows('position'))
+            _generating
+                ? PickField(label: tr('Vị trí ứng tuyển', 'Target position'), value: _t('position'), onTap: null)
+                : LabeledField(
+                    label: tr('Vị trí ứng tuyển', 'Target position'),
+                    controller: _c['position'],
+                    hint: 'Frontend Developer',
+                    helper: tr(
+                      'Chức danh này hiển thị trên CV và được dùng khi chọn CV này làm nguồn gợi ý việc làm. Hãy nhập tên vị trí cụ thể, ví dụ “Frontend Developer”. Chức danh quá chung hoặc lệch với hướng ứng tuyển có thể làm gợi ý kém phù hợp.',
+                      'This title appears on your CV and is used when this CV is selected for job recommendations. Enter a specific title, such as “Frontend Developer”. A broad or unrelated title may lead to less relevant suggestions.',
+                    ),
+                  ),
+          if (shows('address')) LocationField(label: tr('Địa chỉ', 'Location'), controller: _c['location']!, hint: tr('Phường Bến Thành, Hồ Chí Minh', 'Ben Thanh Ward, Ho Chi Minh City')),
+          if (shows('linkedin')) _field('linkedin', 'LinkedIn', type: TextInputType.url),
+          if (shows('github')) _field('github', 'GitHub', type: TextInputType.url),
+          if (shows('website')) _field('website', 'Website', type: TextInputType.url),
+          if (sections == null || sections.summary) ...[
+            SectionTitle(tr('Giới thiệu', 'Summary'), action: tr('AI viết giúp', 'Write with AI'), onAction: () async {
+              final text = await _suggest('summary', current: _t('summary'));
+              if (text != null) _c['summary']!.text = text;
+            }),
+            LabeledField(label: '', controller: _c['summary'], minLines: 4, maxLines: 10, hint: tr('2 đến 4 câu về kinh nghiệm và thế mạnh', '2 to 4 sentences about your experience and strengths')),
+          ],
+          if (sections == null || sections.skills) SkillsField(label: tr('Kỹ năng', 'Skills'), skills: _skills, onChanged: (v) => _edit(() => _skills = v)),
+          if (sections == null || sections.experience)
+            _list(tr('Kinh nghiệm', 'Experience'), tr('Chưa có kinh nghiệm nào.', 'No experience yet.'), [for (final e in _experience) (e.role, [e.company, e.period].where((s) => s.isNotEmpty).join(' · '))], _experienceForm),
+          if (sections == null || sections.projects)
+            _list(tr('Dự án', 'Projects'), tr('Chưa có dự án nào.', 'No projects yet.'), [for (final p in _projects) (p.name, p.technologies.join(', '))], _projectForm),
+          if (sections == null || sections.education)
+            _list(tr('Học vấn', 'Education'), tr('Chưa có học vấn nào.', 'No education yet.'), [for (final e in _education) (e.school, [e.degree, e.major, e.period].where((s) => s.isNotEmpty).join(' · '))], _educationForm),
+          if (sections == null || sections.certifications)
+            _list(tr('Chứng chỉ', 'Certifications'), tr('Chưa có chứng chỉ nào.', 'No certifications yet.'), [for (final c in _certifications) (c.name, [c.issuer, c.date].where((s) => s.isNotEmpty).join(' · '))], _certificationForm),
+          if (sections != null && sections.custom.isNotEmpty && template != null) ...[
+            SectionTitle(tr('Trường riêng của mẫu', 'Template fields')),
+            ..._customFields(template.id, sections.custom),
+          ],
         ],
       ),
     );
   }
+}
+
+String _missingLabel(String field) => switch (field) {
+      'fullName' || 'full_name' => tr('họ tên', 'full name'),
+      'dateOfBirth' || 'date_of_birth' => tr('ngày sinh', 'date of birth'),
+      'phone' => tr('số điện thoại', 'phone'),
+      'email' || 'contact_email' => 'email',
+      'skills' => tr('kỹ năng', 'skills'),
+      'experience' || 'experiences' => tr('kinh nghiệm', 'experience'),
+      'education' => tr('học vấn', 'education'),
+      'summary' => tr('giới thiệu', 'summary'),
+      _ => field,
+    };
+
+/// The CV as it will look with the chosen template, drawn by the backend (or from its Word/PowerPoint file).
+class _PreviewScreen extends ConsumerStatefulWidget {
+  const _PreviewScreen({required this.cv, required this.template});
+  final Resume cv;
+  final ResumeTemplate? template;
+  @override
+  ConsumerState<_PreviewScreen> createState() => _PreviewScreenState();
+}
+
+class _PreviewScreenState extends ConsumerState<_PreviewScreen> {
+  late final Future<Object> _page = () async {
+    final t = widget.template;
+    final repo = ref.read(repositoryProvider);
+    if (t == null) return '';
+    if (t.hasDocument) return await repo.documentPreview(t.id, widget.cv);
+    return await repo.templatePreview(t.id, widget.cv);
+  }();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: AppColors.slate100,
+        appBar: AppBar(title: Text(tr('Xem trước CV', 'CV preview'))),
+        body: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+          child: FutureBuilder(
+            future: _page,
+            builder: (context, s) {
+              if (s.hasError) return Padding(padding: const EdgeInsets.all(6), child: ErrorBox(error: s.error!));
+              final page = s.data;
+              if (page == null) return const Center(child: CircularProgressIndicator(color: AppColors.subtle));
+              return DecoratedBox(
+                decoration: BoxDecoration(color: Colors.white, border: Border.all(color: AppColors.border)),
+                child: page is List<int> ? DocumentView(bytes: page, interactive: true) : CvPaper(html: page as String, interactive: true),
+              );
+            },
+          ),
+        ),
+      );
 }
 
 /// The chosen template as a small page, so the look is visible inside the form.
@@ -334,7 +556,7 @@ class _TemplateField extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: t == null
                 ? const AspectRatio(aspectRatio: a4Width / a4Height, child: Icon(Icons.description_outlined, color: AppColors.subtle))
-                : CvPaper(html: renderTemplateSample(t)),
+                : IgnorePointer(child: AspectRatio(aspectRatio: a4Width / a4Height, child: TemplateThumb(template: t))),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -348,6 +570,73 @@ class _TemplateField extends StatelessWidget {
         ]),
       ),
     ]);
+  }
+}
+
+/// One field of a document template that has no place in the regular form.
+class _DocField extends StatefulWidget {
+  const _DocField({super.key, required this.label, required this.value, required this.onChanged});
+  final String label, value;
+  final ValueChanged<String> onChanged;
+  @override
+  State<_DocField> createState() => _DocFieldState();
+}
+
+class _DocFieldState extends State<_DocField> {
+  late final _c = TextEditingController(text: widget.value);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LabeledField(
+        label: widget.label,
+        controller: _c,
+        minLines: 2,
+        maxLines: 6,
+        maxLength: 2000,
+        helper: tr('Điền thông tin thật phù hợp với tên trường trên mẫu.', 'Enter factual information that fits the field label.'),
+        onChanged: widget.onChanged,
+      );
+}
+
+/// Which parts of the form a template uses. Null: the template uses everything (built-in HTML templates).
+class _Sections {
+  _Sections(Set<String> f)
+      : contact = f,
+        summary = f.contains('professionalSummary'),
+        skills = f.any((k) => k == 'skills' || k == 'languages' || RegExp(r'^skill\d+$').hasMatch(k)),
+        experience = f.any((k) => k == 'experiences' || RegExp(r'^experience\d').hasMatch(k)),
+        education = f.any((k) => k == 'education' || RegExp(r'^education\d').hasMatch(k)),
+        projects = f.contains('projects'),
+        certifications = f.contains('certifications'),
+        custom = f.where((k) => k.startsWith('custom:')).toList();
+  final Set<String> contact;
+  final bool summary, skills, experience, education, projects, certifications;
+  final List<String> custom;
+
+  bool has(String field) => contact.contains(field);
+
+  /// Placeholders at the top level of an HTML template (`{{fullName}}`, `{{#each skills}}`), mapped to
+  /// document field names, as importedHtmlTemplateFields does on the web.
+  static Set<String>? fromHtml(String html) {
+    if (!html.contains('{{')) return null;
+    final text = html.replaceAll(RegExp(r'<style[^>]*>[\s\S]*?</style>', caseSensitive: false), '');
+    final keys = <String>{};
+    var depth = 0;
+    for (final m in RegExp(r'\{\{\s*([#/]?)\s*(each\s+)?([A-Za-z][\w:]*)?\s*\}\}').allMatches(text)) {
+      if (m[1] == '/') {
+        depth = depth > 0 ? depth - 1 : 0;
+        continue;
+      }
+      final key = m[3];
+      if (key != null && depth == 0) keys.add(key);
+      if (m[1] == '#') depth++;
+    }
+    const legacy = {'summary': 'professionalSummary', 'experience': 'experiences', 'dob': 'dateOfBirth', 'headline': 'position', 'contact': 'email', 'location': 'address'};
+    return {for (final k in keys) legacy[k] ?? k, if (keys.contains('contact')) ...['phone', 'address']};
   }
 }
 

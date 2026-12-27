@@ -98,8 +98,8 @@ void main() {
       ];
       List<String> ids(JobFilter f) => f.apply(jobs).map((j) => j.id).toList();
       expect(ids(const JobFilter()), ['2', '3', '1']);
-      expect(ids(const JobFilter(bySalary: true)), ['2', '3', '1']);
-      expect(ids(const JobFilter(locations: {'Ho Chi Minh'})), ['3', '1']);
+      expect(ids(const JobFilter(sort: JobSort.salary)), ['2', '3', '1']);
+      expect(ids(const JobFilter(locations: {'hcm'})), ['3', '1']);
       expect(ids(const JobFilter(levels: {'Junior'})), ['2']);
       expect(ids(const JobFilter(types: {'Full-time'})), ['2', '3', '1']);
       expect(ids(const JobFilter(salaryMin: 30000000)), ['2', '3']);
@@ -235,5 +235,54 @@ void main() {
     expect(translateApiError('Invalid email or password', vi: true), 'Email hoặc mật khẩu không đúng.');
     expect(translateApiError('AI token quota exceeded; upgrade your subscription, top up tokens or wait', vi: true), contains('hết token AI'));
     expect(translateApiError('Something new', vi: true), 'Something new');
+  });
+
+  test('template plan and AI errors read in Vietnamese', () {
+    expect(translateApiError('This CV template requires an active subscription: PRO, PREMIUM', vi: true), contains('gói PRO, PREMIUM'));
+    expect(translateApiError('Feature token quota exceeded for JOB_ATS', vi: true), contains('hạn mức AI riêng'));
+    expect(translateApiError('AI provider temporarily unavailable (HTTP 503)', vi: true), contains('mã 503'));
+    expect(translateApiError('The AI model said something odd', vi: true), 'AI chưa xử lý xong yêu cầu. Vui lòng thử lại sau.');
+  });
+
+  test('templates carry plan access and render rules', () {
+    final t = ResumeTemplate.fromJson({
+      'id': 't1', 'name': 'Word', 'language': 'both', 'html_content': '<p>{{fullName}}</p>',
+      'can_use': false, 'requires_paid_plan': true, 'has_word_document': true, 'allowed_tier_codes': ['PRO'],
+    });
+    expect(t.canUse, isFalse);
+    expect(t.hasDocument, isTrue);
+    expect(t.serverRendered, isTrue);
+    expect(t.fitsLanguage('en') && t.fitsLanguage('vi'), isTrue);
+    expect(t.tiersLabel, 'PRO');
+  });
+
+  test('CV keeps skill levels and document field values', () {
+    final cv = Resume(name: 'CV', skills: const ['React', 'Git']).copyWith(
+      structured: withDocumentValues(withSkillLevels(const {}, {'React': 3, 'Git': 0}), 't1', {'custom:Sở thích': 'Chạy bộ'}),
+    );
+    final body = cv.toWriteJson();
+    final skills = (body['structured_data'] as Map)['skills'] as List;
+    expect(skills.first, {'name': 'React', 'proficiency_level': 'advanced'});
+    expect(skills.last, {'name': 'Git'});
+    expect(cv.documentValues('t1'), {'custom:Sở thích': 'Chạy bộ'});
+  });
+
+  test('profile skill levels prefer assessed levels', () {
+    final p = CareerProfile.fromJson({
+      'skills': [
+        {'name': 'React', 'proficiency_level': 'BEGINNER'},
+        {'name': 'SQL', 'proficiency_level': 'ADVANCED', 'assessed': true},
+      ],
+      'preferences_json': {
+        'frontend': {
+          'detailedSkills': [
+            {'name': 'React', 'level': 'Expert'},
+            {'name': 'SQL', 'level': 'Beginner'},
+          ],
+        },
+      },
+    });
+    expect(p.levelOf('react'), 4);
+    expect(p.levelOf('SQL'), 3);
   });
 }
