@@ -11,7 +11,7 @@ import { indexedFieldPattern, powerPointFieldLabel, templateFields } from './pow
 import { wordContactIcon } from './wordContactIcons';
 import {
   pairedWordDate, structuredWordBindings, wordBindingRange, wordColumnGap, wordContactBindings,
-  wordFieldAtSelection, wordFieldToken, wordTextSpans,
+  wordFieldAtSelection, wordFieldFromToken, wordFieldToken, wordTextSpans,
 } from './wordBindings';
 
 interface Props {
@@ -122,18 +122,23 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
     const active = activeDocument();
     if (!active || !fieldToken) return;
     const icon = wordContactIcon(fieldKey);
-    if (!icon) {
-      active.commands.insertContent({ type: 'text', text: fieldToken });
-      return;
-    }
     const { from, to } = active.state.selection;
     const paragraph = paragraphAt(active, from);
     if (!paragraph) return;
+    // Con trỏ nằm trên một mã có sẵn thì thay mã đó, không chèn thêm mã thứ hai cạnh nó (lỗi tên hiện 2 lần).
     const selected = wordFieldAtSelection(paragraph.text, paragraph.positions, from, to);
     const start = selected?.from ?? from;
     const end = selected?.to ?? to;
+    const replacing = selected?.field === wordFieldFromToken(fieldToken);
+    const existing = Array.from(active.state.doc.textContent.matchAll(/\{\{[^{}]+\}\}/gu))
+      .filter((match) => wordFieldFromToken(match[0]) === wordFieldFromToken(fieldToken)).length;
+    if (!replacing && existing > 0 && !window.confirm(tr(
+      `Mẫu đã có trường "${powerPointFieldLabel(fieldKey, true)}". Chèn thêm thì CV sẽ hiện nội dung này ${existing + 1} lần. Vẫn chèn?`,
+      `The template already has "${powerPointFieldLabel(fieldKey, false)}". Inserting it again shows this content ${existing + 1} times. Insert anyway?`,
+    ))) return;
+    // insertText giữ định dạng của chữ tại vị trí chèn (cỡ chữ, màu của dòng tiêu đề…).
     const transaction = active.state.tr.insertText(fieldToken, start, end);
-    syncContactIcon(active, transaction, start, icon);
+    if (icon) syncContactIcon(active, transaction, start, icon);
     active.dispatch(transaction);
     setChanged(true);
   };
@@ -268,10 +273,45 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
     }
   };
 
+  // BE từ chối lưu mẫu Word không có trường tên (fullName, hoặc họ + tên, hoặc 2 dòng tên), nên chặn ngay ở đây
+  // bằng tiếng Việt thay vì để trang báo "đã sẵn sàng" rồi BE trả lỗi tiếng Anh khi bấm lưu mẫu.
+  const documentFields = () => {
+    const text = activeDocument()?.state.doc.textContent ?? '';
+    return Array.from(text.matchAll(/\{\{[^{}]+\}\}/gu), (match) => wordFieldFromToken(match[0]) ?? '');
+  };
+  const missingNameField = () => {
+    const fields = new Set(documentFields());
+    return !['fullName', 'familyName', 'givenName'].some((name) => fields.has(name))
+      && !(fields.has('nameLine1') && fields.has('nameLine2'));
+  };
+  // Phần chính của CV chưa gắn trường thì CV ứng viên sẽ giữ nguyên chữ mẫu của file ở phần đó.
+  const missingMainFields = () => {
+    const fields = documentFields();
+    const has = (pattern: RegExp) => fields.some((field) => pattern.test(field));
+    return [
+      !has(/^email$/) && tr('Email', 'Email'),
+      !has(/^phone$/) && tr('Số điện thoại', 'Phone'),
+      !has(/^professionalSummary$/) && tr('Giới thiệu bản thân', 'Summary'),
+      !has(/^experience/) && tr('Kinh nghiệm', 'Experience'),
+      !has(/^education/) && tr('Học vấn', 'Education'),
+      !has(/^skill/) && tr('Kỹ năng', 'Skills'),
+    ].filter((label): label is string => Boolean(label));
+  };
+
   const exportWord = async (download: boolean) => {
     const instance = editor.current?.getInstance();
     if (!instance || busy) return;
     setError('');
+    if (template && !download && missingNameField()) {
+      setError(tr('Mẫu chưa có trường Họ và tên. Đặt con trỏ vào chỗ tên, chọn "Họ và tên" rồi bấm "Chèn trường" (hoặc gõ {{fullName}}), sau đó lưu lại.',
+        'The template has no name field. Put the cursor where the name goes, choose "Full name" and click "Insert field" (or type {{fullName}}), then save again.'));
+      return;
+    }
+    const missingMain = template && !download ? missingMainFields() : [];
+    if (missingMain.length && !window.confirm(tr(
+      `Mẫu chưa gắn trường cho: ${missingMain.join(', ')}. Nếu tài liệu có những phần này, CV của ứng viên sẽ giữ nguyên chữ mẫu ở đó. Vẫn lưu?`,
+      `The template has no fields for: ${missingMain.join(', ')}. If the document has these parts, candidates' CVs keep the sample text there. Save anyway?`,
+    ))) return;
     setBusy(true);
     try {
       exportFailed.current = false;

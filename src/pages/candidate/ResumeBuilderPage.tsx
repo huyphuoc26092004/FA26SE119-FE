@@ -1622,7 +1622,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                   {templateStepFields.length > 0 && <PowerPointFieldsForm fields={templateStepFields} cv={cv} templateId={template.id}
                     vi={cvLang === 'vi'} lockIdentity={lockIdentity} assist={{ resumeId }} update={update} />}
                   {stepKey === 'finish' && needsDocumentFields &&
-                    <UnmappedDocumentNotice fields={boundFields ?? []} cv={cv} vi={cvLang === 'vi'} />}
+                    <UnmappedDocumentNotice fields={boundFields ?? []} vi={cvLang === 'vi'} />}
                 </>
               )}
               {stepKey === 'skills' && (
@@ -1777,21 +1777,23 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
  * A Word/PowerPoint template only fills the fields its author bound. Any other text in the file stays the
  * template's sample content, so tell the candidate which of their CV parts have no place in it.
  */
-function UnmappedDocumentNotice({ fields, cv, vi }: { fields: string[]; cv: Partial<Resume>; vi: boolean }) {
+function UnmappedDocumentNotice({ fields, vi }: { fields: string[]; vi: boolean }) {
   const has = (pattern: RegExp) => fields.some((field) => pattern.test(field));
+  // Liệt kê mọi phần chính mà mẫu không tự điền, kể cả khi ứng viên chưa nhập: chữ ở đó trong file là của mẫu.
   const missing = [
-    (cv.experience ?? []).length > 0 && !has(/^experience/i) && (vi ? 'Kinh nghiệm' : 'Experience'),
-    (cv.education ?? []).length > 0 && !has(/^education/i) && (vi ? 'Học vấn' : 'Education'),
-    (cv.skills ?? []).length > 0 && !has(/^skill/i) && (vi ? 'Kỹ năng' : 'Skills'),
-    Boolean(cv.phone) && !has(/^phone$/i) && (vi ? 'Số điện thoại' : 'Phone'),
-    Boolean(cv.summary) && !has(/^professionalSummary$/i) && (vi ? 'Giới thiệu bản thân' : 'Summary'),
+    !has(/^email$/i) && (vi ? 'Email' : 'Email'),
+    !has(/^phone$/i) && (vi ? 'Số điện thoại' : 'Phone'),
+    !has(/^professionalSummary$/i) && (vi ? 'Giới thiệu bản thân' : 'Summary'),
+    !has(/^experience/i) && (vi ? 'Kinh nghiệm' : 'Experience'),
+    !has(/^education/i) && (vi ? 'Học vấn' : 'Education'),
+    !has(/^skill/i) && (vi ? 'Kỹ năng' : 'Skills'),
   ].filter((label): label is string => Boolean(label));
   if (!missing.length) return null;
   return (
     <p role="note" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-900">
       {vi
-        ? `Mẫu này chưa có chỗ tự điền cho: ${missing.join(', ')}. Những phần đó trong tài liệu vẫn là nội dung mẫu, hãy sửa trực tiếp bằng "Chỉnh sửa tài liệu" trước khi lưu, hoặc chọn mẫu khác.`
-        : `This template has no fillable place for: ${missing.join(', ')}. Those parts of the document still show sample text, so edit them with "Edit document" before saving, or choose another template.`}
+        ? `Mẫu này không tự điền: ${missing.join(', ')}. Nếu tài liệu có những phần này thì đó vẫn là nội dung mẫu, không phải của bạn. Hãy sửa trực tiếp bằng "Chỉnh sửa tài liệu" trước khi lưu, hoặc chọn mẫu khác.`
+        : `This template does not fill: ${missing.join(', ')}. If the document has these parts, they still show the template's sample text, not yours. Edit them with "Edit document" before saving, or choose another template.`}
     </p>
   );
 }
