@@ -222,7 +222,7 @@ class _JdResumeScreenState extends ConsumerState<JdResumeScreen> {
       ...skills.keys.where((k) => _required.any((r) => foldText(r) == foldText(k))),
       ...skills.keys.where((k) => !_required.any((r) => foldText(r) == foldText(k))),
     ];
-    final years = (num? v) => v == null ? tr('chưa có', 'not set') : '${v == v.roundToDouble() ? v.round() : v} ${tr('năm', v == 1 ? 'year' : 'years')}';
+    String years(num? v) => v == null ? tr('chưa có', 'not set') : '${v == v.roundToDouble() ? v.round() : v} ${tr('năm', v == 1 ? 'year' : 'years')}';
     final experience = switch (s.experienceStatus) {
       'MATCHED' => (tr('Đạt yêu cầu về số năm', 'Meets the years requirement'), TagTone.brand),
       'INSUFFICIENT' => (tr('Chưa đủ số năm yêu cầu', 'Below the requested years'), TagTone.warn),
