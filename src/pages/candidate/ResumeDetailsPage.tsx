@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -18,7 +18,8 @@ import {
 } from 'lucide-react';
 import { getResumeById, deleteResume, getResumeTemplates, setDefaultResume } from '../../services/candidateService';
 import { TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
-import { downloadWord, openResumeWord } from '../../services/resumeWordService';
+import { downloadWord, openResumeWord, saveResumeWord } from '../../services/resumeWordService';
+import { lazyDocument } from '../../components/resume/lazyDocument';
 import { downloadResumePdf } from '../../services/resumePdfService';
 import { authErrorMessage } from '../../services/authService';
 import { ErrorState, Loading } from '../../components/ui';
@@ -26,6 +27,8 @@ import { useTranslation } from '../../i18n';
 import { ProfileAlignmentSection } from './resume/ProfileAlignmentSection';
 import { SavedTemplatePreview } from './resume/SavedTemplatePreview';
 import { tagClass } from '../../components/ui/Tag';
+
+const EditableCvDocument = lazyDocument(() => import('../../components/resume/EditableCvDocument'));
 
 // Short page-only strings that have no i18n key yet.
 const copy = {
@@ -56,7 +59,11 @@ const copy = {
     templateAts: 'Một cột chuẩn ATS',
     savedPdfTemplate: 'PDF dùng mẫu đã lưu trong trình chỉnh sửa CV.',
     savedTemplate: (name: string) => `Mẫu đã chọn · ${name}`,
-    wordPdfNote: 'Đây là bản Word bạn đã chỉnh sửa. Bấm "Tệp chỉnh sửa" để tải đúng bản này; PDF hiện tạo từ nội dung trong form.',
+    editOnWord: 'Sửa trên Word',
+    editWithForm: 'Sửa bằng biểu mẫu',
+    openingWord: 'Đang mở tài liệu…',
+    wordSaved: 'Đã lưu bản Word của CV.',
+    wordPdfNote: 'Đây là bản Word bạn đã chỉnh sửa. Bấm "Tệp chỉnh sửa" để tải đúng bản này. Nút "Tải PDF" tạo PDF từ nội dung trong form; muốn PDF giống hệt bản Word, bấm "Sửa trên Word" rồi chọn "In / Lưu PDF".',
     previewError: 'Không tải được bản xem trước của mẫu. Vui lòng thử lại.',
     overall: 'Điểm ATS tổng thể',
     overallNote: 'Dựa trên đối sánh ngữ nghĩa và tiêu chuẩn bộ lọc ATS tuyển dụng.',
@@ -98,7 +105,11 @@ const copy = {
     templateAts: 'One column, ATS standard',
     savedPdfTemplate: 'PDF uses the template saved in the CV editor.',
     savedTemplate: (name: string) => `Chosen template · ${name}`,
-    wordPdfNote: 'This is the Word file you edited. Use "Editable file" to download exactly this file; the PDF is currently built from the form content.',
+    editOnWord: 'Edit in Word',
+    editWithForm: 'Edit with form',
+    openingWord: 'Opening document…',
+    wordSaved: 'CV document saved.',
+    wordPdfNote: 'This is the Word file you edited. Use "Editable file" to download exactly this file. "Download PDF" builds the PDF from the form content; for a PDF that matches the Word file, open "Edit in Word" and choose "Print / Save as PDF".',
     previewError: 'Could not load the template preview. Please try again.',
     overall: 'Overall ATS score',
     overallNote: 'Based on semantic matching and recruiter ATS screening standards.',
@@ -148,6 +159,9 @@ export default function ResumeDetailsPage() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [downloadSuccessToast, setDownloadSuccessToast] = useState(false);
   const [chosenView, setSelectedTemplate] = useState<'saved' | 'two-column' | 'standard-ats' | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [editingWord, setEditingWord] = useState<Blob>();
+  const [wordNotice, setWordNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   const { data: cv, isPending, isError } = useQuery({
     queryKey: ['resume', resumeId],
@@ -188,6 +202,44 @@ export default function ResumeDetailsPage() {
   });
 
   const wordDownload = useMutation({ mutationFn: async ({ id, name }: { id: string; name: string }) => downloadWord(await openResumeWord(id), name) });
+
+  // CV có tài liệu Word/PowerPoint (tạo từ mẫu tài liệu hoặc tải lên DOCX/PPTX) được sửa thẳng trên tài liệu đó:
+  // GET /resumes/{id}/word mở bản đã lưu (hoặc mẫu điền sẵn dữ liệu CV), PUT /resumes/{id}/word lưu lại.
+  const openWordMutation = useMutation({
+    mutationFn: (id: string) => openResumeWord(id),
+    onMutate: () => setWordNotice(null),
+    onSuccess: (word) => setEditingWord(word),
+    onError: (error) => setWordNotice({
+      tone: 'error',
+      text: authErrorMessage(error, isVietnamese ? 'Không mở được tài liệu Word của CV.' : 'Could not open the CV document.'),
+    }),
+  });
+
+  const saveWord = async (bytes: Blob) => {
+    if (!resumeId) return;
+    await saveResumeWord(resumeId, bytes);
+    setSelectedTemplate('saved');
+    setWordNotice({ tone: 'ok', text: c.wordSaved });
+    queryClient.invalidateQueries({ queryKey: ['resume', resumeId] });
+    queryClient.invalidateQueries({ queryKey: ['resume-word-preview', resumeId] });
+    queryClient.invalidateQueries({ queryKey: ['resumes'] });
+  };
+
+  // Danh sách CV mở trang này với ?edit=word để vào thẳng trình sửa Word.
+  const autoOpened = useRef(false);
+  const wantsWord = searchParams.get('edit') === 'word';
+  const canEditWord = Boolean(cv?.hasWordDocument) && !lockedTemplate;
+  const templatesReady = !cv?.templateId || !!templates;
+  useEffect(() => {
+    if (!wantsWord || autoOpened.current || !cv || !templatesReady) return;
+    autoOpened.current = true;
+    setSearchParams((params) => {
+      params.delete('edit');
+      return params;
+    }, { replace: true });
+    if (canEditWord) openWordMutation.mutate(cv.id);
+    else navigate(`/candidate/resumes/${cv.id}/edit`, { replace: true });
+  }, [wantsWord, cv, templatesReady, canEditWord, openWordMutation, setSearchParams, navigate]);
 
   const downloadMutation = useMutation({
     mutationFn: async () => {
@@ -258,9 +310,26 @@ export default function ResumeDetailsPage() {
             {c.analyse}
             <ArrowRight size={16} aria-hidden="true" />
           </Link>
-          <Link to={`/candidate/resumes/${cv.id}/edit`} className={`${textLink} text-[15px] text-ink`}>
-            {t('resumes.editCv')}
-          </Link>
+          {canEditWord ? (
+            <>
+              <button
+                type="button"
+                onClick={() => openWordMutation.mutate(cv.id)}
+                disabled={openWordMutation.isPending}
+                aria-busy={openWordMutation.isPending}
+                className={`${textLink} text-[15px] text-ink disabled:opacity-50`}
+              >
+                {openWordMutation.isPending ? c.openingWord : c.editOnWord}
+              </button>
+              <Link to={`/candidate/resumes/${cv.id}/edit`} className={`${textLink} text-[15px] text-slate-600`}>
+                {c.editWithForm}
+              </Link>
+            </>
+          ) : (
+            <Link to={`/candidate/resumes/${cv.id}/edit`} className={`${textLink} text-[15px] text-ink`}>
+              {t('resumes.editCv')}
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => downloadMutation.mutate()}
@@ -286,6 +355,18 @@ export default function ResumeDetailsPage() {
 
       {lockedTemplate && <div className="mt-4 max-w-[44rem]"><TemplatePlanNotice template={lockedTemplate} vi={isVietnamese} /></div>}
       {cv.status !== 'Ready' && !lockedTemplate && <p className="mt-4 text-sm text-slate-600">{c.confirmBeforeDownload}</p>}
+      {wordNotice && (
+        <p role={wordNotice.tone === 'error' ? 'alert' : 'status'}
+          className={`mt-4 text-sm ${wordNotice.tone === 'error' ? 'text-danger' : 'text-brand'}`}>
+          {wordNotice.text}
+        </p>
+      )}
+      {editingWord && (
+        <Suspense fallback={<p role="status" className="mt-4 text-sm text-slate-600">{c.openingWord}</p>}>
+          <EditableCvDocument word={editingWord} title={cv.name || 'CV'} onSave={saveWord}
+            onClose={() => setEditingWord(undefined)} />
+        </Suspense>
+      )}
       {wordDownload.isError && <p role="alert" className="mt-4 text-sm text-danger">{authErrorMessage(wordDownload.error, isVietnamese ? "Không tải được tệp chỉnh sửa." : "Could not download the editable file.")}</p>}
       {downloadMutation.isError && (
         <p role="alert" className="mt-4 text-sm text-danger">

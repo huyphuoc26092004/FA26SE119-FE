@@ -117,6 +117,10 @@ const copy = {
   },
 };
 
+// CV có tài liệu Word/PowerPoint mở thẳng trình sửa tài liệu trên trang chi tiết; CV còn lại sửa bằng biểu mẫu.
+const editLink = (cv: Resume) =>
+  cv.hasWordDocument ? `/candidate/resumes/${cv.id}?edit=word` : `/candidate/resumes/${cv.id}/edit`;
+
 const textLink =
   'inline-flex items-center gap-1 border-b border-current pb-px text-sm transition-colors duration-150 hover:text-brand cursor-pointer';
 
@@ -262,7 +266,7 @@ export default function ResumesPage() {
       <Link to={`/candidate/resumes/${cv.id}`} className={`${textLink} text-ink`}>
         {c.view}
       </Link>
-      <Link to={`/candidate/resumes/${cv.id}/edit`} className={`${textLink} text-ink`}>
+      <Link to={editLink(cv)} className={`${textLink} text-ink`}>
         {c.edit}
       </Link>
       {!cv.isDefault && (
@@ -524,7 +528,7 @@ export default function ResumesPage() {
                   <Link to={`/candidate/resumes/${cv.id}`} className={`${textLink} text-ink`}>
                     {c.view}
                   </Link>
-                  <Link to={`/candidate/resumes/${cv.id}/edit`} className={`${textLink} text-ink`}>
+                  <Link to={editLink(cv)} className={`${textLink} text-ink`}>
                     {c.edit}
                   </Link>
                   {!cv.isDefault && (
