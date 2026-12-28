@@ -6,8 +6,6 @@ import { SKILL_LEVELS, SkillRubricButton, type SkillLevelNumber } from '../../..
 import { useTranslation } from '../../../i18n';
 import { JD_RUBRIC_THRESHOLD, jdLanguageEntries, jdSkillRatings, summarizeJdSkills, type JdReview, type JdLanguage } from './jdSkills';
 
-const LEVEL_NAMES_VI = ['Chưa biết', 'Cơ bản', 'Khá', 'Thành thạo', 'Chuyên gia'];
-const LEVEL_NAMES_EN = ['None', 'Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
 interface Props {
   required: string[];
@@ -37,7 +35,10 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
   ));
   const { complete, missing, warning, skills, rubric } = summarizeJdSkills(names, ratings, required, rubricTargets);
   const score = rubric && new Intl.NumberFormat(vi ? "vi-VN" : "en", { maximumFractionDigits: 2 }).format(rubric.percentage);
-  const levelName = (level: number) => (vi ? LEVEL_NAMES_VI : LEVEL_NAMES_EN)[level] ?? '';
+  const levelText = (level: number) => {
+    const entry = SKILL_LEVELS.find((item) => item.level === level);
+    return entry ? entry.code + ' · ' + entry.label : '';
+  };
   const actionClass = 'inline-flex min-h-10 items-center gap-2 rounded-full border border-ink/20 px-4 text-sm font-medium text-ink hover:border-brand hover:text-brand disabled:opacity-50';
 
   return (
@@ -48,8 +49,8 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
       </div>
       {names.length > 0 && <>
         <p className="mt-2 text-sm text-slate-600">{tr(
-          'Chọn mức bạn đang có cho từng kỹ năng. Các kỹ năng từ mức Cơ bản trở lên sẽ được điền vào CV.',
-          'Pick your current level for each skill. Skills at Beginner or above will be added to your CV.',
+          'Chọn mức bạn đang có cho từng kỹ năng. Các kỹ năng từ mức L1 trở lên sẽ được điền vào CV.',
+          'Pick your current level for each skill. Skills at L1 or above will be added to your CV.',
         )}</p>
         <div className="mt-4 divide-y divide-border border-y border-border">
           {names.map((name) => {
@@ -57,7 +58,7 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
             const target = rubricTargets.get(name);
             return (
               <div key={name} role="radiogroup" aria-label={name}
-                className="grid items-center gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[minmax(0,1fr)_10rem_auto]">
+                className="grid items-center gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[minmax(0,1fr)_11rem_auto]">
                 <span className="break-words text-sm font-medium text-ink">
                   {name}
                   <span className="ml-2 text-xs font-normal text-slate-500">
@@ -65,18 +66,18 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
                   </span>
                 </span>
                 <span className="text-xs text-slate-500">
-                  {target ? tr("JD cần mức ", "JD needs ") + levelName(target) : ""}
+                  {target ? tr("JD cần mức ", "JD needs ") + levelText(target) : ""}
                 </span>
                 <div className="flex flex-wrap gap-1">
-                  {SKILL_LEVELS.map(({ level, code }) => {
+                  {SKILL_LEVELS.map(({ level, code, label }) => {
                     const selected = value === level;
                     return (
                       <button key={level} type="button" role="radio" aria-checked={selected} title={code}
                         onClick={() => setEdits((current) => ({ ...current, [name]: level }))}
-                        className={"min-h-9 min-w-[6.5rem] rounded-full px-3 text-sm transition-colors " + (selected
+                        className={"min-h-9 whitespace-nowrap rounded-full px-2.5 text-sm transition-colors " + (selected
                           ? "bg-brand-50 font-semibold text-brand"
                           : "text-slate-600 hover:bg-ink/5 hover:text-ink")}>
-                        {levelName(level)}
+                        {code} · {label}
                       </button>
                     );
                   })}
