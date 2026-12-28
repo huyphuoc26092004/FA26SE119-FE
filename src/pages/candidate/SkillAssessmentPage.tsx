@@ -27,7 +27,7 @@ import { AssessmentHistory } from './skill-assessment/AssessmentHistory';
 import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivityService';
 import { Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
-import { boxedPicker, JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
+import { JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
 import { JobDescription } from '../../components/jobs/JobContent';
 import { ExperienceFit } from '../../components/jobs/ExperienceFit';
 import { DeadlineFit } from '../../components/jobs/DeadlineFit';
@@ -967,7 +967,7 @@ export default function SkillAssessmentPage() {
       {/* Biểu mẫu chọn mục tiêu: một khối liền, phân bằng đường kẻ, không dùng thẻ. */}
       <section aria-label={c.jobTitle} className="mt-[clamp(2rem,4vw,2.75rem)] border-t border-ink pt-6">
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div role="tablist" aria-label={isVietnamese ? 'Nguồn JD' : 'JD source'} className="inline-flex rounded-full border border-border bg-white p-1">
+          <div role="tablist" aria-label={isVietnamese ? 'Nguồn JD' : 'JD source'} className="inline-flex gap-6 border-b border-border">
             {[
               { value: false, label: isVietnamese ? 'Tìm công việc' : 'Search jobs' },
               { value: true, label: isVietnamese ? 'Dán JD trực tiếp' : 'Paste a JD' },
@@ -982,7 +982,7 @@ export default function SkillAssessmentPage() {
                   setPastedMode(tab.value);
                   if (tab.value !== pastedMode && selectedSessionId) updateParams({ pastedSessionId: '', assessmentSessionId: '', roadmapId: '' });
                 }}
-                className={`cursor-pointer rounded-full px-4 py-2 text-[13px] transition-colors ${pastedMode === tab.value ? 'bg-ink font-medium text-white' : 'text-slate-700 hover:text-ink'}`}
+                className={`-mb-px cursor-pointer border-b-2 pb-2.5 pt-1 text-[14px] transition-colors ${pastedMode === tab.value ? 'border-ink font-medium text-ink' : 'border-transparent text-slate-600 hover:text-ink'}`}
               >
                 {tab.label}
               </button>
@@ -997,7 +997,7 @@ export default function SkillAssessmentPage() {
 
         {pastedMode && (
           <label className="mt-5 block text-[13px] text-slate-600">{isVietnamese ? 'Nội dung JD (30–50.000 ký tự)' : 'JD text (30–50,000 characters)'}
-            <textarea value={pastedJd} maxLength={50000} rows={7} disabled={busyAi} placeholder={isVietnamese ? 'Dán phần mô tả công việc và yêu cầu ứng viên…' : 'Paste the job description and requirements…'} onChange={(event) => editPastedJd(event.target.value)} className="mt-1.5 block w-full rounded-lg border border-border bg-white p-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" />
+            <textarea value={pastedJd} maxLength={50000} rows={7} disabled={busyAi} placeholder={isVietnamese ? 'Dán phần mô tả công việc và yêu cầu ứng viên…' : 'Paste the job description and requirements…'} onChange={(event) => editPastedJd(event.target.value)} className="mt-1.5 block w-full rounded-lg border border-slate-400 bg-transparent p-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" />
             <span className="mt-1 block text-right text-[12px] tabular-nums text-slate-500">{pastedJd.trim().length.toLocaleString()} / 50.000</span>
           </label>
         )}
@@ -1006,9 +1006,9 @@ export default function SkillAssessmentPage() {
           {!pastedMode && (
             <div className="min-w-0">
               <p className="text-[13px] text-slate-600">{c.jobLabel}</p>
-              <div className={`mt-1.5 ${boxedPicker}`}>
+              <div className="mt-1">
                 {jobsQuery.isPending ? (
-                  <p className="flex h-11 items-center rounded-lg border border-border bg-white px-4 text-sm text-slate-500">…</p>
+                  <p className="flex h-11 items-center border-b border-slate-400 text-sm text-slate-500">…</p>
                 ) : (
                   <JobPicker jobs={jobsQuery.data ?? []} selectedId={jobId} activity={activity} onSelect={selectJob} c={pickerCopy} label={c.jobLabel} />
                 )}
@@ -1022,14 +1022,14 @@ export default function SkillAssessmentPage() {
                 <Link to="/candidate/resumes" className={`${textLink} text-[12px] text-ink`}>{lc.cvManage}</Link>
               )}
             </div>
-            <div className="relative mt-1.5">
-              <select id="assess-cv" value={cvId} onChange={(e) => selectCv(e.target.value)} disabled={busyAi || readyCvs.length === 0} className={boxField}>
+            <div className="relative mt-1">
+              <select id="assess-cv" value={cvId} onChange={(e) => selectCv(e.target.value)} disabled={busyAi || readyCvs.length === 0} className={lineSelect}>
                 {readyCvs.map((cv) => (
                   <option key={cv.id} value={cv.id}>{cv.name}</option>
                 ))}
                 <option value="">{!cvsLoaded ? '…' : readyCvs.length === 0 ? lc.cvNoneReady : c.cvNone}</option>
               </select>
-              <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500" />
+              <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-slate-500" />
             </div>
           </div>
         </div>
@@ -1419,8 +1419,9 @@ function SkillGroup({ title, items, tone, label, levelLabel }: {
   );
 }
 
-const boxField =
-  'flex h-11 w-full min-w-0 cursor-pointer appearance-none items-center rounded-lg border border-border bg-white py-2 pl-4 pr-10 text-left text-[14px] text-ink outline-none transition-colors hover:border-slate-400 focus-visible:border-ink disabled:opacity-60';
+const lineSelect =
+  'flex h-11 w-full min-w-0 cursor-pointer appearance-none items-center border-0 border-b border-slate-400 bg-transparent py-2 pr-8 text-left text-[15px] text-ink outline-none transition-colors hover:border-ink focus-visible:border-ink disabled:opacity-60';
+
 
 /** Khoá so sánh kỹ năng: gộp các cách viết khác nhau (ReactJS = React) trước khi so CV với JD. */
 const normSkill = (name: string) => foldText(canonicalSkill(name));

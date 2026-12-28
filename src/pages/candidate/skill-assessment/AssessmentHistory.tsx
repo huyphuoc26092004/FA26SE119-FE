@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { listAssessmentHistory, skillTestHref, type AssessmentHistoryItem } from '../../../services/skillPathService';
 
-const field = 'block h-10 w-full rounded-lg border border-border bg-white px-3.5 text-[13px] text-ink outline-none transition-colors placeholder:text-slate-400 focus:border-ink';
+const field = 'block h-10 w-full border-0 border-b border-slate-400 bg-transparent px-0 text-[13px] text-ink outline-none transition-colors placeholder:text-slate-500 hover:border-ink focus:border-ink';
 
 const dayKey = (iso: string) => {
   const d = new Date(iso);
