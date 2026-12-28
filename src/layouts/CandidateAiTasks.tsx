@@ -52,7 +52,7 @@ function resultHref(task: AiTask) {
   }
   if (task.assessment_id) {
     const search = new URLSearchParams({ pastedSessionId: task.assessment_id, roadmapId: task.result_id });
-    return '/candidate/skill-assessment?' + search + '#step-3';
+    return '/candidate/skill-assessment/learning-path?' + search;
   }
   return '/candidate/learning-path?' + new URLSearchParams({ roadmapId: task.result_id });
 }
@@ -63,10 +63,10 @@ function retryHref(task: AiTask) {
     return '/candidate/learning-path?' + new URLSearchParams({ jobId: task.job_id, build: '1' });
   }
   if (task.kind === 'ASSESSMENT' && task.job_id) {
-    return '/candidate/skill-assessment?' + new URLSearchParams({ jobId: task.job_id });
+    return '/candidate/skill-assessment/result?' + new URLSearchParams({ jobId: task.job_id });
   }
   if (task.kind === 'ROADMAP' && task.assessment_id) {
-    return '/candidate/skill-assessment?' + new URLSearchParams({ pastedSessionId: task.assessment_id }) + '#step-3';
+    return '/candidate/skill-assessment/learning-path?' + new URLSearchParams({ pastedSessionId: task.assessment_id });
   }
   if (task.kind === 'ROADMAP') return '/candidate/learning-path?source=pasted';
 }

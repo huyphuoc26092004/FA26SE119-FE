@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AI_QUEUE_MUTATION, useCandidateAi, useRegisterAiTask } from '../../layouts/CandidateAiTasks';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isAxiosError } from 'axios';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, ClipboardList, Clock, Info, Loader2, Target, X } from 'lucide-react';
@@ -29,7 +29,6 @@ import { Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
 import { boxedPicker, JobPicker, jobPickerCopy } from './cv-job-fit/JobPicker';
 import { JobDescription } from '../../components/jobs/JobContent';
-import { StepStrip, type StepItem } from '../../components/common/StepStrip';
 import { ExperienceFit } from '../../components/jobs/ExperienceFit';
 import { DeadlineFit } from '../../components/jobs/DeadlineFit';
 import { canonicalSkill } from '../../utils/skillTools';
@@ -275,8 +274,12 @@ export const skillPathCopy = copy;
 const textLink =
   'inline-flex items-center gap-1 border-b border-current pb-px text-sm transition-colors duration-150 hover:text-brand cursor-pointer disabled:pointer-events-none disabled:opacity-40';
 
+// Nút hành động chính màu xanh lá như bản thiết kế luồng từng bước.
 const primaryButton =
-  'inline-flex min-h-11 items-center justify-center gap-3 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-brand-800 disabled:pointer-events-none disabled:opacity-50 cursor-pointer';
+  'inline-flex min-h-11 items-center justify-center gap-3 rounded-full bg-[#256b42] px-6 py-2.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#1c5534] disabled:pointer-events-none disabled:opacity-50 cursor-pointer';
+
+const outlineButton =
+  'inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-slate-400 px-5 py-2.5 text-sm text-ink transition-colors duration-150 hover:border-ink cursor-pointer';
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
@@ -585,18 +588,157 @@ export function PathView({ path, c, busy, onStatus }: { path: LearningPath; c: C
 
 // ─── Page ───────────────────────────────────────────────────────────────────
 
+/** Mỗi bước của luồng là một trang riêng: /candidate/skill-assessment[/result|/test-result|/learning-path]. Bài kiểm tra ở /test/:id. */
+type FlowStep = 'goal' | 'result' | 'test-result' | 'learning-path';
+const FLOW_STEPS: FlowStep[] = ['goal', 'result', 'test-result', 'learning-path'];
+const isFlowStep = (value: string | undefined): value is FlowStep => !!value && (FLOW_STEPS as string[]).includes(value);
+
+const flowCopy = {
+  vi: {
+    steps: ['Mục tiêu công việc', 'Kết quả đánh giá', 'Bài kiểm tra', 'Kết quả bài kiểm tra', 'Lộ trình học'],
+    stepsLabel: 'Các bước đánh giá kỹ năng',
+    goalA: 'Bạn đang nhắm tới công việc nào?',
+    goalB: 'Chọn công việc, CV không bắt buộc.',
+    goalIntro: 'Hệ thống đối chiếu JD với CV của bạn, cho biết kỹ năng nào đã có và còn thiếu. Bài kiểm tra ở bước sau dựa trên kết quả này.',
+    assess: 'Đánh giá kỹ năng',
+    assessHint: 'Đối chiếu JD với CV đã chọn. Bước này chưa tạo bài kiểm tra.',
+    willGo: 'Bạn sẽ đi qua',
+    willGoItems: [
+      ['Kết quả đánh giá', 'Kỹ năng đã có và còn thiếu so với JD'],
+      ['Bài kiểm tra', 'Trắc nghiệm, 1 phút 30 giây mỗi câu'],
+      ['Kết quả bài kiểm tra', `Điểm từng kỹ năng, ngưỡng đạt ${SKILL_PASS_SCORE}`],
+      ['Lộ trình học', 'Chỉ gồm kỹ năng còn yếu'],
+    ],
+    changeJob: 'Đổi công việc',
+    resultA: 'Kết quả đánh giá kỹ năng.',
+    pastedJd: 'JD đã dán',
+    cvMatch: (m: number, n: number) => `CV khớp với JD · ${m}/${n} kỹ năng`,
+    jdOnly: (n: number) => `${n} kỹ năng trong JD · chưa so với CV`,
+    testBlockTitle: 'Kiểm tra lại bằng một bài đánh giá',
+    testBlockBody: (n: number) => n > 0
+      ? `Câu hỏi bám theo kỹ năng của JD, chú ý ${n} kỹ năng chưa thấy trong CV. Bài làm trên một trang riêng.`
+      : 'Câu hỏi bám theo kỹ năng của JD. Bài làm trên một trang riêng.',
+    takeTest: 'Làm bài đánh giá',
+    doneTestLine: (score: number) => `Bạn đã làm bài cho công việc này: ${score}%.`,
+    viewTestResult: 'Xem kết quả bài kiểm tra',
+    skipToPath: 'Bỏ qua bài kiểm tra, lập lộ trình luôn',
+    needTarget: 'Chưa chọn công việc hoặc JD.',
+    backToGoal: 'Quay lại bước 01',
+    testResultA: 'Kết quả bài kiểm tra.',
+    noTestYet: 'Chưa có bài kiểm tra nào đã nộp cho công việc này.',
+    backToResult: 'Về kết quả đánh giá',
+    pathWillHave: 'Lộ trình học sẽ gồm',
+    pathAllPassShort: 'Bạn đạt mọi kỹ năng trong bài. Lộ trình sẽ chỉ gồm kỹ năng bắt buộc mà hồ sơ chưa thể hiện.',
+    viewPath: 'Xem lộ trình học',
+    pathA: 'Lộ trình học của bạn.',
+    basedOn: 'Lộ trình này dựa trên',
+    basedTest: (score: number, d: string) => `Bài kiểm tra ${score}%${d ? ` · ${d}` : ''}`,
+    basedNoTest: 'Chưa làm bài kiểm tra',
+    otherJob: 'Đánh giá công việc khác',
+    backToTestResult: 'Xem lại kết quả bài kiểm tra',
+    cost: 'Dùng một lượt AI. Có thể mất vài phút.',
+  },
+  en: {
+    steps: ['Target job', 'Skill result', 'Assessment', 'Assessment result', 'Learning path'],
+    stepsLabel: 'Skill assessment steps',
+    goalA: 'Which job are you aiming for?',
+    goalB: 'Pick a job, CV optional.',
+    goalIntro: 'We compare the JD with your CV and show which skills you have and which are missing. The assessment in a later step builds on this result.',
+    assess: 'Assess skills',
+    assessHint: 'Compares the JD with the selected CV. No assessment is created yet.',
+    willGo: 'You will go through',
+    willGoItems: [
+      ['Skill result', 'Skills you have and miss for this JD'],
+      ['Assessment', 'Multiple choice, 90 seconds per question'],
+      ['Assessment result', `Score per skill, pass mark ${SKILL_PASS_SCORE}`],
+      ['Learning path', 'Only the weak skills'],
+    ],
+    changeJob: 'Change job',
+    resultA: 'Skill assessment result.',
+    pastedJd: 'Pasted JD',
+    cvMatch: (m: number, n: number) => `CV matches the JD · ${m}/${n} skills`,
+    jdOnly: (n: number) => `${n} skills in the JD · not compared with a CV`,
+    testBlockTitle: 'Check it with an assessment',
+    testBlockBody: (n: number) => n > 0
+      ? `Questions follow the JD skills, focusing on ${n} skills not found in your CV. The test opens on its own page.`
+      : 'Questions follow the JD skills. The test opens on its own page.',
+    takeTest: 'Take the assessment',
+    doneTestLine: (score: number) => `You already took an assessment for this job: ${score}%.`,
+    viewTestResult: 'View assessment result',
+    skipToPath: 'Skip the assessment and build a path',
+    needTarget: 'No job or JD selected yet.',
+    backToGoal: 'Back to step 01',
+    testResultA: 'Assessment result.',
+    noTestYet: 'No submitted assessment for this job yet.',
+    backToResult: 'Back to skill result',
+    pathWillHave: 'The learning path will cover',
+    pathAllPassShort: 'You passed every skill in the test. The path will only cover required skills your profile does not show yet.',
+    viewPath: 'View learning path',
+    pathA: 'Your learning path.',
+    basedOn: 'This path is based on',
+    basedTest: (score: number, d: string) => `Assessment ${score}%${d ? ` · ${d}` : ''}`,
+    basedNoTest: 'No assessment taken',
+    otherJob: 'Assess another job',
+    backToTestResult: 'Back to assessment result',
+    cost: 'Uses one AI request. It can take a few minutes.',
+  },
+};
+
+/** Thanh 5 bước; bước đã qua bấm được để quay lại. */
+function FlowSteps({ current, labels, label, links }: { current: number; labels: string[]; label: string; links: (string | undefined)[] }) {
+  return (
+    <ol aria-label={label} className="mt-6 grid grid-cols-5 gap-2 overflow-x-auto sm:gap-3">
+      {labels.map((title, i) => {
+        const state = i < current ? 'done' : i === current ? 'current' : 'todo';
+        const body = (
+          <>
+            <span className="tabular-nums">{state === 'done' ? <Check size={12} className="inline align-[-1px]" aria-hidden="true" /> : pad2(i + 1)}</span>{' '}
+            <span className="hidden sm:inline">{title}</span>
+          </>
+        );
+        const cls = `block border-t-2 pt-2 text-[12px] leading-5 sm:text-[13px] ${
+          state === 'todo' ? 'border-slate-300 text-slate-500' : state === 'current' ? 'border-brand font-medium text-ink' : 'border-brand text-brand'
+        }`;
+        const to = state === 'done' ? links[i] : undefined;
+        return (
+          <li key={title} aria-current={state === 'current' ? 'step' : undefined} className="min-w-[3rem]">
+            {to ? <Link to={to} className={`${cls} transition-colors hover:text-ink`}>{body}</Link> : <span className={cls}>{body}</span>}
+            <span className="sr-only sm:hidden">{title}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function PageHead({ a, b, side }: { a: string; b?: string; side?: ReactNode }) {
+  return (
+    <header className="mt-8 flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+      <h1 className="min-w-0 flex-[999_1_26rem] text-[clamp(2rem,3.4vw,3rem)] font-normal leading-[1.12] tracking-[-0.035em] text-ink">
+        {a}
+        {b && <span className="block text-slate-500">{b}</span>}
+      </h1>
+      {side && <div className="flex-[1_1_12rem] sm:text-right">{side}</div>}
+    </header>
+  );
+}
+
 /** Đánh giá kỹ năng theo JD của một công việc (kèm CV nếu có), rồi lập lộ trình học cho kỹ năng còn yếu. */
 export default function SkillAssessmentPage() {
   const { isVietnamese } = useTranslation();
   const c = isVietnamese ? copy.vi : copy.en;
+  const fc = isVietnamese ? flowCopy.vi : flowCopy.en;
   const pickerCopy = isVietnamese ? jobPickerCopy.vi : jobPickerCopy.en;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { step: stepParam } = useParams();
+  const step: FlowStep = isFlowStep(stepParam) ? stepParam : 'goal';
   const [searchParams, setSearchParams] = useSearchParams();
   const jobId = searchParams.get('jobId') ?? '';
   const cvParam = searchParams.get('cvId') ?? '';
   const [jdOpen, setJdOpen] = useState(false);
   const historySessionId = searchParams.get('assessmentSessionId') ?? '';
-  const [reviewOpen, setReviewOpen] = useState(!!historySessionId);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const pastedSessionId = searchParams.get('pastedSessionId') ?? '';
   const [pasteSelected, setPastedMode] = useState(false);
   const selectedSessionId = historySessionId || pastedSessionId;
@@ -617,7 +759,6 @@ export default function SkillAssessmentPage() {
   const { data: activity } = useQuery({ queryKey: JOB_ACTIVITY_QUERY_KEY, queryFn: getJobActivity });
   const { data: job } = useQuery({ queryKey: ['job', jobId], queryFn: () => getJobById(jobId), enabled: !!jobId });
 
-
   const proficiencyPreview = useMutation({
     mutationKey: AI_QUEUE_MUTATION, mutationFn: analyzeJdSkillProficiency });
   const previewIsCurrent = proficiencyPreview.variables === pastedJd.trim();
@@ -632,7 +773,6 @@ export default function SkillAssessmentPage() {
     ? (previewIsCurrent ? proficiencyPreview.data : undefined)
     : job?.skillProficiencyAnalysis;
   const proficiencyRows = skillProficiency?.results ?? [];
-  const [showJdDetails, setShowJdDetails] = useState(false);
   const jdLevels = new Map(proficiencyRows.map((skill) => [normSkill(skill.skill_name), skill.required_level]));
   const jdLevelLabel = (name: string) => {
     const level = jdLevels.get(normSkill(name));
@@ -669,6 +809,18 @@ export default function SkillAssessmentPage() {
   const hasAssessmentTarget = pastedMode ? pastedValid || !!selectedSessionId : !!jobId;
   const path = pathQuery.data ?? null;
   const completedTest = session?.status === 'completed' ? session : null;
+
+  /** Link tới một bước, giữ công việc/CV/phiên đang xem. Bài đã ghim từ lịch sử chỉ giữ ở trang kết quả bài kiểm tra. */
+  const hrefFor = (target: FlowStep, patch: Record<string, string> = {}) => {
+    const next = new URLSearchParams(searchParams);
+    if (target !== 'test-result' && !pastedMode) next.delete('assessmentSessionId');
+    Object.entries(patch).forEach(([key, value]) => {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    });
+    const query = next.toString();
+    return `/candidate/skill-assessment${target === 'goal' ? '' : `/${target}`}${query ? `?${query}` : ''}`;
+  };
 
   const updateParams = (patch: Record<string, string>) => {
     const next = new URLSearchParams(searchParams);
@@ -713,24 +865,31 @@ export default function SkillAssessmentPage() {
     mutationFn: () => enqueueLearningPath({ jobId: pastedMode ? undefined : jobId, assessmentId: completedTest?.id }),
     onSuccess: registerAiTask,
   });
-  const requestBuildPath = () => buildPath.mutate();
+  // Bấm tạo lộ trình ở bước nào cũng chuyển sang trang Lộ trình học để theo dõi tiến trình.
+  const requestBuildPath = () => {
+    buildPath.mutate();
+    if (step !== 'learning-path') navigate(hrefFor('learning-path'));
+  };
   const nodeStatus = useMutation({
     mutationFn: ({ nodeId, status }: { nodeId: string; status: LearningPathNode['status'] }) => setLearningNodeStatus(path!.id, nodeId, status),
     onSuccess: (data) => queryClient.setQueryData(pathKey, data),
   });
 
-  // Quay về từ trang làm bài (#step-2 / #step-3): cuộn tới đúng phần khi dữ liệu đã tải.
-  const { hash, key: locationKey } = useLocation();
+  // Link cũ (#step-2, #step-3, ?assessmentSessionId) mở thẳng trang của bước tương ứng.
+  const { hash } = useLocation();
+  const search = searchParams.toString();
   useEffect(() => {
-    if (historySessionId) setReviewOpen(true);
-  }, [historySessionId, locationKey]);
-  const sectionsReady = !activeTestQuery.isLoading && !pathQuery.isLoading;
+    if (step !== 'goal') return;
+    const target = hash === '#step-3' ? 'learning-path'
+      : hash === '#step-2' || searchParams.get('assessmentSessionId') ? 'test-result'
+        : hash === '#step-proficiency' ? 'result' : '';
+    if (target) navigate(`/candidate/skill-assessment/${target}${search ? `?${search}` : ''}`, { replace: true });
+  }, [step, hash, search, searchParams, navigate]);
   useEffect(() => {
-    if (!hash || !sectionsReady) return;
-    document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
-  }, [hash, locationKey, sectionsReady]);
+    window.scrollTo({ top: 0 });
+  }, [step]);
 
-  const weakSkills = completedTest?.skillScores.filter((s) => s.score < SKILL_PASS_SCORE).map((s) => s.skill) ?? [];
+  const weakSkills = completedTest?.skillScores.filter((s) => s.score < SKILL_PASS_SCORE) ?? [];
   const pathBeforeTest = !!path && !!completedTest?.submittedAt && new Date(path.createdAt) < new Date(completedTest.submittedAt);
   const busyAi = ai.busy;
   const startingTest = startTest.isPending || (ai.active?.kind === 'ASSESSMENT'
@@ -739,24 +898,6 @@ export default function SkillAssessmentPage() {
     && (pastedMode ? ai.active.assessment_id === completedTest?.id : ai.active.job_id === jobId));
   // Lộ trình theo CV cần bài đánh giá dùng đúng CV đó (backend trả 409 nếu thiếu).
   const canBuildPath = !!completedTest || (!pastedMode && !cvId);
-  const doneNodes = path?.nodes.filter((n) => n.status === 'completed').length ?? 0;
-  const testPassed = !!completedTest && completedTest.score >= SKILL_PASS_SCORE;
-
-  const summary = [
-    { label: c.jobTitle, value: pastedMode ? (pastedValid ? (isVietnamese ? 'JD đã dán' : 'Pasted JD') : c.stepNone) : job?.title ?? c.stepNone, sub: pastedMode ? '' : job?.company ?? '', tone: '' },
-    {
-      label: c.testTitle,
-      value: completedTest ? `${completedTest.score}%` : session ? c.testOpen : c.stepNone,
-      sub: completedTest ? (testPassed ? c.sumPassed : c.sumNotPassed) : '',
-      tone: completedTest ? (testPassed ? 'text-brand' : 'text-danger') : '',
-    },
-    {
-      label: c.pathTitle,
-      value: path ? c.sumSkills(doneNodes, path.nodes.length) : c.stepNone,
-      sub: path && path.nodes.length > 0 ? c.hoursLeft(hoursLeftOf(path)) : '',
-      tone: '',
-    },
-  ];
 
   const lc = isVietnamese ? layoutCopy.vi : layoutCopy.en;
   const cvSkills = new Set([...(selectedCv.data?.skills ?? []), ...(selectedCv.data?.softSkills ?? [])].map(normSkill));
@@ -768,446 +909,192 @@ export default function SkillAssessmentPage() {
   const hasCvComparison = !pastedMode && !!cvId && !!selectedCv.data && jdSkills.length > 0;
   const matchedSkills = jdSkills.filter((name) => cvSkills.has(normSkill(name)));
   const missingFromCv = jdSkills.filter((name) => !cvSkills.has(normSkill(name)));
+  const matchPct = jdSkills.length ? Math.round((matchedSkills.length / jdSkills.length) * 100) : 0;
   const analyzing = pastedMode && proficiencyPreview.isPending;
   const analyzed = previewIsCurrent && proficiencyPreview.isSuccess && proficiencyRows.length > 0;
-  const canAnalyze = pastedMode ? !busyAi && !analyzing && pastedValid : !!job;
-  const analyzeSkills = () => {
-    setShowJdDetails(true);
-    if (pastedMode) proficiencyPreview.mutate(pastedJd.trim());
-    document.getElementById('step-proficiency')?.scrollIntoView({ behavior: 'smooth' });
+  const testReady = !pastedMode || analyzed;
+  const hasSkills = jdSkills.length > 0;
+  const targetTitle = pastedMode
+    ? (session?.jobTitle || fc.pastedJd)
+    : job?.title ?? session?.jobTitle ?? '';
+
+  // Bước 01 → 02: với JD dán thì chạy phân tích kỹ năng JD rồi sang trang kết quả.
+  const canGoResult = pastedMode ? (pastedValid || !!selectedSessionId) && !analyzing && !busyAi : !!jobId;
+  const goToResult = () => {
+    if (pastedMode && pastedValid && !(previewIsCurrent && proficiencyPreview.isSuccess)) proficiencyPreview.mutate(pastedJd.trim());
+    navigate(hrefFor('result', { cvId: cvId || 'none' }));
   };
 
-  const testReady = !pastedMode || analyzed;
-
-  const headAction =
-    (pastedMode ? !pastedValid : !job || (!selectedSessionId && testQuery.isPending)) || busyAi ? null : !session ? (
-      <button type="button" onClick={() => startTest.mutate()} disabled={!testReady} className={`${primaryButton} shrink-0`}>
-        {lc.testStart}
-        <ArrowRight size={15} aria-hidden="true" />
-      </button>
-    ) : completedTest ? (
-      <button type="button" onClick={() => startTest.mutate()} disabled={!testReady} className={`${primaryButton} shrink-0`}>
-        {c.newTest}
-        <ArrowRight size={15} aria-hidden="true" />
-      </button>
-    ) : (
-      <Link to={skillTestHref(session.id)} className={`${primaryButton} shrink-0`}>
-        {c.continueTest}
-        <ArrowRight size={15} aria-hidden="true" />
-      </Link>
-    );
-
-  // Bảng mức kỹ năng: sắp theo mức yêu cầu giảm dần (chỉ đổi thứ tự hiển thị).
-  const totalSkills = jdSkills.length;
-  const hasSkills = totalSkills > 0;
-  const stepItems: StepItem[] = [
-    {
-      id: 'step-1',
-      title: c.jobTitle,
-      value: summary[0].value === c.stepNone ? (isVietnamese ? 'Chưa chọn' : 'Not selected') : summary[0].value,
-      sub: summary[0].sub || (cvId ? (isVietnamese ? 'Có dùng CV' : 'With CV') : (isVietnamese ? 'Chỉ theo JD' : 'JD only')),
-      state: hasAssessmentTarget ? 'done' : 'current',
-    },
-    {
-      id: 'step-proficiency',
-      title: isVietnamese ? 'Kỹ năng trong JD' : 'JD skills',
-      value: hasSkills ? (hasCvComparison ? `${matchedSkills.length}/${jdSkills.length} ${isVietnamese ? 'có trong CV' : 'in CV'}` : lc.skillCount(totalSkills)) : (isVietnamese ? 'Chưa có' : 'Not yet'),
-      state: hasSkills ? 'done' : hasAssessmentTarget ? 'current' : 'todo',
-    },
-    {
-      id: 'step-2',
-      title: c.testTitle,
-      value: summary[1].value === c.stepNone ? lc.testNone : summary[1].value,
-      sub: summary[1].sub,
-      tone: completedTest ? (testPassed ? 'good' : 'bad') : undefined,
-      state: completedTest ? 'done' : hasSkills ? 'current' : 'todo',
-    },
-    {
-      id: 'step-3',
-      title: c.pathTitle,
-      value: summary[2].value === c.stepNone ? lc.pathNoneSub : summary[2].value,
-      sub: summary[2].sub,
-      state: path ? (doneNodes === path.nodes.length && path.nodes.length > 0 ? 'done' : 'current') : completedTest ? 'current' : 'todo',
-    },
-  ];
-
-  // Bước đang làm (ô đầu tiên ở trạng thái current) hiện ở cột phải để luôn thấy việc cần làm tiếp.
-  const nextIndex = stepItems.findIndex((step) => step.state === 'current');
-  const nextStep = nextIndex >= 0 ? { index: nextIndex, step: stepItems[nextIndex] } : null;
+  const startButton = (label: string) => (
+    <button type="button" onClick={() => startTest.mutate()} disabled={!testReady || busyAi} className={`${primaryButton} shrink-0`}>
+      {label}
+      <ArrowRight size={15} aria-hidden="true" />
+    </button>
+  );
 
   const testInfo = (
-    <div className="flex flex-col gap-5 py-5 lg:flex-row lg:items-center lg:justify-between">
-      <dl className="grid flex-1 gap-4 sm:grid-cols-3">
-        {lc.testInfo.map((item, index) => {
-          const Icon = testInfoIcons[index];
-          return (
-            <div key={item.label} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3">
-              <span className="row-span-2 pt-0.5 text-brand" aria-hidden="true">
-                <Icon size={16} />
-              </span>
-              <dt className="text-xs text-slate-600">{item.label}</dt>
-              <dd className="mt-0.5 text-sm font-medium text-ink">{item.value}</dd>
-            </div>
-          );
-        })}
-      </dl>
-      {headAction}
+    <dl className="grid gap-4 py-5 sm:grid-cols-3">
+      {lc.testInfo.map((item, index) => {
+        const Icon = testInfoIcons[index];
+        return (
+          <div key={item.label} className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+            <span className="row-span-2 pt-0.5 text-brand" aria-hidden="true">
+              <Icon size={16} />
+            </span>
+            <dt className="text-xs text-slate-600">{item.label}</dt>
+            <dd className="mt-0.5 text-sm font-medium text-ink">{item.value}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+
+  const stepIndex = { goal: 0, result: 1, 'test-result': 3, 'learning-path': 4 }[step];
+  const stepLinks = [
+    hrefFor('goal'),
+    hasAssessmentTarget ? hrefFor('result') : undefined,
+    session && session.status === 'in_progress' ? skillTestHref(session.id) : undefined,
+    completedTest ? hrefFor('test-result') : undefined,
+    undefined,
+  ];
+
+  const needTarget = (
+    <div className="mt-10 border-y border-border py-6">
+      <p className="text-[15px] text-ink">{fc.needTarget}</p>
+      <Link to={hrefFor('goal')} className={`${textLink} mt-3 text-ink`}>{fc.backToGoal}</Link>
     </div>
   );
 
-  return (
-    <div className="w-full max-w-[min(100%,76rem)] pb-[clamp(2rem,5vw,4rem)]">
-      <nav className="flex flex-wrap items-baseline gap-1.5 text-[13px] text-slate-600">
-        <span>{c.crumbGroup}</span>
-        <span>/</span>
-        <span className="font-medium text-brand">{c.crumbPage}</span>
-      </nav>
+  const asideCls = 'min-w-0 lg:border-l lg:border-border lg:pl-[clamp(1.5rem,3vw,2.25rem)]';
+  const asideHead = 'border-b border-ink pb-2.5 text-[13px] text-slate-600';
 
-      <header className="mt-3">
-        <h1 className="text-[clamp(2rem,3.4vw,3rem)] font-normal leading-[1.12] tracking-[-0.035em] text-ink">
-          {c.heroA} <span className="text-brand">{c.heroB}</span>
-        </h1>
-        <p className="mt-4 max-w-[39rem] text-[15px] leading-7 text-slate-600">{c.introShort}</p>
-      </header>
-
-      {/* Thanh bước 01–04, cùng kiểu trang So khớp CV */}
-      <StepStrip label={isVietnamese ? 'Các bước đánh giá kỹ năng' : 'Skill assessment steps'} steps={stepItems} />
-
-      <div className="grid gap-x-[clamp(2rem,4vw,3.5rem)] lg:grid-cols-[minmax(0,1fr)_minmax(16rem,19rem)]">
-        <div className="min-w-0">
-          {/* 01 Công việc mục tiêu */}
-          <Section id="step-1" index="01" title={c.jobTitle}>
-            <div role="tablist" aria-label={isVietnamese ? 'Nguồn JD' : 'JD source'} className="mt-4 inline-flex rounded-full border border-border bg-white p-1">
-              {[
-                { value: false, label: isVietnamese ? 'Tìm công việc' : 'Search jobs' },
-                { value: true, label: isVietnamese ? 'Dán JD trực tiếp' : 'Paste a JD' },
-              ].map((tab) => (
-                <button
-                  key={String(tab.value)}
-                  type="button"
-                  role="tab"
-                  aria-selected={pastedMode === tab.value}
-                  disabled={busyAi}
-                  onClick={() => {
-                    setPastedMode(tab.value);
-                    if (tab.value !== pastedMode && selectedSessionId) updateParams({ pastedSessionId: '', assessmentSessionId: '', roadmapId: '' });
-                  }}
-                  className={`cursor-pointer rounded-full px-4 py-2 text-[13px] transition-colors ${pastedMode === tab.value ? 'bg-ink font-medium text-white' : 'text-slate-700 hover:text-ink'}`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-            {pastedMode && (
-              <>
-                <p className="mt-2 text-[12px] text-slate-500">
-                  {isVietnamese ? 'Chưa có tin trong hệ thống? Dán nội dung JD từ TopCV, ITviec, LinkedIn… vào đây.' : 'Job not in the catalogue? Paste the JD from TopCV, ITviec, LinkedIn…'}
-                </p>
-                <label className="mt-4 block text-[13px] text-slate-600">{isVietnamese ? 'Nội dung JD (30–50.000 ký tự)' : 'JD text (30–50,000 characters)'}
-                  <textarea value={pastedJd} maxLength={50000} rows={8} disabled={busyAi} placeholder={isVietnamese ? 'Dán phần mô tả công việc và yêu cầu ứng viên…' : 'Paste the job description and requirements…'} onChange={(event) => editPastedJd(event.target.value)} className="mt-1.5 block w-full rounded-lg border border-border bg-white p-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" />
-                  <span className="mt-1 block text-right text-[12px] tabular-nums text-slate-500">{pastedJd.trim().length.toLocaleString()} / 50.000</span>
-                </label>
-              </>
-            )}
-            <div className={`grid gap-x-4 gap-y-4 ${pastedMode ? 'pt-2' : 'pt-5'} ${!pastedMode ? 'md:grid-cols-2' : ''}`}>
-              {!pastedMode && <div className="min-w-0">
-                <p className="text-[13px] text-slate-600">{c.jobLabel}</p>
-                <div className={`mt-1.5 ${boxedPicker}`}>
-                  {jobsQuery.isPending ? (
-                    <p className="flex h-11 items-center rounded-lg border border-border bg-white px-4 text-sm text-slate-500">…</p>
-                  ) : (
-                    <JobPicker jobs={jobsQuery.data ?? []} selectedId={jobId} activity={activity} onSelect={selectJob} c={pickerCopy} label={c.jobLabel} />
-                  )}
-                </div>
-              </div>}
-              <div className={`min-w-0 ${pastedMode ? 'md:max-w-[50%] md:pr-2' : ''}`}>
-                <div className="flex items-baseline justify-between gap-3">
-                  <label htmlFor="assess-cv" className="block text-[13px] text-slate-600">
-                    {c.cvLabel}
-                  </label>
-                  {cvsLoaded && readyCvs.length === 0 && (
-                    <Link to="/candidate/resumes" className={`${textLink} text-[12px] text-ink`}>{lc.cvManage}</Link>
-                  )}
-                </div>
-                <div className="relative mt-1.5">
-                  <select id="assess-cv" value={cvId} onChange={(e) => selectCv(e.target.value)} disabled={busyAi || readyCvs.length === 0} className={boxField}>
-                    {readyCvs.map((cv) => (
-                      <option key={cv.id} value={cv.id}>
-                        {cv.name}
-                      </option>
-                    ))}
-                    <option value="">{!cvsLoaded ? '…' : readyCvs.length === 0 ? lc.cvNoneReady : c.cvNone}</option>
-                  </select>
-                  <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500" />
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              {!pastedMode && job ? (
-                <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] leading-6 text-slate-600">
-                  <span>{[job.company, job.location].filter(Boolean).join(' · ')}</span>
-                  <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={`${textLink} text-[13px] text-ink`}>
-                    {jdOpen ? c.hideJd : c.readJd}
-                  </button>
-                  <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} text-[13px] text-ink`}>
-                    {c.viewJob}
-                  </Link>
-                </p>
-              ) : !hasAssessmentTarget ? (
-                <p className="text-[13px] text-slate-500">{targetHint}</p>
-              ) : <span />}
-              {/* Mục 01: đánh giá kỹ năng JD (+ CV nếu có). Làm bài test nằm ở mục 03. */}
-              <button type="button" onClick={analyzeSkills} disabled={!canAnalyze} className={`${primaryButton} shrink-0`}>
-                {analyzing && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
-                {analyzing ? lc.analyzing : pastedMode ? (analyzed ? lc.reanalyze : lc.analyze) : lc.viewSkills}
-                {!analyzing && <ArrowRight size={15} aria-hidden="true" />}
+  // ── Bước 01: mục tiêu công việc ──
+  const goalView = (
+    <>
+      <PageHead a={fc.goalA} b={fc.goalB} />
+      <p className="mt-4 max-w-[39rem] text-[15px] leading-7 text-slate-600">{fc.goalIntro}</p>
+      <div className="mt-[clamp(2rem,4vw,3rem)] grid gap-x-[clamp(2rem,4vw,3.5rem)] gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,19rem)]">
+        <section className="min-w-0">
+          <div role="tablist" aria-label={isVietnamese ? 'Nguồn JD' : 'JD source'} className="inline-flex rounded-full border border-border bg-white p-1">
+            {[
+              { value: false, label: isVietnamese ? 'Tìm công việc' : 'Search jobs' },
+              { value: true, label: isVietnamese ? 'Dán JD trực tiếp' : 'Paste a JD' },
+            ].map((tab) => (
+              <button
+                key={String(tab.value)}
+                type="button"
+                role="tab"
+                aria-selected={pastedMode === tab.value}
+                disabled={busyAi}
+                onClick={() => {
+                  setPastedMode(tab.value);
+                  if (tab.value !== pastedMode && selectedSessionId) updateParams({ pastedSessionId: '', assessmentSessionId: '', roadmapId: '' });
+                }}
+                className={`cursor-pointer rounded-full px-4 py-2 text-[13px] transition-colors ${pastedMode === tab.value ? 'bg-ink font-medium text-white' : 'text-slate-700 hover:text-ink'}`}
+              >
+                {tab.label}
               </button>
-            </div>
-            {hasAssessmentTarget && cvsLoaded && (cvId ? (
-              <p className="mt-2 text-[12px] text-slate-500 sm:text-right">{pastedMode ? lc.pastedCvLimit : lc.withCvLine}</p>
-            ) : (
-              <div role="note" className="mt-4 border-l-2 border-warning pl-4 text-[13px] leading-6">
-                <p className="font-medium text-ink">{lc.noCvTitle}</p>
-                <p className="text-slate-600">{readyCvs.length > 0 ? lc.noCvBody : lc.noCvBodyNoCv}</p>
-              </div>
             ))}
-
-            {!pastedMode && jdOpen && job && (
-              <div className="mt-5 border-t border-border">
-                <JobDescription job={job} moreLabel={c.moreJd} lessLabel={c.lessJd} />
-              </div>
-            )}
-          </Section>
-
-          {/* 02 Kỹ năng trong JD */}
-          <Section
-            id="step-proficiency"
-            index="02"
-            title={isVietnamese ? 'Kỹ năng trong JD' : 'Skills in the job description'}
-            action={
-              <button type="button" aria-expanded={showJdDetails} aria-controls="jd-skill-details"
-                className={`${textLink} text-[13px] text-ink`}
-                onClick={() => setShowJdDetails((visible) => !visible)}>
-                {showJdDetails
-                  ? (isVietnamese ? 'Thu gọn' : 'Collapse')
-                  : (isVietnamese ? 'Xem chi tiết' : 'Show details')}
-              </button>
-            }
-          >
-            <div id="jd-skill-details" hidden={!showJdDetails}>
-              {pastedMode && pastedValid && !previewIsCurrent && !proficiencyPreview.isPending && (
-                <p className="border-b border-border py-4 text-[13px] text-slate-600">{lc.pastedHint}</p>
-              )}
-              {pastedMode && proficiencyPreview.isPending && <Working text={lc.analyzingLong} />}
-              {pastedMode && previewIsCurrent && proficiencyPreview.isError && (
-                <p role="alert" className="mt-3 text-[13px] text-danger">
-                  {authErrorMessage(proficiencyPreview.error, isVietnamese ? 'Không phân tích được JD.' : 'Could not analyze the JD.')}
-                </p>
-              )}
-              {!pastedMode && cvId && selectedCv.isFetching && !selectedCv.data && <Loading />}
-              {!pastedMode && selectedCv.isError && <ErrorLine error={selectedCv.error} c={c} />}
-              {hasCvComparison && (
-                <div className="space-y-3 border-b border-border py-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-                    <p className="text-[15px] text-ink">
-                      {lc.fitSummary(matchedSkills.length, jdSkills.length)}
-                    </p>
-                    <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                      <Link to={`/candidate/cv-job-fit?jobId=${jobId}&cvId=${cvId}`} className={`${textLink} text-[13px] text-ink`}>{lc.fitDetail}</Link>
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
-                    <div className="h-full rounded-full bg-brand" style={{ width: `${jdSkills.length ? Math.round((matchedSkills.length / jdSkills.length) * 100) : 0}%` }} />
-                  </div>
-                </div>
-              )}
-              {cvId && selectedCv.data && hasAssessmentTarget && (pastedMode ? pastedValid : !!job) && (
-                <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} flat />
-              )}
-              {!hasAssessmentTarget ? (
-                <Muted>{targetHint}</Muted>
-              ) : !pastedMode && !job ? (
-                <Loading />
-              ) : !hasSkills ? (
-                pastedMode && !previewIsCurrent ? null : <Muted>{isVietnamese ? 'Chưa nhận diện được kỹ năng từ JD.' : 'No skills have been identified from this job description.'}</Muted>
-              ) : (
-                // Gom kỹ năng thành nhóm chip (thiếu / đã có) thay cho bảng một kỹ năng mỗi dòng.
-                <div className={`mt-5 grid gap-x-8 gap-y-6 border-b border-border pb-6 ${hasCvComparison && matchedSkills.length > 0 ? 'md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : ''}`}>
-                  {hasCvComparison ? (
-                    <>
-                      {missingFromCv.length > 0 && <SkillGroup title={lc.groupMissing} items={missingFromCv} tone="bad" label={lc.cvUnknown} levelLabel={jdLevelLabel} />}
-                      {matchedSkills.length > 0 && <SkillGroup title={lc.groupHave} items={matchedSkills} tone="good" label={lc.cvFound} levelLabel={jdLevelLabel} />}
-                    </>
-                  ) : (
-                    <SkillGroup title={lc.colSkill} items={jdSkills} levelLabel={jdLevelLabel} />
-                  )}
-                </div>
-              )}
-            </div>
-          </Section>
-
-          {/* 03 Bài đánh giá / kết quả */}
-          <Section
-            id="step-2"
-            index="03"
-            title={completedTest && !busyAi ? c.resultTitle : c.testTitle}
-            action={
-              completedTest && !busyAi ? (
-                <button type="button" onClick={() => setReviewOpen((o) => !o)} aria-expanded={reviewOpen} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
-                  {reviewOpen ? c.hideReview : c.review}
-                </button>
-              ) : undefined
-            }
-          >
-            {!hasAssessmentTarget ? (
-              <Muted>{targetHint}</Muted>
-            ) : activeTestQuery.isLoading ? (
-              <Loading />
-            ) : activeTestQuery.isError ? (
-              <ErrorLine error={activeTestQuery.error} c={c} />
-            ) : startingTest ? (
-              <Working text={c.testCreating} />
-            ) : !session ? (
-              <div className="mt-2 border-b border-border">
-                {testInfo}
-                {!testReady ? (
-                  <p className="border-t border-border py-3 text-sm leading-6 text-ink">
-                    {lc.testNeedsAnalysis}{' '}
-                    <button type="button" onClick={() => document.getElementById('step-1')?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} text-[13px] text-ink`}>{lc.goStep1}</button>
-                  </p>
-                ) : hasCvComparison ? (
-                  // Danh sách kỹ năng đã có ở mục 02, ở đây chỉ nhắc lại số lượng.
-                  <p className="border-t border-border py-3 text-sm leading-6 text-slate-700">
-                    {lc.testFromFit}{' '}
-                    {missingFromCv.length > 0 && (
-                      <button type="button" onClick={() => document.getElementById('step-proficiency')?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} text-[13px] text-ink`}>
-                        {lc.testWeakCount(missingFromCv.length)}
-                      </button>
-                    )}
-                  </p>
-                ) : null}
-                <p className="flex items-start gap-2 border-t border-border py-3 text-[13px] leading-5 text-slate-600">
-                  <Info size={15} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
-                  <span>{lc.testNote}</span>
-                </p>
-              </div>
-            ) : session.status === 'in_progress' ? (
-              <OpenTest session={session} c={c} />
-            ) : (
-              <>
-                <AssessmentResult key={session.id} session={session} c={c} vi={isVietnamese} reviewOpen={reviewOpen} />
-                {headAction && <div className="mt-6 flex justify-end">{headAction}</div>}
-              </>
-            )}
-            <ErrorLine error={startTest.error} c={c} />
-          </Section>
-
-          {/* 04 Lộ trình học */}
-          <Section
-            id="step-3"
-            index="04"
-            title={c.pathTitle}
-            action={
-              path && !busyAi && canBuildPath ? (
-                <button type="button" onClick={requestBuildPath} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
-                  {c.pathRebuild}
-                </button>
-              ) : undefined
-            }
-          >
-            {!hasAssessmentTarget ? (
-              <Muted>{targetHint}</Muted>
-            ) : canLoadPath && pathQuery.isPending ? (
-              <Loading />
-            ) : pathQuery.isError ? (
-              <ErrorLine error={pathQuery.error} c={c} />
-            ) : buildingPath ? (
-              <Working text={c.pathCreating} />
-            ) : !path ? (
-              <div className="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="max-w-[44rem]">
-                  <p className="text-[15px] leading-7 text-ink">
-                    {completedTest ? (weakSkills.length ? c.pathWeak(weakSkills.join(', ')) : c.pathAllPass) : cvId ? c.pathNeedsTest : c.pathLocked}
-                    {' '}{c.pathNote}
-                  </p>
-                  {canBuildPath && <p className="mt-1 text-[13px] text-slate-500">
-                    {isVietnamese ? 'Tạo lộ trình cần gói AI trả phí hoặc đủ token đã mua.' : 'Creating a path requires a paid AI plan or enough purchased tokens.'}
-                  </p>}
-                </div>
-                {completedTest ? (
-                  <button type="button" onClick={requestBuildPath} disabled={busyAi} className={`${primaryButton} shrink-0`}>
-                    {c.pathCreate}
-                    <ArrowRight size={15} aria-hidden="true" />
-                  </button>
-                ) : (
-                  canBuildPath && (
-                    <button type="button" onClick={requestBuildPath} disabled={busyAi} className={`${textLink} shrink-0 text-[13px] text-slate-600`}>
-                      {c.pathWithoutTest}
-                    </button>
-                  )
-                )}
-              </div>
-            ) : (
-              <div>
-                {(path.outdated || pathBeforeTest) && (
-                  <p className="mt-4 border-l-2 border-warning pl-4 text-sm leading-6 text-ink">
-                    {path.outdated ? c.outdated : c.pathStale}
-                  </p>
-                )}
-                {!pastedMode && job && hoursLeftOf(path) > 0 && (
-                  <DeadlineFit hoursLeft={hoursLeftOf(path)} deadline={job.validThrough ?? job.externalSource?.applicationDeadline} className="mt-4" />
-                )}
-                <PathView path={path} c={c} busy={nodeStatus.isPending} onStatus={(nodeId, status) => nodeStatus.mutate({ nodeId, status })} />
-              </div>
-            )}
-            <RoadmapBuildError error={buildPath.error} c={c} vi={isVietnamese} />
-            <ErrorLine error={nodeStatus.error} c={c} />
-          </Section>
-        </div>
-
-        {/* Cột phải: độ phù hợp CV, lịch sử kiểm tra, lộ trình đã lưu */}
-        {/* Cột phải dính theo khi cuộn để không bỏ trống; tự cuộn riêng nếu dài hơn màn hình. */}
-        <aside className="min-w-0 lg:sticky lg:top-6 lg:mt-[clamp(3rem,6vw,4.5rem)] lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto lg:pr-1 [scrollbar-width:thin]">
-          {nextStep && (
-            <div className="mt-[clamp(3rem,6vw,4.5rem)] border-y border-border border-t-ink py-4 lg:mt-0">
-              <p className="text-xs text-slate-500">{lc.nextStep}</p>
-              <p className="mt-1 flex items-baseline gap-2 text-[15px] font-medium text-ink">
-                <span className="text-xs tabular-nums text-brand">{pad2(nextStep.index + 1)}</span>
-                {nextStep.step.title}
+          </div>
+          {pastedMode && (
+            <>
+              <p className="mt-2 text-[12px] text-slate-500">
+                {isVietnamese ? 'Chưa có tin trong hệ thống? Dán nội dung JD từ TopCV, ITviec, LinkedIn… vào đây.' : 'Job not in the catalogue? Paste the JD from TopCV, ITviec, LinkedIn…'}
               </p>
-              {nextStep.step.value && <p className="mt-0.5 text-[13px] text-slate-600">{nextStep.step.value}</p>}
-              {nextStep.step.id === 'step-2' && headAction ? (
-                <div className="mt-4 [&>*]:w-full">{headAction}</div>
-              ) : (
-                <button type="button" onClick={() => document.getElementById(nextStep.step.id)?.scrollIntoView({ behavior: 'smooth' })} className={`${textLink} mt-3 text-[13px] text-ink`}>
-                  {lc.goTo(pad2(nextStep.index + 1))}
-                  <ArrowRight size={13} aria-hidden="true" />
-                </button>
-              )}
+              <label className="mt-4 block text-[13px] text-slate-600">{isVietnamese ? 'Nội dung JD (30–50.000 ký tự)' : 'JD text (30–50,000 characters)'}
+                <textarea value={pastedJd} maxLength={50000} rows={8} disabled={busyAi} placeholder={isVietnamese ? 'Dán phần mô tả công việc và yêu cầu ứng viên…' : 'Paste the job description and requirements…'} onChange={(event) => editPastedJd(event.target.value)} className="mt-1.5 block w-full rounded-lg border border-border bg-white p-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" />
+                <span className="mt-1 block text-right text-[12px] tabular-nums text-slate-500">{pastedJd.trim().length.toLocaleString()} / 50.000</span>
+              </label>
+            </>
+          )}
+          <div className={`grid gap-x-4 gap-y-4 ${pastedMode ? 'pt-2' : 'pt-5'} ${!pastedMode ? 'md:grid-cols-2' : ''}`}>
+            {!pastedMode && <div className="min-w-0">
+              <p className="text-[13px] text-slate-600">{c.jobLabel}</p>
+              <div className={`mt-1.5 ${boxedPicker}`}>
+                {jobsQuery.isPending ? (
+                  <p className="flex h-11 items-center rounded-lg border border-border bg-white px-4 text-sm text-slate-500">…</p>
+                ) : (
+                  <JobPicker jobs={jobsQuery.data ?? []} selectedId={jobId} activity={activity} onSelect={selectJob} c={pickerCopy} label={c.jobLabel} />
+                )}
+              </div>
+            </div>}
+            <div className={`min-w-0 ${pastedMode ? 'md:max-w-[50%] md:pr-2' : ''}`}>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor="assess-cv" className="block text-[13px] text-slate-600">
+                  {c.cvLabel}
+                </label>
+                {cvsLoaded && readyCvs.length === 0 && (
+                  <Link to="/candidate/resumes" className={`${textLink} text-[12px] text-ink`}>{lc.cvManage}</Link>
+                )}
+              </div>
+              <div className="relative mt-1.5">
+                <select id="assess-cv" value={cvId} onChange={(e) => selectCv(e.target.value)} disabled={busyAi || readyCvs.length === 0} className={boxField}>
+                  {readyCvs.map((cv) => (
+                    <option key={cv.id} value={cv.id}>
+                      {cv.name}
+                    </option>
+                  ))}
+                  <option value="">{!cvsLoaded ? '…' : readyCvs.length === 0 ? lc.cvNoneReady : c.cvNone}</option>
+                </select>
+                <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500" />
+              </div>
+            </div>
+          </div>
+
+          {!pastedMode && job ? (
+            <p className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] leading-6 text-slate-600">
+              <span>{[job.company, job.location].filter(Boolean).join(' · ')}</span>
+              <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={`${textLink} text-[13px] text-ink`}>
+                {jdOpen ? c.hideJd : c.readJd}
+              </button>
+              <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} text-[13px] text-ink`}>
+                {c.viewJob}
+              </Link>
+            </p>
+          ) : !hasAssessmentTarget ? (
+            <p className="mt-4 text-[13px] text-slate-500">{targetHint}</p>
+          ) : null}
+          {!pastedMode && jdOpen && job && (
+            <div className="mt-5 border-t border-border">
+              <JobDescription job={job} moreLabel={c.moreJd} lessLabel={c.lessJd} />
             </div>
           )}
-          {!pastedMode && job && (
-            <Link
-              to={`/candidate/cv-job-fit?jobId=${job.id}${cvId ? `&cvId=${cvId}` : ''}`}
-              className="group mt-[clamp(2rem,4vw,2.5rem)] flex items-center justify-between gap-4 border-y border-border border-t-ink py-5"
-            >
-              <span className="min-w-0">
-                <span className="block text-[15px] font-medium text-ink transition-colors group-hover:text-brand">{lc.fitTitle}</span>
-                <span className="mt-1 block text-[13px] leading-5 text-slate-600">{lc.fitSub}</span>
-              </span>
-              <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-brand transition-transform group-hover:translate-x-0.5" />
-            </Link>
+          {hasAssessmentTarget && cvsLoaded && !cvId && (
+            <div role="note" className="mt-5 border-l-2 border-warning pl-4 text-[13px] leading-6">
+              <p className="font-medium text-ink">{lc.noCvTitle}</p>
+              <p className="text-slate-600">{readyCvs.length > 0 ? lc.noCvBody : lc.noCvBodyNoCv}</p>
+            </div>
           )}
+
+          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
+            <button type="button" onClick={goToResult} disabled={!canGoResult} className={`${primaryButton} shrink-0`}>
+              {fc.assess}
+              <ArrowRight size={15} aria-hidden="true" />
+            </button>
+            <span className="text-[13px] text-slate-500">{pastedMode && cvId ? lc.pastedCvLimit : fc.assessHint}</span>
+          </div>
+        </section>
+
+        <aside className={asideCls}>
+          <p className={asideHead}>{fc.willGo}</p>
+          <ol>
+            {fc.willGoItems.map(([title, sub], i) => (
+              <li key={title} className="grid grid-cols-[1.75rem_minmax(0,1fr)] border-b border-border py-3 text-[14px] leading-5">
+                <span className="text-xs tabular-nums text-slate-500">{pad2(i + 2)}</span>
+                <span>
+                  <span className="block font-medium text-ink">{title}</span>
+                  <span className="mt-0.5 block text-[13px] text-slate-600">{sub}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
 
           <section id="step-history" className="mt-[clamp(2rem,4vw,2.5rem)] scroll-mt-6">
             <AssessmentHistory
               vi={isVietnamese}
               onOpen={(item) => {
                 setPastedMode(false);
-                updateParams({ jobId: item.jobId, cvId: item.resumeId || 'none', pastedSessionId: '', assessmentSessionId: '', roadmapId: '' });
-                setReviewOpen(false);
-                document.getElementById('step-1')?.scrollIntoView({ behavior: 'smooth' });
+                navigate(`/candidate/skill-assessment/result?${new URLSearchParams({ jobId: item.jobId, cvId: item.resumeId || 'none' })}`);
               }}
             />
           </section>
@@ -1221,7 +1108,7 @@ export default function SkillAssessmentPage() {
                 <ul>
                   {savedPaths.data.map(({ id, assessmentId, title, createdAt }) => (
                     <li key={id} className="border-b border-border py-3">
-                      <Link to={`/candidate/skill-assessment?${new URLSearchParams({ pastedSessionId: assessmentId, roadmapId: id })}#step-3`} className="block text-[14px] leading-5 text-ink transition-colors hover:text-brand">
+                      <Link to={`/candidate/skill-assessment/learning-path?${new URLSearchParams({ pastedSessionId: assessmentId, roadmapId: id })}`} className="block text-[14px] leading-5 text-ink transition-colors hover:text-brand">
                         {title}
                       </Link>
                       <time dateTime={createdAt} className="mt-0.5 block text-[12px] text-slate-500">
@@ -1234,6 +1121,282 @@ export default function SkillAssessmentPage() {
           </section>
         </aside>
       </div>
+    </>
+  );
+
+  // ── Bước 02: kết quả đánh giá kỹ năng (JD so với CV) ──
+  const resultView = !hasAssessmentTarget ? needTarget : (
+    <>
+      <Link to={hrefFor('goal')} className="mt-8 inline-flex items-center gap-1 text-[13px] text-brand hover:text-ink">← {fc.changeJob}</Link>
+      <PageHead
+        a={fc.resultA}
+        b={targetTitle}
+        side={hasCvComparison ? (
+          <>
+            <p className="text-[clamp(3.5rem,7vw,4.75rem)] leading-none tracking-[-0.04em] tabular-nums text-brand">{matchPct}%</p>
+            <p className="mt-2 text-[13px] text-slate-600">{fc.cvMatch(matchedSkills.length, jdSkills.length)}</p>
+          </>
+        ) : hasSkills ? <p className="text-[13px] text-slate-600">{fc.jdOnly(jdSkills.length)}</p> : undefined}
+      />
+      {hasCvComparison && (
+        <div className="mt-5 h-1.5 w-full overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
+          <div className="h-full rounded-full bg-brand" style={{ width: `${matchPct}%` }} />
+        </div>
+      )}
+
+      <div className="mt-[clamp(2rem,4vw,3rem)] grid gap-x-[clamp(2rem,4vw,3.5rem)] gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,19rem)]">
+        <div className="min-w-0">
+          {pastedMode && proficiencyPreview.isPending && <Working text={lc.analyzingLong} />}
+          {pastedMode && previewIsCurrent && proficiencyPreview.isError && (
+            <p role="alert" className="mt-3 text-[13px] text-danger">
+              {authErrorMessage(proficiencyPreview.error, isVietnamese ? 'Không phân tích được JD.' : 'Could not analyze the JD.')}
+            </p>
+          )}
+          {!pastedMode && cvId && selectedCv.isFetching && !selectedCv.data && <Loading />}
+          {!pastedMode && selectedCv.isError && <ErrorLine error={selectedCv.error} c={c} />}
+          {!pastedMode && !job ? (
+            <Loading />
+          ) : !hasSkills ? (
+            (pastedMode && (proficiencyPreview.isPending || (!previewIsCurrent && !selectedSessionId))) ? null
+              : <Muted>{isVietnamese ? 'Chưa nhận diện được kỹ năng từ JD.' : 'No skills have been identified from this job description.'}</Muted>
+          ) : (
+            <div className={`grid gap-x-8 gap-y-6 border-b border-border pb-6 ${hasCvComparison && matchedSkills.length > 0 && missingFromCv.length > 0 ? 'md:grid-cols-2' : ''}`}>
+              {hasCvComparison ? (
+                <>
+                  {matchedSkills.length > 0 && <SkillGroup title={lc.groupHave} items={matchedSkills} tone="good" label={lc.cvFound} levelLabel={jdLevelLabel} />}
+                  {missingFromCv.length > 0 && <SkillGroup title={lc.groupMissing} items={missingFromCv} tone="bad" label={lc.cvUnknown} levelLabel={jdLevelLabel} />}
+                </>
+              ) : (
+                <SkillGroup title={lc.colSkill} items={jdSkills} levelLabel={jdLevelLabel} />
+              )}
+            </div>
+          )}
+          {cvId && selectedCv.data && (pastedMode ? pastedValid : !!job) && (
+            <ExperienceFit cv={selectedCv.data} job={pastedMode ? undefined : job} jdText={pastedMode ? pastedJd : undefined} flat />
+          )}
+
+          {/* Khối chuyển sang bước bài kiểm tra */}
+          <section className="mt-[clamp(2rem,4vw,3rem)] border-t border-ink">
+            {activeTestQuery.isLoading ? (
+              <Loading />
+            ) : activeTestQuery.isError ? (
+              <ErrorLine error={activeTestQuery.error} c={c} />
+            ) : startingTest ? (
+              <Working text={c.testCreating} />
+            ) : session?.status === 'in_progress' ? (
+              <OpenTest session={session} c={c} />
+            ) : (
+              <>
+                <div className="flex flex-col gap-4 pt-5 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 max-w-[40rem]">
+                    <h2 className="text-[17px] font-medium text-ink">{fc.testBlockTitle}</h2>
+                    <p className="mt-1 text-[14px] leading-6 text-slate-600">
+                      {completedTest ? fc.doneTestLine(completedTest.score) + ' ' : ''}
+                      {fc.testBlockBody(hasCvComparison ? missingFromCv.length : 0)}
+                    </p>
+                  </div>
+                  {completedTest ? (
+                    <Link to={hrefFor('test-result')} className={`${primaryButton} shrink-0`}>
+                      {fc.viewTestResult}
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+                  ) : startButton(fc.takeTest)}
+                </div>
+                {testInfo}
+                <p className="flex items-start gap-2 border-t border-border py-3 text-[13px] leading-5 text-slate-600">
+                  <Info size={15} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
+                  <span>{lc.testNote}</span>
+                </p>
+                {completedTest && (
+                  <button type="button" onClick={() => startTest.mutate()} disabled={!testReady || busyAi} className={`${textLink} mt-1 text-[13px] text-ink`}>
+                    {c.newTest}
+                  </button>
+                )}
+                {!completedTest && canBuildPath && (
+                  <Link to={hrefFor('learning-path')} className={`${textLink} mt-1 text-[13px] text-slate-600`}>{fc.skipToPath}</Link>
+                )}
+              </>
+            )}
+            <ErrorLine error={startTest.error} c={c} />
+          </section>
+        </div>
+
+        <aside className={asideCls}>
+          {!pastedMode && job && (
+            <>
+              <p className={asideHead}>{c.jobTitle}</p>
+              <p className="pt-3 text-[15px] font-medium text-ink">{job.title}</p>
+              <p className="mt-0.5 text-[13px] text-slate-600">{[job.company, job.location].filter(Boolean).join(' · ')}</p>
+              <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} mt-3 text-[13px] text-ink`}>{c.viewJob}</Link>
+              <Link
+                to={`/candidate/cv-job-fit?jobId=${job.id}${cvId ? `&cvId=${cvId}` : ''}`}
+                className="group mt-8 flex items-center justify-between gap-4 border-y border-border border-t-ink py-5"
+              >
+                <span className="min-w-0">
+                  <span className="block text-[15px] font-medium text-ink transition-colors group-hover:text-brand">{lc.fitTitle}</span>
+                  <span className="mt-1 block text-[13px] leading-5 text-slate-600">{lc.fitSub}</span>
+                </span>
+                <ArrowRight size={16} aria-hidden="true" className="shrink-0 text-brand transition-transform group-hover:translate-x-0.5" />
+              </Link>
+            </>
+          )}
+          {!cvId && cvsLoaded && (
+            <div role="note" className="mt-6 border-l-2 border-warning pl-4 text-[13px] leading-6 first:mt-0">
+              <p className="font-medium text-ink">{lc.noCvTitle}</p>
+              <p className="text-slate-600">{readyCvs.length > 0 ? lc.noCvBody : lc.noCvBodyNoCv}</p>
+            </div>
+          )}
+        </aside>
+      </div>
+    </>
+  );
+
+  // ── Bước 04: kết quả bài kiểm tra ──
+  const testResultView = !hasAssessmentTarget ? needTarget : activeTestQuery.isLoading ? <Loading /> : !completedTest ? (
+    <div className="mt-10">
+      {session?.status === 'in_progress' ? <OpenTest session={session} c={c} /> : (
+        <div className="border-y border-border py-6">
+          <p className="text-[15px] text-ink">{fc.noTestYet}</p>
+          <Link to={hrefFor('result')} className={`${textLink} mt-3 text-ink`}>{fc.backToResult}</Link>
+        </div>
+      )}
+      <ErrorLine error={activeTestQuery.error} c={c} />
+    </div>
+  ) : (
+    <>
+      <PageHead
+        a={fc.testResultA}
+        b={targetTitle}
+      />
+      <div className="mt-[clamp(1.5rem,3vw,2.5rem)] grid gap-x-[clamp(2rem,4vw,3.5rem)] gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,19rem)]">
+        <div className="min-w-0">
+          <AssessmentResult key={completedTest.id} session={completedTest} c={c} vi={isVietnamese} reviewOpen={reviewOpen} />
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <button type="button" onClick={() => setReviewOpen((o) => !o)} aria-expanded={reviewOpen} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
+              {reviewOpen ? c.hideReview : c.review}
+            </button>
+            <button type="button" onClick={() => { startTest.mutate(); navigate(hrefFor('result')); }} disabled={!testReady || busyAi} className={`${textLink} text-[13px] text-ink`}>
+              {c.newTest}
+            </button>
+          </div>
+          <ErrorLine error={startTest.error} c={c} />
+        </div>
+        <aside className={asideCls}>
+          <p className={asideHead}>{fc.pathWillHave}</p>
+          {weakSkills.length > 0 ? (
+            <ul>
+              {[...weakSkills].sort((a, b) => a.score - b.score).map((s) => (
+                <li key={s.skill} className="flex justify-between gap-4 border-b border-border py-2.5 text-[14px]">
+                  <span className="min-w-0 truncate text-ink">{s.skill}</span>
+                  <span className="shrink-0 tabular-nums text-danger">{s.score}%</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-3 text-[13px] leading-6 text-slate-600">{fc.pathAllPassShort}</p>
+          )}
+          <p className="mt-2 text-[12px] leading-5 text-slate-500">{c.pathNote}</p>
+          <div className="mt-5 flex flex-col items-start gap-3">
+            {path && !pathBeforeTest && !path.outdated ? (
+              <>
+                <Link to={hrefFor('learning-path')} className={primaryButton}>
+                  {fc.viewPath}
+                  <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+                <button type="button" onClick={requestBuildPath} disabled={busyAi} className={`${textLink} text-[13px] text-slate-600`}>{c.pathRebuild}</button>
+              </>
+            ) : (
+              <button type="button" onClick={requestBuildPath} disabled={busyAi || buildingPath} className={primaryButton}>
+                {c.pathCreate}
+                <ArrowRight size={15} aria-hidden="true" />
+              </button>
+            )}
+            <p className="text-[12px] text-slate-500">{fc.cost}</p>
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+
+  // ── Bước 05: lộ trình học ──
+  const pathView = !hasAssessmentTarget ? needTarget : (
+    <>
+      <PageHead a={fc.pathA} b={targetTitle} />
+      <div className="mt-[clamp(1.5rem,3vw,2.5rem)] grid gap-x-[clamp(2rem,4vw,3.5rem)] gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,19rem)]">
+        <div className="min-w-0">
+          {canLoadPath && pathQuery.isPending ? (
+            <Loading />
+          ) : pathQuery.isError ? (
+            <ErrorLine error={pathQuery.error} c={c} />
+          ) : buildingPath ? (
+            <Working text={c.pathCreating} />
+          ) : !path ? (
+            <div className="flex flex-col gap-4 border-y border-border py-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="max-w-[44rem]">
+                <p className="text-[15px] leading-7 text-ink">
+                  {completedTest ? (weakSkills.length ? c.pathWeak(weakSkills.map((s) => s.skill).join(', ')) : c.pathAllPass) : cvId ? c.pathNeedsTest : c.pathLocked}
+                  {' '}{c.pathNote}
+                </p>
+                {canBuildPath && <p className="mt-1 text-[13px] text-slate-500">
+                  {isVietnamese ? 'Tạo lộ trình cần gói AI trả phí hoặc đủ token đã mua.' : 'Creating a path requires a paid AI plan or enough purchased tokens.'}
+                </p>}
+              </div>
+              {canBuildPath ? (
+                <button type="button" onClick={requestBuildPath} disabled={busyAi} className={`${primaryButton} shrink-0`}>
+                  {completedTest ? c.pathCreate : c.pathWithoutTest}
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+              ) : (
+                <Link to={hrefFor('result')} className={`${primaryButton} shrink-0`}>{fc.takeTest}</Link>
+              )}
+            </div>
+          ) : (
+            <div>
+              {(path.outdated || pathBeforeTest) && (
+                <p className="mb-2 border-l-2 border-warning pl-4 text-sm leading-6 text-ink">
+                  {path.outdated ? c.outdated : c.pathStale}
+                </p>
+              )}
+              {!pastedMode && job && hoursLeftOf(path) > 0 && (
+                <DeadlineFit hoursLeft={hoursLeftOf(path)} deadline={job.validThrough ?? job.externalSource?.applicationDeadline} className="mt-2" />
+              )}
+              <PathView path={path} c={c} busy={nodeStatus.isPending} onStatus={(nodeId, status) => nodeStatus.mutate({ nodeId, status })} />
+            </div>
+          )}
+          <RoadmapBuildError error={buildPath.error} c={c} vi={isVietnamese} />
+          <ErrorLine error={nodeStatus.error} c={c} />
+        </div>
+        <aside className={asideCls}>
+          <p className={asideHead}>{fc.basedOn}</p>
+          <p className="border-b border-border py-2.5 text-[14px] text-ink">
+            {completedTest ? fc.basedTest(completedTest.score, formatDay(completedTest.submittedAt, isVietnamese)) : fc.basedNoTest}
+          </p>
+          <p className="border-b border-border py-2.5 text-[14px] text-ink">
+            {cvId ? (readyCvs.find((r) => r.id === cvId)?.name ?? 'CV') : c.cvNone}
+          </p>
+          <div className="mt-5 flex flex-col items-start gap-3">
+            {path && !buildingPath && canBuildPath && (
+              <button type="button" onClick={requestBuildPath} disabled={busyAi} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
+                {c.pathRebuild}
+              </button>
+            )}
+            {completedTest && <Link to={hrefFor('test-result')} className={`${textLink} text-[13px] text-ink`}>← {fc.backToTestResult}</Link>}
+            <Link to="/candidate/skill-assessment" className={outlineButton}>{fc.otherJob}</Link>
+          </div>
+        </aside>
+      </div>
+    </>
+  );
+
+  return (
+    <div className="w-full max-w-[min(100%,76rem)] pb-[clamp(2rem,5vw,4rem)]">
+      <nav className="flex flex-wrap items-baseline gap-1.5 text-[13px] text-slate-600">
+        <span>{c.crumbGroup}</span>
+        <span>/</span>
+        <Link to="/candidate/skill-assessment" className="font-medium text-brand">{c.crumbPage}</Link>
+      </nav>
+      <FlowSteps current={stepIndex} labels={fc.steps} label={fc.stepsLabel} links={stepLinks} />
+      {step === 'goal' ? goalView : step === 'result' ? resultView : step === 'test-result' ? testResultView : pathView}
     </div>
   );
 }

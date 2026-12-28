@@ -15,7 +15,7 @@ const dayKey = (iso: string) => {
 function reviewHref(item: AssessmentHistoryItem) {
   const params = new URLSearchParams({ assessmentSessionId: item.id, cvId: item.resumeId || 'none' });
   if (item.jobId) params.set('jobId', item.jobId);
-  return `/candidate/skill-assessment?${params}#step-2`;
+  return `/candidate/skill-assessment/test-result?${params}`;
 }
 
 /** Lịch sử bài chuẩn bị phỏng vấn: nhóm theo tiêu đề công việc, lọc theo tên và khoảng ngày. */

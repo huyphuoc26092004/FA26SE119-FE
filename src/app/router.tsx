@@ -176,7 +176,7 @@ export const router = createBrowserRouter([
               { path: 'usage', element: <UsagePage /> },
               { path: 'support', element: <SupportPage /> },
               // Skill assessment by JD (no CV needed) with its learning path, on one page.
-              { path: 'skill-assessment', element: <SkillAssessmentPage /> },
+              { path: 'skill-assessment/:step?', element: <SkillAssessmentPage /> },
               { path: 'skill-test', element: <SkillAssessmentRedirect /> },
               // Learning path straight from a job's JD (no CV, no test); opened from Job discovery.
               { path: 'learning-path', element: <LearningPathPage /> },
