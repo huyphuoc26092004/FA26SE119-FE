@@ -629,14 +629,10 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     return <ErrorState />;
   }
 
+  // Nhãn mức luôn bằng tiếng Anh (L0–L4) ở cả hai ngôn ngữ, giống bước kỹ năng JD.
   const formatLevelName = (level?: string) => {
-    switch (level) {
-      case 'Expert': return `L4 · ${t('profile.levelExpert')}`;
-      case 'Advanced': return `L3 · ${t('profile.levelAdvanced')}`;
-      case 'Intermediate': return `L2 · ${t('profile.levelIntermediate')}`;
-      case 'Beginner': return `L1 · ${t('profile.levelBeginner')}`;
-      default: return level || t('profile.levelAdvanced');
-    }
+    const rubric = SKILL_LEVELS.find((row) => row.label === level);
+    return rubric ? `${rubric.code} · ${rubric.label}` : level || 'L3 · Advanced';
   };
 
   const scrollToSection = (id: string) => {
