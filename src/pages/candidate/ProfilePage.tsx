@@ -9,7 +9,7 @@ import { ErrorState, Loading } from '../../components/ui';
 import { LocationAutocomplete } from '../../components/common/LocationAutocomplete';
 import { ACCOUNT_PATH } from '../../services/cvIdentity';
 import { useTranslation } from '../../i18n';
-import { SKILL_LEVELS, levelFromItem, levelInfo } from '../../components/common/SkillRubric';
+import { SKILL_LEVELS, SkillRubricButton, levelFromItem, levelInfo } from '../../components/common/SkillRubric';
 
 interface ProfilePageProps {
   isEditMode?: boolean;
@@ -152,6 +152,7 @@ const copy = {
     otherLocation: 'Địa điểm khác',
     skillsSectionTitle: 'Kỹ năng & chuyên môn',
     skillsShortNote: 'Mức thành thạo giúp đối sánh với yêu cầu tuyển dụng.',
+    viewRubric: 'Xem thang đánh giá',
     technicalSkills: 'Kỹ năng chuyên môn',
     addSkillPlaceholder: 'Thêm kỹ năng',
     addSoftPlaceholder: 'Thêm kỹ năng mềm',
@@ -262,6 +263,7 @@ const copy = {
     otherLocation: 'Other location',
     skillsSectionTitle: 'Skills & expertise',
     skillsShortNote: 'Proficiency helps match you against job requirements.',
+    viewRubric: 'View skill rubric',
     technicalSkills: 'Technical skills',
     addSkillPlaceholder: 'Add a skill',
     addSoftPlaceholder: 'Add a soft skill',
@@ -293,11 +295,13 @@ function EditSection({
   id,
   title,
   note,
+  action,
   children,
 }: {
   id: string;
   title: string;
   note?: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -305,7 +309,10 @@ function EditSection({
       id={`profile-edit-${id}`}
       className="scroll-mt-6 border-t border-border py-[clamp(1.75rem,3.5vw,2.25rem)] first:border-t-0 first:pt-0"
     >
-      <h2 className="text-[17px] font-medium tracking-[-0.01em] text-ink">{title}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-[17px] font-medium tracking-[-0.01em] text-ink">{title}</h2>
+        {action}
+      </div>
       {note && <p className="mt-1 text-[13px] text-slate-500">{note}</p>}
       <div className="mt-6 space-y-6">{children}</div>
     </section>
@@ -953,7 +960,16 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
           </ViewSection>
 
           {/* Skills */}
-          <ViewSection id="profile-skills" title={c.skillsSectionTitle} action={editLink('skills')}>
+          <ViewSection
+            id="profile-skills"
+            title={c.skillsSectionTitle}
+            action={
+              <div className="flex items-center gap-5">
+                <SkillRubricButton text={c.viewRubric} />
+                {editLink('skills')}
+              </div>
+            }
+          >
             <div>
               <p className="text-[13px] text-slate-500">{c.technical}</p>
               {technicalItems.length > 0 ? (
@@ -1266,7 +1282,12 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
             </EditSection>
 
             {/* 03 Skills */}
-            <EditSection id="skills" title={c.skillsSectionTitle} note={c.skillsShortNote}>
+            <EditSection
+              id="skills"
+              title={c.skillsSectionTitle}
+              note={c.skillsShortNote}
+              action={<SkillRubricButton text={c.viewRubric} />}
+            >
               <div>
                 <p className="text-[13px] text-slate-500">
                   {c.technicalSkills} · {currentSkills.length}
