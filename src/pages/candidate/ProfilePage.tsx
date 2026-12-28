@@ -758,7 +758,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     'expectedSalaryAmount' in formData ? formData.expectedSalaryAmount : profile.expectedSalaryAmount;
 
   return (
-    <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
+    <div className={`w-full pb-[clamp(2rem,5vw,4rem)] ${isEditing ? '' : 'max-w-[min(100%,84rem)]'}`}>
       {isEditing ? (
         <header>
           <nav aria-label="breadcrumb" className="text-[13px] text-slate-500">
