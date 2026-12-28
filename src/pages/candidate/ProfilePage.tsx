@@ -99,6 +99,9 @@ const copy = {
     location: 'Địa điểm',
     email: 'Email đăng nhập',
     contactEmail: 'Email trên CV',
+    emailBoth: 'Email trên CV và đăng nhập',
+    cvName: 'Tên CV',
+    status: 'Trạng thái',
     identityNote: 'Họ tên, ngày sinh, số điện thoại và email liên hệ dùng chung cho mọi CV, được sửa ở trang Tài khoản.',
     identityLink: 'Mở trang Tài khoản',
     identitySaveReminder: 'Lưu các thay đổi trong hồ sơ trước khi chuyển sang trang Tài khoản.',
@@ -208,6 +211,9 @@ const copy = {
     location: 'Location',
     email: 'Sign-in email',
     contactEmail: 'Contact email on CVs',
+    emailBoth: 'Email on CVs and sign-in',
+    cvName: 'CV',
+    status: 'Status',
     identityNote: 'Your full name, date of birth, phone number and contact email are shared by all your CVs and are edited on the Account page.',
     identityLink: 'Open the Account page',
     identitySaveReminder: 'Save your profile changes before going to the Account page.',
@@ -385,9 +391,9 @@ function joinVi(items: string[], and: string): string {
   return `${items.slice(0, -1).join(', ')} ${and} ${items[items.length - 1]}`;
 }
 
-const sideLink = 'text-sm text-brand transition-colors duration-150 hover:text-ink cursor-pointer';
+const sideLink = 'text-sm font-medium text-brand transition-colors duration-150 hover:text-ink cursor-pointer';
 
-/** Mục ở chế độ xem: tiêu đề + lối tắt bên trái, nội dung bên phải, ngăn bằng một vạch mảnh. */
+/** Mục ở chế độ xem: tiêu đề bên trái, lối tắt bên phải, nội dung bên dưới, ngăn bằng một vạch mảnh. */
 function ViewSection({
   id,
   title,
@@ -400,31 +406,44 @@ function ViewSection({
   children: ReactNode;
 }) {
   return (
-    <section
-      id={id}
-      className="grid scroll-mt-6 gap-x-8 gap-y-5 border-b border-border py-[clamp(2rem,4vw,2.75rem)] md:grid-cols-[15.5rem_1fr]"
-    >
-      <div>
-        <h2 className="text-[1.3125rem] font-normal leading-tight tracking-[-0.01em] text-ink">{title}</h2>
-        {action && <div className="mt-1.5">{action}</div>}
+    <section id={id} className="scroll-mt-6 border-b border-border last:border-b-0 py-[clamp(2rem,4vw,2.5rem)]">
+      <div className="flex items-baseline justify-between gap-6">
+        <h2 className="text-[1.1875rem] font-medium leading-tight tracking-[-0.01em] text-ink">{title}</h2>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
-      <div className="min-w-0">{children}</div>
+      <div className="mt-6 min-w-0">{children}</div>
     </section>
   );
 }
 
 function FieldGrid({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`grid gap-x-[clamp(1.5rem,3vw,3rem)] gap-y-6 sm:grid-cols-2 ${className}`}>{children}</div>
+    <div className={`grid gap-x-[clamp(1.5rem,3vw,2.5rem)] gap-y-6 sm:grid-cols-2 lg:grid-cols-4 ${className}`}>
+      {children}
+    </div>
   );
 }
 
 function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
   return (
-    <div className={`min-w-0 ${wide ? 'sm:col-span-2' : ''}`}>
+    <div className={`min-w-0 ${wide ? 'sm:col-span-2 lg:col-span-4' : ''}`}>
       <p className="text-[13px] text-slate-500">{label}</p>
       <div className="mt-1 text-[15px] leading-6 text-ink">{children}</div>
     </div>
+  );
+}
+
+/** Lưới kỹ năng: tên đậm, dòng phụ nhỏ bên dưới (cấp độ hoặc tên tiếng Anh). */
+function SkillGrid({ items }: { items: { key: string; name: string; sub?: string; strong?: boolean }[] }) {
+  return (
+    <ul className="mt-3 grid grid-cols-2 gap-x-[clamp(1.25rem,2.5vw,2rem)] gap-y-5 sm:grid-cols-3 lg:grid-cols-5">
+      {items.map((item) => (
+        <li key={item.key} className="min-w-0">
+          <p className={`text-[15px] leading-6 text-ink ${item.strong ? 'font-medium' : ''}`}>{item.name}</p>
+          {item.sub && <p className="text-[13px] leading-5 text-slate-500">{item.sub}</p>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -673,19 +692,26 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const skillRows: SkillItem[] =
     detailedSkills.length > 0 ? detailedSkills : profile.skills.map((name) => ({ name, level: 'Advanced' }));
 
-  // Kỹ năng chuyên môn gom theo cấp độ, cấp cao đứng trước.
+  // Kỹ năng chuyên môn: cấp cao đứng trước.
   const LEVEL_ORDER = ['Expert', 'Advanced', 'Intermediate', 'Beginner'];
-  const skillGroups = [
-    ...LEVEL_ORDER.map((level) => ({
-      label: `${c.technical} · ${formatLevelName(level).replace(' · ', ' ')}`,
-      items: skillRows.filter((item) => (item.level || 'Advanced') === level),
-    })),
-    {
-      label: `${c.technical} · ${formatLevelName(undefined)}`,
-      items: skillRows.filter((item) => item.level && !LEVEL_ORDER.includes(item.level)),
-    },
-    { label: c.otherSkills, items: otherSkills.map((name) => ({ name }) as SkillItem) },
-  ].filter((group) => group.items.length > 0);
+  const levelRank = (level?: string) => {
+    const index = LEVEL_ORDER.indexOf(level || 'Advanced');
+    return index < 0 ? LEVEL_ORDER.length : index;
+  };
+  const technicalItems = [...skillRows]
+    .sort((x, y) => levelRank(x.level) - levelRank(y.level))
+    .map((item) => ({
+      key: item.name,
+      name: item.name,
+      sub: `${formatLevelName(item.level || 'Advanced')}${item.source === 'assessment' ? ` · ${c.fromAssessment}` : ''}`,
+      strong: true,
+    }));
+  const softItems = (profile.softSkills ?? []).map((soft) => {
+    const { main, detail } = splitDetail(soft);
+    return { key: soft, name: main, sub: detail.replace(/^\(|\)$/g, '') };
+  });
+  const sameEmail =
+    !profile.contactEmail || !profile.email || profile.contactEmail.toLowerCase() === profile.email.toLowerCase();
 
   // CV đang dùng lên đầu, còn lại theo lần cập nhật gần nhất.
   const sortedResumes = [...(resumes ?? [])].sort((a, b) => {
@@ -774,11 +800,12 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
         </header>
       ) : (
         <header>
-          <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+          <p className="text-[13px] text-slate-500">{c.pageLabel}</p>
+          <div className="mt-[clamp(1.25rem,3vw,1.75rem)] flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
             <div className="min-w-0">
-              <h1 className="text-[clamp(2.25rem,4.4vw,3.25rem)] font-light leading-[1.12] tracking-[-0.03em] text-ink">
-                {profile.name || '—'}
-                {role && <span className="block text-brand">{role}</span>}
+              <h1 className="text-[clamp(2.25rem,4.4vw,3.25rem)] font-medium leading-[1.12] tracking-[-0.03em] text-ink">
+                {profile.name ? `${profile.name.replace(/\.$/, '')}.` : '—'}
+                {role && <span className="block text-slate-600">{role}</span>}
               </h1>
               {metaLine.length > 0 && (
                 <p className="mt-4 text-[15px] leading-7 text-slate-600">{metaLine.join(' · ')}</p>
@@ -787,15 +814,14 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
             <button
               type="button"
               onClick={startEditing}
-              className="inline-flex shrink-0 items-center rounded-full bg-ink px-6 py-3 text-[15px] font-medium text-white transition-colors duration-150 hover:bg-brand cursor-pointer"
+              className="inline-flex shrink-0 items-center rounded-full bg-brand px-6 py-3 text-[15px] font-medium text-white transition-colors duration-150 hover:bg-ink cursor-pointer"
             >
               {t('profile.editProfile')}
             </button>
           </div>
 
-          {/* Completion row */}
-          <div className="mt-[clamp(1.75rem,3vw,2.25rem)] grid items-center gap-x-8 gap-y-3 border-y border-border py-5 md:grid-cols-[15.5rem_1fr_auto]">
-            <p className="text-[15px] font-medium text-ink">{c.completionShort(profile.completion)}</p>
+          {/* Completion */}
+          <div className="mt-[clamp(1.75rem,3vw,2.25rem)] border-b border-border pb-[clamp(1.75rem,3vw,2.25rem)]">
             <div
               className="h-[3px] w-full bg-slate-200"
               role="progressbar"
@@ -809,15 +835,18 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                 style={{ width: `${profile.completion}%` }}
               />
             </div>
-            <p className="text-sm text-slate-600 md:text-right">
-              {missing.length > 0
-                ? c.missing(
-                    missing.length > 3
-                      ? `${missing.slice(0, 2).join(', ')} ${c.and} ${c.moreItems(missing.length - 2)}`
-                      : joinVi(missing, c.and),
-                  )
-                : c.complete}
-            </p>
+            <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-8 gap-y-1">
+              <p className="text-sm font-medium text-ink">{c.completionShort(profile.completion)}</p>
+              <p className="text-sm text-slate-600">
+                {missing.length > 0
+                  ? c.missing(
+                      missing.length > 3
+                        ? `${missing.slice(0, 2).join(', ')} ${c.and} ${c.moreItems(missing.length - 2)}`
+                        : joinVi(missing, c.and),
+                    )
+                  : c.complete}
+              </p>
+            </div>
           </div>
         </header>
       )}
@@ -849,7 +878,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
           {/* Personal info */}
           <ViewSection
             id="profile-personal"
-            title={t('profile.tabPersonal')}
+            title={c.personalTitle}
             action={
               <Link to={ACCOUNT_PATH} className={sideLink}>
                 {c.identityLink}
@@ -857,19 +886,26 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
             }
           >
             <FieldGrid>
-              <Field label={t('profile.fullName')}>{profile.name || '—'}</Field>
               <Field label={c.dateOfBirth}>
                 {profile.dateOfBirth ? profile.dateOfBirth.split('-').reverse().join('/') : '—'}
               </Field>
               <Field label={t('profile.phoneLabel')}>{profile.phone || '—'}</Field>
+              {sameEmail ? (
+                <Field label={c.emailBoth}>
+                  <span className="break-all">{profile.contactEmail || profile.email || '—'}</span>
+                </Field>
+              ) : (
+                <>
+                  <Field label={c.contactEmail}>
+                    <span className="break-all">{profile.contactEmail || '—'}</span>
+                  </Field>
+                  <Field label={c.email}>
+                    <span className="break-all">{profile.email || '—'}</span>
+                  </Field>
+                </>
+              )}
               <Field label={c.location}>
                 {profile.location || addLink(c.addLocation, 'personal')}
-              </Field>
-              <Field label={c.contactEmail}>
-                <span className="break-all">{profile.contactEmail || '—'}</span>
-              </Field>
-              <Field label={c.email}>
-                <span className="break-all">{profile.email || '—'}</span>
               </Field>
               <Field label={c.bio} wide>
                 {profile.bio ? (
@@ -879,36 +915,35 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                 )}
               </Field>
             </FieldGrid>
-            <p className="mt-6 max-w-3xl text-[13px] leading-6 text-slate-500">{c.identityNote}</p>
           </ViewSection>
 
           {/* Goals & preferences */}
-          <ViewSection id="profile-preferences" title={c.goals} action={editLink('preferences')}>
+          <ViewSection id="profile-preferences" title={c.preferencesTitle} action={editLink('preferences')}>
             {profile.careerGoal ? (
-              <p className="max-w-4xl text-[clamp(1rem,1.3vw,1.125rem)] leading-[1.7] text-ink">
+              <p className="max-w-5xl text-[clamp(1rem,1.25vw,1.0625rem)] leading-[1.75] text-ink">
                 {profile.careerGoal}
               </p>
             ) : (
               <p className="text-[15px]">{addLink(c.addGoal, 'preferences')}</p>
             )}
-            <FieldGrid className="mt-8">
+            <FieldGrid className="mt-7">
               <Field label={t('profile.targetPosition')}>
                 {profile.targetPosition || addLink(c.addTarget, 'preferences')}
               </Field>
+              <Field label={c.level}>{profile.experienceLevel || addLink(c.addLevel, 'preferences')}</Field>
               <Field label={t('profile.expectedSalary')}>
                 {profile.expectedSalaryAmount
                   ? `${profile.expectedSalaryAmount.toLocaleString('vi-VN')} ${profile.salaryCurrency || 'VND'}`
                   : addLink(c.addSalary, 'preferences')}
               </Field>
-              <Field label={c.level}>{profile.experienceLevel || addLink(c.addLevel, 'preferences')}</Field>
               <Field label={t('profile.employmentType')}>{employmentType || '—'}</Field>
               <Field label={t('profile.preferredLocation')}>
                 {profile.preferredLocations && profile.preferredLocations.length > 0
                   ? profile.preferredLocations.join(' · ')
                   : profile.location || '—'}
               </Field>
-              <Field label={c.availability}>{availability || '—'}</Field>
               <Field label={t('profile.careerField')}>{profile.careerField || '—'}</Field>
+              <Field label={c.availability}>{availability || '—'}</Field>
               <Field label={c.jobSuggestions}>
                 {matchingReady ? c.matchingReadyText : (
                   <span className="text-slate-500">{c.matchingNeeds}</span>
@@ -918,45 +953,29 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
           </ViewSection>
 
           {/* Skills */}
-          <ViewSection id="profile-skills" title={c.skillsTitle} action={editLink('skills')}>
-            <FieldGrid>
-              <div className="space-y-6">
-                {skillGroups.length > 0 ? (
-                  skillGroups.map((group) => (
-                    <div key={group.label}>
-                      <p className="text-[13px] text-slate-500">{group.label}</p>
-                      <ul className="mt-2 space-y-1.5">
-                        {group.items.map((item) => (
-                          <li key={item.name} className="text-[15px] leading-6 text-ink">
-                            {item.name}
-                            {item.source === 'assessment' && (
-                              <span className="text-[13px] text-slate-500"> · {c.fromAssessment}</span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))
-                ) : (
-                  <div>
-                    <p className="text-[13px] text-slate-500">{c.technical}</p>
-                    <p className="mt-2 text-[15px]">{addLink(c.addSkills, 'skills')}</p>
-                  </div>
-                )}
+          <ViewSection id="profile-skills" title={c.skillsSectionTitle} action={editLink('skills')}>
+            <div>
+              <p className="text-[13px] text-slate-500">{c.technical}</p>
+              {technicalItems.length > 0 ? (
+                <SkillGrid items={technicalItems} />
+              ) : (
+                <p className="mt-2 text-[15px]">{addLink(c.addSkills, 'skills')}</p>
+              )}
+            </div>
+            {otherSkills.length > 0 && (
+              <div className="mt-8">
+                <p className="text-[13px] text-slate-500">{c.otherSkills}</p>
+                <SkillGrid items={otherSkills.map((name) => ({ key: name, name, strong: true }))} />
               </div>
-              <div>
-                <p className="text-[13px] text-slate-500">{c.softSkills}</p>
-                {profile.softSkills && profile.softSkills.length > 0 ? (
-                  <ul className="mt-2 space-y-1.5">
-                    {profile.softSkills.map((soft) => (
-                      <li key={soft} className="text-[15px] leading-6 text-ink">{soft}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-2 text-[15px]">{addLink(c.addSoft, 'skills')}</p>
-                )}
-              </div>
-            </FieldGrid>
+            )}
+            <div className="mt-8">
+              <p className="text-[13px] text-slate-500">{c.softSkills}</p>
+              {softItems.length > 0 ? (
+                <SkillGrid items={softItems} />
+              ) : (
+                <p className="mt-2 text-[15px]">{addLink(c.addSoft, 'skills')}</p>
+              )}
+            </div>
           </ViewSection>
 
           {/* CV & ATS */}
@@ -971,43 +990,48 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
           >
             {sortedResumes.length > 0 ? (
               <>
-                <ul className="space-y-6">
-                  {sortedResumes.slice(0, 4).map((resume) => (
-                    <li key={resume.id}>
-                      <Link
-                        to={`/candidate/resumes/${resume.id}`}
-                        className="group flex items-start justify-between gap-6"
-                      >
-                        <span className="min-w-0">
-                          <span
-                            className={`block truncate text-[15px] leading-6 text-ink transition-colors group-hover:text-brand ${resume.isDefault ? 'font-medium' : ''}`}
-                          >
-                            {resume.name}
-                          </span>
-                          <span className="mt-0.5 block text-[13px] text-slate-500">
-                            <span className={resume.isDefault ? 'text-brand' : ''}>
-                              {resume.isDefault ? c.inUse : statusLabel(resume.status)}
-                            </span>
-                            {resume.updatedAt && ` · ${formatShortDate(resume.updatedAt)}`}
-                          </span>
-                        </span>
-                        <span className="shrink-0 pt-1 tabular-nums">
-                          {resume.atsScoreAvailable === false ? (
-                            <span className="text-[13px] text-slate-500">{c.noScore}</span>
-                          ) : (
-                            <>
-                              <span className={`text-[1.375rem] leading-none tracking-[-0.01em] ${resume.isDefault ? 'text-brand' : 'text-ink'}`}>
+                <div>
+                  <table className="w-full table-fixed border-collapse text-left">
+                    <thead>
+                      <tr className="border-b border-border text-[13px] text-slate-500">
+                        <th scope="col" className="pb-2.5 pr-6 font-normal">{c.cvName}</th>
+                        <th scope="col" className="hidden w-[18%] pb-2.5 pr-6 font-normal sm:table-cell">{c.status}</th>
+                        <th scope="col" className="hidden w-[20%] pb-2.5 pr-6 font-normal sm:table-cell">{c.updated}</th>
+                        <th scope="col" className="w-[6.5rem] pb-2.5 text-right font-normal">{c.atsScore}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sortedResumes.slice(0, 4).map((resume) => (
+                        <tr key={resume.id} className="border-b border-border last:border-b-0">
+                          <td className="py-3.5 pr-6">
+                            <Link
+                              to={`/candidate/resumes/${resume.id}`}
+                              className="block truncate text-[15px] font-medium text-ink transition-colors hover:text-brand"
+                            >
+                              {resume.name}
+                            </Link>
+                          </td>
+                          <td className={`hidden py-3.5 pr-6 text-[15px] sm:table-cell ${resume.isDefault ? 'text-brand' : 'text-slate-600'}`}>
+                            {resume.isDefault ? c.inUse : statusLabel(resume.status)}
+                          </td>
+                          <td className="hidden py-3.5 pr-6 text-[15px] tabular-nums text-slate-600 sm:table-cell">
+                            {resume.updatedAt ? formatShortDate(resume.updatedAt) : '—'}
+                          </td>
+                          <td className="py-3.5 text-right tabular-nums">
+                            {resume.atsScoreAvailable === false ? (
+                              <span className="text-[13px] text-slate-500">{c.noScore}</span>
+                            ) : (
+                              <span className={`text-[1.0625rem] font-semibold ${resume.isDefault ? 'text-brand' : 'text-ink'}`}>
                                 {resume.atsScore}
                               </span>
-                              <span className="text-[13px] text-slate-500"> /100</span>
-                            </>
-                          )}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <Link to="/candidate/resumes" className={`${sideLink} mt-7 inline-block`}>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Link to="/candidate/resumes" className={`${sideLink} mt-5 inline-block`}>
                   {c.viewAllCvs(sortedResumes.length)}
                 </Link>
               </>
@@ -1023,7 +1047,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
 
           {/* Links */}
           <ViewSection id="profile-links" title={c.links} action={editLink('links')}>
-            <div className="grid gap-6 sm:grid-cols-3 sm:gap-x-[clamp(1.5rem,3vw,3rem)]">
+            <div className="grid gap-6 sm:grid-cols-3 sm:gap-x-[clamp(1.5rem,3vw,2.5rem)]">
               {socialLinks.map((item) => (
                 <Field key={item.label} label={item.label}>
                   {item.url ? (
@@ -1033,7 +1057,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                       rel="noreferrer"
                       className="break-all transition-colors hover:text-brand"
                     >
-                      {item.url.replace(/^https?:\/\/(www\.)?/i, '').replace(/^linkedin\.com\//i, '').replace(/\/$/, '')}
+                      {item.url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '')}
                     </a>
                   ) : (
                     <span className="text-slate-500">{c.notLinked}</span>
