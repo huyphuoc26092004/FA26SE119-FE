@@ -135,13 +135,13 @@ export function LearningPathStart({
         <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="sr-only">{c.search}</span>
-            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-4 text-slate-500" />
+            <Search size={18} aria-hidden="true" className="pointer-events-none absolute left-0 text-ink" />
             <input
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={c.search}
-              className="h-12 w-full rounded-xl border border-slate-300 bg-white pl-11 pr-4 text-[15px] text-ink outline-none transition-colors placeholder:text-slate-500 hover:border-slate-400 focus:border-ink"
+              className="w-full border-0 border-b border-ink bg-transparent py-3.5 pl-8 pr-2 text-base text-ink outline-none placeholder:text-slate-500 focus:border-brand"
             />
           </label>
           <button
@@ -155,24 +155,24 @@ export function LearningPathStart({
           </button>
         </div>
 
-        <p className="mt-6 border-b border-border pb-3 text-[13px] text-slate-600">
+        <p className="mt-8 border-b border-ink/15 pb-3 text-[13px] text-slate-600">
           {label}
           {!jobsLoading && <span className="tabular-nums"> · {list.length}</span>}
         </p>
 
         {jobsLoading && !list.length ? (
-          <p className="border-b border-border py-6 text-sm text-slate-500">{c.loading}</p>
+          <p className="border-b border-ink/15 py-6 text-sm text-slate-500">{c.loading}</p>
         ) : !list.length ? (
-          <p className="border-b border-border py-6 text-sm text-slate-500">{c.noMatch}</p>
+          <p className="border-b border-ink/15 py-6 text-sm text-slate-500">{c.noMatch}</p>
         ) : (
-          <div role="radiogroup" aria-labelledby="lp-choose">
+          <div role="radiogroup" aria-labelledby="lp-choose" className="divide-y divide-ink/15 border-b border-ink/15">
             {list.map((job) => {
               const checked = job.id === selectedId;
               const status = trackedStatus.get(job.id);
               return (
                 <label
                   key={job.id}
-                  className={`group flex cursor-pointer items-start gap-4 border-b border-border py-5 pl-1 pr-1 transition-colors sm:gap-5 ${checked ? 'bg-brand-50/60' : 'hover:bg-white/60'}`}
+                  className="group flex cursor-pointer items-start gap-4 py-6 sm:gap-5"
                 >
                   <input
                     type="radio"
@@ -190,12 +190,12 @@ export function LearningPathStart({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <span className="min-w-0 text-[16px] font-medium leading-snug text-ink">{job.title}</span>
+                      <span className={`min-w-0 text-[clamp(1.0625rem,1.2vw,1.25rem)] font-medium leading-snug transition-colors ${checked ? 'text-brand' : 'text-ink group-hover:text-brand'}`}>{job.title}</span>
                       {jobsWithPath.has(job.id) && (
                         <span className="shrink-0 whitespace-nowrap text-[13px] text-brand">{c.hasPath}</span>
                       )}
                     </span>
-                    <span className="mt-1 block text-[13px] text-slate-600">
+                    <span className="mt-1 block text-[15px] text-slate-600">
                       {[job.company, status].filter(Boolean).join(' · ')}
                     </span>
                     <SkillChips skills={job.skills} />
@@ -222,11 +222,11 @@ export function SkillChips({ skills, max = 8 }: { skills: string[]; max?: number
   return (
     <span className="mt-3 flex flex-wrap gap-1.5">
       {skills.slice(0, max).map((skill) => (
-        <span key={skill} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[12px] text-slate-700">
+        <span key={skill} className="rounded-full border border-ink/15 px-2.5 py-0.5 text-[13px] text-ink">
           {skill}
         </span>
       ))}
-      {skills.length > max && <span className="px-1 py-0.5 text-[12px] text-slate-500">+{skills.length - max}</span>}
+      {skills.length > max && <span className="px-1 py-0.5 text-[13px] text-slate-600">+{skills.length - max}</span>}
     </span>
   );
 }

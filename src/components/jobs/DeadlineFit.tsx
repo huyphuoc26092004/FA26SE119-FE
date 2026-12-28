@@ -36,10 +36,10 @@ export function DeadlineFit({ hoursLeft, deadline, className = '' }: { hoursLeft
   const expired = days < 0;
   const fits = !expired && needDays <= days;
   const perDay = days > 0 ? Math.ceil((hoursLeft / days) * 10) / 10 : hoursLeft;
-  const tone = expired ? 'border-danger/40 bg-danger/5' : fits ? 'border-brand/30 bg-brand/5' : 'border-warning/50 bg-warning/5';
+  const tone = expired ? 'border-danger' : fits ? 'border-brand' : 'border-warning';
 
   return (
-    <div className={`rounded-xl border px-4 py-3.5 text-[13px] leading-6 ${tone} ${className}`}>
+    <div className={`border-l-2 py-1 pl-4 text-[13px] leading-6 ${tone} ${className}`}>
       <p className="flex items-center gap-2 font-medium text-ink">
         <CalendarClock size={15} aria-hidden="true" className={expired ? 'text-danger' : fits ? 'text-brand' : 'text-warning'} />
         {expired ? 'Tin đã hết hạn nộp' : `Còn ${days} ngày đến hạn nộp`}

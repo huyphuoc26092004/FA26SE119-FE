@@ -185,12 +185,12 @@ export default function LearningPathPage() {
           <section className="space-y-4">
             <label className="block text-sm text-ink">
               {isVietnamese ? 'Vị trí mục tiêu (tùy chọn)' : 'Target job title (optional)'}
-              <input className="mt-2 block w-full rounded-lg border border-border bg-white p-3"
+              <input className="mt-2 block w-full border-0 border-b border-ink bg-transparent py-3 text-base outline-none focus:border-brand"
                 maxLength={255} value={pastedTitle} onChange={(event) => setPastedTitle(event.target.value)} />
             </label>
             <label className="block text-sm text-ink">
               {isVietnamese ? 'Mô tả công việc' : 'Job description'}
-              <textarea className="mt-2 block w-full rounded-lg border border-border bg-white p-3" rows={8}
+              <textarea className="mt-2 block w-full resize-y border-0 border-b border-ink bg-transparent py-3 text-[15px] leading-7 outline-none focus:border-brand" rows={8}
                 maxLength={50_000} value={pastedJd} onChange={(event) => setPastedJd(event.target.value)}
                 placeholder={isVietnamese ? 'Dán JD (ít nhất 30 ký tự)' : 'Paste a JD (at least 30 characters)'} />
             </label>
@@ -226,13 +226,13 @@ export default function LearningPathPage() {
                 {c.change}
               </button>
             </div>
-            <div className="flex items-start gap-4 border-b border-border py-5 pl-1 sm:gap-5">
+            <div className="flex items-start gap-4 border-b border-ink/15 py-6 sm:gap-5">
               <span aria-hidden="true" className="mt-[3px] grid size-5 shrink-0 place-items-center rounded-full border border-brand">
                 <span className="size-2.5 rounded-full bg-brand" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                  <p className="min-w-0 text-[16px] font-medium leading-snug text-ink">{job?.title ?? path?.title ?? '…'}</p>
+                  <p className="min-w-0 text-[clamp(1.0625rem,1.2vw,1.25rem)] font-medium leading-snug text-ink">{job?.title ?? path?.title ?? '…'}</p>
                   {job && (
                     <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-slate-600`}>
                       {c.viewJd}
@@ -240,7 +240,7 @@ export default function LearningPathPage() {
                   )}
                 </div>
                 {job && (
-                  <p className="mt-1 text-[13px] text-slate-600">{[job.company, job.location].filter(Boolean).join(' · ')}</p>
+                  <p className="mt-1 text-[15px] text-slate-600">{[job.company, job.location].filter(Boolean).join(' · ')}</p>
                 )}
                 {job && <SkillChips skills={job.skills} max={12} />}
               </div>
@@ -264,7 +264,7 @@ export default function LearningPathPage() {
             ) : pathQuery.isError ? (
               <ErrorLine error={pathQuery.error} c={sc} />
             ) : buildingPath ? (
-              <div role="status" className="mt-5 flex items-start gap-4 rounded-2xl border border-border bg-white px-5 py-5">
+              <div role="status" className="flex items-start gap-4 border-b border-ink/15 py-6">
                 <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-[#e4ecf5] text-[#3d6a99]">
                   <Loader2 size={16} className="animate-spin" />
                 </span>
@@ -274,7 +274,7 @@ export default function LearningPathPage() {
                 </div>
               </div>
             ) : !path ? (
-              <div className="mt-5 flex flex-col gap-5 rounded-2xl border border-border bg-white px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-col gap-5 border-b border-ink/15 py-6 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <p className="text-[15px] font-medium text-ink">{c.noPath}</p>
                   <p className="mt-1 text-[13px] leading-5 text-slate-600">{c.noPathNote}</p>
@@ -325,11 +325,11 @@ export default function LearningPathPage() {
           {job && (
             <Link
               to={`/candidate/skill-assessment?jobId=${job.id}`}
-              className="group mt-10 block rounded-2xl border border-border bg-white px-5 py-5 transition-colors hover:border-ink"
+              className="group mt-10 block border-y border-ink/15 py-5"
             >
-              <span className="block text-[15px] font-medium leading-snug text-ink">{c.testLink}</span>
+              <span className="block text-[15px] font-medium leading-snug text-ink transition-colors group-hover:text-brand">{c.testLink}</span>
               <span className="mt-1 block text-[13px] leading-5 text-slate-600">{c.testSub}</span>
-              <span className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-medium text-brand group-hover:text-ink">
+              <span className="mt-3 inline-flex items-center gap-1.5 border-b border-current pb-px text-[13px] font-medium text-brand">
                 {c.testCta}
                 <ArrowRight size={14} aria-hidden="true" />
               </span>
