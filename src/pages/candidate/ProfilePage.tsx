@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, Check, Plus, Save, X } from 'lucide-react';
+import { ArrowLeft, Check, Plus, Save, X } from 'lucide-react';
 import { getCandidateProfile, updateCandidateProfile, getResumes } from '../../services/candidateService';
 import type { CandidateProfile, SkillItem } from '../../types/domain';
 import { Button, ErrorState, Input, inputClassName, Loading } from '../../components/ui';
@@ -50,6 +50,46 @@ const PREFERRED_LOCATION_OPTIONS = [
 const copy = {
   vi: {
     pageLabel: 'Hồ sơ nghề nghiệp',
+    edit: 'Sửa',
+    skillsTitle: 'Kỹ năng',
+    goals: 'Mục tiêu',
+    completionShort: (p: number) => `Hoàn thiện ${p}%`,
+    missing: (list: string) => `Còn thiếu ${list}`,
+    complete: 'Hồ sơ đã đầy đủ',
+    and: 'và',
+    moreItems: (n: number) => `${n} mục khác`,
+    missingLabels: {
+      name: 'họ tên',
+      headline: 'tiêu đề hồ sơ',
+      location: 'địa điểm',
+      target: 'vị trí mục tiêu',
+      level: 'cấp bậc',
+      salary: 'mức lương',
+      goal: 'mục tiêu',
+      bio: 'giới thiệu',
+      skills: 'kỹ năng',
+      phone: 'số điện thoại',
+    },
+    addLocation: 'Thêm địa điểm',
+    addBio: 'Thêm giới thiệu bản thân',
+    addGoal: 'Thêm mục tiêu nghề nghiệp',
+    addTarget: 'Thêm vị trí mục tiêu',
+    addSalary: 'Thêm mức lương kỳ vọng',
+    addLevel: 'Thêm cấp bậc',
+    addSkills: 'Thêm kỹ năng chuyên môn',
+    addSoft: 'Thêm kỹ năng mềm',
+    jobSuggestions: 'Gợi ý việc làm',
+    matchingReadyText: 'AI Matching đã sẵn sàng',
+    matchingNeeds: 'Cần vị trí mục tiêu và kỹ năng',
+    technical: 'Chuyên môn',
+    fromAssessment: 'Đánh giá kỹ năng',
+    cvAndAts: 'CV & điểm ATS',
+    uploadCv: 'Tải CV lên',
+    inUse: 'Đang dùng',
+    noScore: 'Chưa chấm',
+    viewAllCvs: (n: number) => `Xem tất cả ${n} CV`,
+    noCv: 'Bạn chưa có CV nào.',
+    createCv: 'Tạo CV đầu tiên',
     matchingReady: 'AI Matching Ready',
     completion: (p: number) => `Hoàn thiện hồ sơ ${p}%`,
     completionHigh: 'Rất ấn tượng! Hồ sơ đạt tiêu chuẩn cao',
@@ -58,11 +98,11 @@ const copy = {
     headline: 'Tiêu đề hồ sơ',
     location: 'Địa điểm',
     email: 'Email đăng nhập',
-    contactEmail: 'Email liên hệ trên CV',
-    identityNote: 'Họ tên, ngày sinh, số điện thoại và email liên hệ dùng chung cho mọi CV và được sửa ở trang Tài khoản.',
+    contactEmail: 'Email trên CV',
+    identityNote: 'Họ tên, ngày sinh, số điện thoại và email liên hệ dùng chung cho mọi CV, được sửa ở trang Tài khoản.',
     identityLink: 'Mở trang Tài khoản',
     identitySaveReminder: 'Lưu các thay đổi trong hồ sơ trước khi chuyển sang trang Tài khoản.',
-    dateOfBirth: 'Ngày tháng năm sinh',
+    dateOfBirth: 'Ngày sinh',
     bio: 'Giới thiệu',
     bioEmpty: 'Chưa cập nhật tiểu sử bản thân.',
     level: 'Cấp bậc',
@@ -95,6 +135,46 @@ const copy = {
   },
   en: {
     pageLabel: 'Career profile',
+    edit: 'Edit',
+    skillsTitle: 'Skills',
+    goals: 'Goals',
+    completionShort: (p: number) => `${p}% complete`,
+    missing: (list: string) => `Missing ${list}`,
+    complete: 'Profile complete',
+    and: 'and',
+    moreItems: (n: number) => `${n} more`,
+    missingLabels: {
+      name: 'name',
+      headline: 'headline',
+      location: 'location',
+      target: 'target role',
+      level: 'level',
+      salary: 'salary',
+      goal: 'goal',
+      bio: 'about',
+      skills: 'skills',
+      phone: 'phone',
+    },
+    addLocation: 'Add location',
+    addBio: 'Add a short bio',
+    addGoal: 'Add a career goal',
+    addTarget: 'Add a target role',
+    addSalary: 'Add expected salary',
+    addLevel: 'Add level',
+    addSkills: 'Add skills',
+    addSoft: 'Add soft skills',
+    jobSuggestions: 'Job suggestions',
+    matchingReadyText: 'AI Matching is ready',
+    matchingNeeds: 'Needs a target role and skills',
+    technical: 'Technical',
+    fromAssessment: 'Skill assessment',
+    cvAndAts: 'CVs & ATS score',
+    uploadCv: 'Upload CV',
+    inUse: 'In use',
+    noScore: 'Not scored',
+    viewAllCvs: (n: number) => `See all ${n} CVs`,
+    noCv: 'You have no CVs yet.',
+    createCv: 'Create your first CV',
     matchingReady: 'AI Matching Ready',
     completion: (p: number) => `Profile ${p}% complete`,
     completionHigh: 'Impressive! Your profile meets a high standard',
@@ -207,11 +287,61 @@ function splitDetail(value: string) {
   return { main: value.slice(0, index), detail: value.slice(index + 1) };
 }
 
-/** "2026-12-22T14:59:12Z" → "22/12/2026 21:59" (local time); other strings are shown as they are. */
-function formatUpdated(value: string, vi: boolean): string {
+/** "2026-12-27T01:53:00Z" → "08:53 27/12/26" (giờ máy); chuỗi không phải ngày giữ nguyên. */
+function formatShortDate(value: string): string {
   const date = new Date(value);
   if (!value || Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(vi ? 'vi-VN' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' });
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())} ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${String(date.getFullYear()).slice(-2)}`;
+}
+
+/** "A", "A và B", "A, B và C". */
+function joinVi(items: string[], and: string): string {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} ${and} ${items[items.length - 1]}`;
+}
+
+const sideLink = 'text-sm text-brand transition-colors duration-150 hover:text-ink cursor-pointer';
+
+/** Mục ở chế độ xem: tiêu đề + lối tắt bên trái, nội dung bên phải, ngăn bằng một vạch mảnh. */
+function ViewSection({
+  id,
+  title,
+  action,
+  children,
+}: {
+  id: string;
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      className="grid scroll-mt-6 gap-x-8 gap-y-5 border-b border-border py-[clamp(2rem,4vw,2.75rem)] md:grid-cols-[15.5rem_1fr]"
+    >
+      <div>
+        <h2 className="text-[1.3125rem] font-normal leading-tight tracking-[-0.01em] text-ink">{title}</h2>
+        {action && <div className="mt-1.5">{action}</div>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </section>
+  );
+}
+
+function FieldGrid({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`grid gap-x-[clamp(1.5rem,3vw,3rem)] gap-y-6 sm:grid-cols-2 ${className}`}>{children}</div>
+  );
+}
+
+function Field({ label, children, wide }: { label: string; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className={`min-w-0 ${wide ? 'sm:col-span-2' : ''}`}>
+      <p className="text-[13px] text-slate-500">{label}</p>
+      <div className="mt-1 text-[15px] leading-6 text-ink">{children}</div>
+    </div>
+  );
 }
 
 export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
@@ -221,7 +351,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const queryClient = useQueryClient();
 
   const [isEditing, setIsEditing] = useState<boolean>(isEditMode);
-  const [activeTab, setActiveTab] = useState<'overview' | 'personal' | 'preferences' | 'skills' | 'resumes' | 'links'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'personal' | 'preferences' | 'skills' | 'links'>('overview');
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
 
   // Form states for editing
@@ -411,21 +541,40 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   };
 
   const editLink = (section: string) => (
-    <button type="button" onClick={() => editSection(section)} className={`${textLink} text-ink`}>
-      {t('profile.editProfile')}
+    <button type="button" onClick={() => editSection(section)} className={sideLink}>
+      {c.edit}
     </button>
   );
 
-  // Nguồn duy nhất là trang Tài khoản, nên ở đây chỉ hiển thị (cả khi đang sửa hồ sơ).
+  // Ô còn trống: thay "—" bằng một lối tắt mở form sửa đúng mục đó.
+  const addLink = (label: string, section: string) => (
+    <button
+      type="button"
+      onClick={() => editSection(section)}
+      className="text-brand transition-colors hover:text-ink cursor-pointer"
+    >
+      {label}
+    </button>
+  );
+
+  const statusLabel = (status: string) => {
+    switch (status) {
+      case 'Ready':
+        return t('resumes.statusReady');
+      case 'Draft':
+        return t('resumes.statusDraft');
+      default:
+        return t('resumes.statusReview');
+    }
+  };
+
+  // Nguồn duy nhất là trang Tài khoản, nên ở form sửa chỉ hiển thị.
   const identityRows = (
     <>
       <div className="border-b border-border py-4 text-[13px] leading-6 text-slate-600">
         <p className="max-w-2xl">{c.identityNote}</p>
-        {isEditing && <p>{c.identitySaveReminder}</p>}
-        <Link
-          to={ACCOUNT_PATH}
-          className={`${textLink} mt-1 text-brand`}
-        >
+        <p>{c.identitySaveReminder}</p>
+        <Link to={ACCOUNT_PATH} className={`${textLink} mt-1 text-brand`}>
           {c.identityLink}
         </Link>
       </div>
@@ -441,10 +590,10 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
 
   const headlineParts = profile.headline.split(' · ').filter(Boolean);
   const role = headlineParts[0] || profile.targetPosition;
-  const metaLine = [headlineParts[1], profile.experienceLevel, ...headlineParts.slice(2)].filter(Boolean);
+  const metaLine = headlineParts.slice(1);
 
-  const availability = splitDetail(profile.availability || 'Sẵn sàng trong vòng 2 tuần');
-  const employmentType = (profile.employmentType || t('profile.employmentTypeValue')).split(' / ').join(' · ');
+  const availability = profile.availability ? splitDetail(profile.availability).main : '';
+  const employmentType = profile.employmentType ? profile.employmentType.split(' / ').join(' · ') : '';
 
   const detailedSkills = profile.detailedSkills ?? [];
   const detailedNames = new Set(detailedSkills.map((s) => s.name));
@@ -452,8 +601,25 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const skillRows: SkillItem[] =
     detailedSkills.length > 0 ? detailedSkills : profile.skills.map((name) => ({ name, level: 'Advanced' }));
 
-  const bestResume = resumes?.[0];
-  const atsScore = bestResume?.atsScore || null;
+  // Kỹ năng chuyên môn gom theo cấp độ, cấp cao đứng trước.
+  const LEVEL_ORDER = ['Expert', 'Advanced', 'Intermediate', 'Beginner'];
+  const skillGroups = [
+    ...LEVEL_ORDER.map((level) => ({
+      label: `${c.technical} · ${formatLevelName(level).replace(' · ', ' ')}`,
+      items: skillRows.filter((item) => (item.level || 'Advanced') === level),
+    })),
+    {
+      label: `${c.technical} · ${formatLevelName(undefined)}`,
+      items: skillRows.filter((item) => item.level && !LEVEL_ORDER.includes(item.level)),
+    },
+    { label: c.otherSkills, items: otherSkills.map((name) => ({ name }) as SkillItem) },
+  ].filter((group) => group.items.length > 0);
+
+  // CV đang dùng lên đầu, còn lại theo lần cập nhật gần nhất.
+  const sortedResumes = [...(resumes ?? [])].sort((a, b) => {
+    if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+    return (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0);
+  });
 
   const socialLinks = [
     { label: 'LinkedIn', url: profile.linkedin },
@@ -461,25 +627,30 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     { label: 'Portfolio', url: profile.website },
   ];
 
-  const checklist = [
-    t('profile.checklistPersonalInfo'),
-    t('profile.checklistPreferences'),
-    `${t('profile.checklistSkills')} (${profile.skills?.length || 0})`,
-    t('profile.checklistSocial'),
-  ];
+  // Cùng bộ tiêu chí với điểm hoàn thiện trong candidateMappers.toCandidateProfile.
+  const missing = [
+    [profile.name, c.missingLabels.name],
+    [profile.headline, c.missingLabels.headline],
+    [profile.location, c.missingLabels.location],
+    [profile.targetPosition, c.missingLabels.target],
+    [profile.experienceLevel, c.missingLabels.level],
+    [profile.expectedSalaryAmount, c.missingLabels.salary],
+    [profile.careerGoal, c.missingLabels.goal],
+    [profile.bio, c.missingLabels.bio],
+    [profile.skills.length > 0, c.missingLabels.skills],
+    [profile.phone, c.missingLabels.phone],
+  ]
+    .filter(([value]) => !value)
+    .map(([, label]) => label as string);
 
-  const viewAnchors = [
+  const matchingReady = Boolean(profile.targetPosition) && profile.skills.length > 0;
+
+  const editAnchors = [
     { id: 'personal', label: t('profile.tabPersonal') },
     { id: 'preferences', label: t('profile.tabPreferences') },
     { id: 'skills', label: t('profile.tabSkills') },
-    { id: 'resumes', label: t('profile.tabResumes') },
     { id: 'links', label: c.links },
   ] as const;
-
-  const editAnchors = viewAnchors.filter((a) => a.id !== 'resumes');
-
-  const anchors = isEditing ? editAnchors : viewAnchors;
-  const sectionPrefix = isEditing ? 'profile-edit-' : 'profile-';
 
   const currentSkills = formData.skills || profile.skills;
   const currentDetailed = formData.detailedSkills || profile.detailedSkills || [];
@@ -488,102 +659,90 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
 
   return (
     <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
-      {/* Header */}
-      <header>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-brand">{isEditing ? c.editLabel : c.pageLabel}</p>
-          <p className="inline-flex items-center gap-2 text-[13px] text-slate-600">
-            <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden="true" />
-            {c.matchingReady}
-          </p>
-        </div>
+      {isEditing ? (
+        <header>
+          <p className="text-sm text-brand">{c.editLabel}</p>
+          <h1 className="mt-[clamp(1.25rem,3vw,2rem)] text-[clamp(2rem,4.2vw,3.5rem)] font-normal leading-[1.08] tracking-[-0.03em] text-ink">
+            {t('profile.editTitle')}
+          </h1>
+          <p className="mt-4 max-w-2xl text-[15px] leading-7 text-slate-600">{t('profile.editSubtitle')}</p>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <Button type="button" variant="secondary" onClick={cancelEditing}>
+              <ArrowLeft size={16} />
+              {t('profile.cancel')}
+            </Button>
+            <Button type="button" variant="primary" onClick={handleSave} disabled={updateMutation.isPending}>
+              <Save size={16} />
+              {updateMutation.isPending ? t('profile.saving') : t('profile.saveChanges')}
+            </Button>
+          </div>
 
-        {isEditing ? (
-          <>
-            <h1 className="mt-[clamp(1.25rem,3vw,2rem)] text-[clamp(2rem,4.2vw,3.5rem)] font-normal leading-[1.08] tracking-[-0.03em] text-ink">
-              {t('profile.editTitle')}
-            </h1>
-            <p className="mt-4 max-w-2xl text-[15px] leading-7 text-slate-600">{t('profile.editSubtitle')}</p>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Button type="button" variant="secondary" onClick={cancelEditing}>
-                <ArrowLeft size={16} />
-                {t('profile.cancel')}
-              </Button>
-              <Button type="button" variant="primary" onClick={handleSave} disabled={updateMutation.isPending}>
-                <Save size={16} />
-                {updateMutation.isPending ? t('profile.saving') : t('profile.saveChanges')}
-              </Button>
+          {/* Anchor links */}
+          <nav className="mt-[clamp(1.75rem,3.5vw,2.5rem)] flex flex-wrap gap-x-5 gap-y-3" aria-label={c.pageLabel}>
+            {editAnchors.map((anchor) => (
+              <button
+                key={anchor.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(anchor.id);
+                  scrollToSection(`profile-edit-${anchor.id}`);
+                }}
+                className={`${textLink} ${activeTab === anchor.id ? 'text-brand' : 'text-ink'}`}
+              >
+                {anchor.label}
+              </button>
+            ))}
+          </nav>
+        </header>
+      ) : (
+        <header>
+          <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+            <div className="min-w-0">
+              <h1 className="text-[clamp(2.25rem,4.4vw,3.25rem)] font-light leading-[1.12] tracking-[-0.03em] text-ink">
+                {profile.name || '—'}
+                {role && <span className="block text-brand">{role}</span>}
+              </h1>
+              {metaLine.length > 0 && (
+                <p className="mt-4 text-[15px] leading-7 text-slate-600">{metaLine.join(' · ')}</p>
+              )}
             </div>
-          </>
-        ) : (
-          <>
-            <h1 className="mt-[clamp(1.25rem,3vw,2rem)] text-[clamp(2.25rem,5vw,4.25rem)] font-normal leading-[1.08] tracking-[-0.03em] text-ink">
-              {profile.name}.
-              <span className="block text-brand">
-                {role}
-                {role.endsWith('.') ? '' : '.'}
-              </span>
-            </h1>
-            <p className="mt-5 text-[15px] leading-7 text-slate-600">{metaLine.join(' · ')}</p>
-
-            <div className="mt-[clamp(1.5rem,3vw,2.25rem)] flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
-              <div className="w-full max-w-[34rem]">
-                <div
-                  className="h-[3px] w-full bg-slate-200"
-                  role="progressbar"
-                  aria-valuenow={profile.completion}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={t('dashboard.profileCompletion')}
-                >
-                  <div
-                    className="h-full bg-brand transition-[width] duration-500"
-                    style={{ width: `${profile.completion}%` }}
-                  />
-                </div>
-                <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-[13px] text-slate-600">
-                  <span>{c.completion(profile.completion)}</span>
-                  <span>{profile.completion >= 90 ? c.completionHigh : c.completionNotice}</span>
-                </div>
-                <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-[13px] text-slate-600">
-                  {checklist.map((item) => (
-                    <li key={item} className="inline-flex items-center gap-1.5">
-                      <Check size={13} className="text-brand" aria-hidden="true" />
-                      {item}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-                <Link to="/candidate/resumes" className={`${textLink} text-ink`}>
-                  {t('profile.viewAllResumes')}
-                </Link>
-                <Button variant="primary" onClick={startEditing}>
-                  {t('profile.editProfile')}
-                </Button>
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* Anchor links */}
-        <nav className="mt-[clamp(1.75rem,3.5vw,2.5rem)] flex flex-wrap gap-x-5 gap-y-3" aria-label={c.pageLabel}>
-          {anchors.map((anchor) => (
             <button
-              key={anchor.id}
               type="button"
-              onClick={() => {
-                setActiveTab(anchor.id);
-                scrollToSection(`${sectionPrefix}${anchor.id}`);
-              }}
-              className={`${textLink} ${activeTab === anchor.id ? 'text-brand' : 'text-ink'}`}
+              onClick={startEditing}
+              className="inline-flex shrink-0 items-center rounded-full bg-ink px-6 py-3 text-[15px] font-medium text-white transition-colors duration-150 hover:bg-brand cursor-pointer"
             >
-              {anchor.label}
+              {t('profile.editProfile')}
             </button>
-          ))}
-        </nav>
-      </header>
+          </div>
+
+          {/* Completion row */}
+          <div className="mt-[clamp(1.75rem,3vw,2.25rem)] grid items-center gap-x-8 gap-y-3 border-y border-border py-5 md:grid-cols-[15.5rem_1fr_auto]">
+            <p className="text-[15px] font-medium text-ink">{c.completionShort(profile.completion)}</p>
+            <div
+              className="h-[3px] w-full bg-slate-200"
+              role="progressbar"
+              aria-valuenow={profile.completion}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={t('dashboard.profileCompletion')}
+            >
+              <div
+                className="h-full bg-brand transition-[width] duration-500"
+                style={{ width: `${profile.completion}%` }}
+              />
+            </div>
+            <p className="text-sm text-slate-600 md:text-right">
+              {missing.length > 0
+                ? c.missing(
+                    missing.length > 3
+                      ? `${missing.slice(0, 2).join(', ')} ${c.and} ${c.moreItems(missing.length - 2)}`
+                      : joinVi(missing, c.and),
+                  )
+                : c.complete}
+            </p>
+          </div>
+        </header>
+      )}
 
       {/* Success notification */}
       {saveSuccessMsg && (
@@ -608,166 +767,203 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
 
       {/* VIEW PROFILE MODE */}
       {!isEditing && (
-        <div className="space-y-[clamp(3rem,6vw,4.5rem)] pt-[clamp(3rem,6vw,4.5rem)]">
-          {/* 01 Personal info */}
-          <section id="profile-personal" className="scroll-mt-6">
-            <SectionHead index="01" title={t('profile.tabPersonal')} action={editLink('personal')} />
-            {identityRows}
-            <Row label={c.headline}>{profile.headline}</Row>
-            <Row label={c.location}>{profile.location}</Row>
-            <Row label={c.bio}>
-              <span className={profile.bio ? 'text-slate-700' : 'text-slate-500'}>
-                {profile.bio || c.bioEmpty}
-              </span>
-            </Row>
-          </section>
+        <div>
+          {/* Personal info */}
+          <ViewSection
+            id="profile-personal"
+            title={t('profile.tabPersonal')}
+            action={
+              <Link to={ACCOUNT_PATH} className={sideLink}>
+                {c.identityLink}
+              </Link>
+            }
+          >
+            <FieldGrid>
+              <Field label={t('profile.fullName')}>{profile.name || '—'}</Field>
+              <Field label={c.dateOfBirth}>
+                {profile.dateOfBirth ? profile.dateOfBirth.split('-').reverse().join('/') : '—'}
+              </Field>
+              <Field label={t('profile.phoneLabel')}>{profile.phone || '—'}</Field>
+              <Field label={c.location}>
+                {profile.location || addLink(c.addLocation, 'personal')}
+              </Field>
+              <Field label={c.contactEmail}>
+                <span className="break-all">{profile.contactEmail || '—'}</span>
+              </Field>
+              <Field label={c.email}>
+                <span className="break-all">{profile.email || '—'}</span>
+              </Field>
+              <Field label={c.bio} wide>
+                {profile.bio ? (
+                  <span className="whitespace-pre-line">{profile.bio}</span>
+                ) : (
+                  addLink(c.addBio, 'personal')
+                )}
+              </Field>
+            </FieldGrid>
+            <p className="mt-6 max-w-3xl text-[13px] leading-6 text-slate-500">{c.identityNote}</p>
+          </ViewSection>
 
-          {/* 02 Goals & preferences */}
-          <section id="profile-preferences" className="scroll-mt-6">
-            <SectionHead
-              index="02"
-              title={t('profile.tabPreferences')}
-              note={c.preferencesNote}
-              action={editLink('preferences')}
-            />
-            <Row label={t('profile.careerGoal')}>
-              <span className="text-slate-700">“{profile.careerGoal || t('profile.careerGoalText')}”</span>
-            </Row>
-            <Row label={t('profile.targetPosition')}>{profile.targetPosition}</Row>
-            <Row label={c.level}>{profile.experienceLevel}</Row>
-            <Row label={t('profile.expectedSalary')}>
-              <span className="text-brand">{profile.expectedSalary || "—"}</span>
-            </Row>
-            <Row label={t('profile.employmentType')}>{employmentType}</Row>
-            <Row label={t('profile.preferredLocation')}>
-              {profile.preferredLocations && profile.preferredLocations.length > 0
-                ? profile.preferredLocations.join(' · ')
-                : profile.location}
-            </Row>
-            <Row label={t('profile.careerField')}>{profile.careerField || t('profile.careerFieldValue')}</Row>
-            <Row label={c.availability}>
-              {availability.main}
-              {availability.detail && <span className="text-slate-600"> {availability.detail}</span>}
-            </Row>
-          </section>
+          {/* Goals & preferences */}
+          <ViewSection id="profile-preferences" title={c.goals} action={editLink('preferences')}>
+            {profile.careerGoal ? (
+              <p className="max-w-4xl text-[clamp(1rem,1.3vw,1.125rem)] leading-[1.7] text-ink">
+                {profile.careerGoal}
+              </p>
+            ) : (
+              <p className="text-[15px]">{addLink(c.addGoal, 'preferences')}</p>
+            )}
+            <FieldGrid className="mt-8">
+              <Field label={t('profile.targetPosition')}>
+                {profile.targetPosition || addLink(c.addTarget, 'preferences')}
+              </Field>
+              <Field label={t('profile.expectedSalary')}>
+                {profile.expectedSalaryAmount
+                  ? `${profile.expectedSalaryAmount.toLocaleString('vi-VN')} ${profile.salaryCurrency || 'VND'}`
+                  : addLink(c.addSalary, 'preferences')}
+              </Field>
+              <Field label={c.level}>{profile.experienceLevel || addLink(c.addLevel, 'preferences')}</Field>
+              <Field label={t('profile.employmentType')}>{employmentType || '—'}</Field>
+              <Field label={t('profile.preferredLocation')}>
+                {profile.preferredLocations && profile.preferredLocations.length > 0
+                  ? profile.preferredLocations.join(' · ')
+                  : profile.location || '—'}
+              </Field>
+              <Field label={c.availability}>{availability || '—'}</Field>
+              <Field label={t('profile.careerField')}>{profile.careerField || '—'}</Field>
+              <Field label={c.jobSuggestions}>
+                {matchingReady ? c.matchingReadyText : (
+                  <span className="text-slate-500">{c.matchingNeeds}</span>
+                )}
+              </Field>
+            </FieldGrid>
+          </ViewSection>
 
-          {/* 03 Skills */}
-          <section id="profile-skills" className="scroll-mt-6">
-            <SectionHead index="03" title={t('profile.tabSkills')} action={editLink('skills')} />
-            <ul className="grid sm:grid-cols-2 sm:gap-x-[clamp(2rem,4vw,3.5rem)]">
-              {skillRows.map((item) => (
-                <li
-                  key={item.name}
-                  className="flex items-baseline justify-between gap-4 border-b border-border py-3"
-                >
-                  <span className="min-w-0 text-[15px] text-ink">
-                    {item.name}
-                    {item.source === 'assessment' && <span className="block text-xs text-slate-500">
-                      {language === 'vi' ? 'Đánh giá kỹ năng' : 'Skill assessment'}
-                    </span>}
-                  </span>
-                  <span className={`shrink-0 text-[13px] ${getLevelTextClass(item.level)}`}>
-                    {formatLevelName(item.level)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            {otherSkills.length > 0 && <Row label={c.otherSkills}>{otherSkills.join(' · ')}</Row>}
-            <Row label={c.softSkills}>
-              {profile.softSkills && profile.softSkills.length > 0 ? (
-                profile.softSkills.join(' · ')
-              ) : (
-                <span className="text-slate-500">{c.softEmpty}</span>
-              )}
-            </Row>
-          </section>
+          {/* Skills */}
+          <ViewSection id="profile-skills" title={c.skillsTitle} action={editLink('skills')}>
+            <FieldGrid>
+              <div className="space-y-6">
+                {skillGroups.length > 0 ? (
+                  skillGroups.map((group) => (
+                    <div key={group.label}>
+                      <p className="text-[13px] text-slate-500">{group.label}</p>
+                      <ul className="mt-2 space-y-1.5">
+                        {group.items.map((item) => (
+                          <li key={item.name} className="text-[15px] leading-6 text-ink">
+                            {item.name}
+                            {item.source === 'assessment' && (
+                              <span className="text-[13px] text-slate-500"> · {c.fromAssessment}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))
+                ) : (
+                  <div>
+                    <p className="text-[13px] text-slate-500">{c.technical}</p>
+                    <p className="mt-2 text-[15px]">{addLink(c.addSkills, 'skills')}</p>
+                  </div>
+                )}
+              </div>
+              <div>
+                <p className="text-[13px] text-slate-500">{c.softSkills}</p>
+                {profile.softSkills && profile.softSkills.length > 0 ? (
+                  <ul className="mt-2 space-y-1.5">
+                    {profile.softSkills.map((soft) => (
+                      <li key={soft} className="text-[15px] leading-6 text-ink">{soft}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-[15px]">{addLink(c.addSoft, 'skills')}</p>
+                )}
+              </div>
+            </FieldGrid>
+          </ViewSection>
 
-          {/* 04 CV & ATS */}
-          <section id="profile-resumes" className="scroll-mt-6">
-            <SectionHead
-              index="04"
-              title={t('profile.tabResumes')}
-              action={
-                <Link to="/candidate/resumes" className={`${textLink} text-ink`}>
-                  {t('profile.editProfile')}
-                </Link>
-              }
-            />
-            <Row label={c.atsScore}>
-              <span className="text-[clamp(1.75rem,3vw,2.25rem)] leading-none tracking-[-0.02em] text-brand tabular-nums">
-                {atsScore ?? '—'}
-              </span>
-              {atsScore != null && (
-                <span className="text-sm text-slate-600">
-                  {' '}
-                  / 100 · {t('dashboard.atsScoreReady')}
-                </span>
-              )}
-            </Row>
-            <Row label={c.activeCv}>{bestResume?.name ?? '—'}</Row>
-            {resumes && resumes.length > 0 && (
-              <Row label={c.allCvs}>
-                <ul className="-mt-1">
-                  {resumes.map((resume) => (
-                    <li
-                      key={resume.id}
-                      className="flex flex-col gap-2 border-b border-border py-3 first:pt-1 last:border-b-0 last:pb-0 md:flex-row md:items-center md:justify-between md:gap-6"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-[15px] text-ink">{resume.name}</p>
-                        <p className="text-[13px] text-slate-600">
-                          {[resume.position, resume.language].filter(Boolean).join(' · ')} · {c.updated} {formatUpdated(resume.updatedAt, language === 'vi')}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-                        <span className="text-slate-600">
-                          ATS <span className="text-brand tabular-nums">{resume.atsScore}/100</span>
+          {/* CV & ATS */}
+          <ViewSection
+            id="profile-resumes"
+            title={c.cvAndAts}
+            action={
+              <Link to="/candidate/resumes/upload" className={sideLink}>
+                {c.uploadCv}
+              </Link>
+            }
+          >
+            {sortedResumes.length > 0 ? (
+              <>
+                <ul className="space-y-6">
+                  {sortedResumes.slice(0, 4).map((resume) => (
+                    <li key={resume.id}>
+                      <Link
+                        to={`/candidate/resumes/${resume.id}`}
+                        className="group flex items-start justify-between gap-6"
+                      >
+                        <span className="min-w-0">
+                          <span
+                            className={`block truncate text-[15px] leading-6 text-ink transition-colors group-hover:text-brand ${resume.isDefault ? 'font-medium' : ''}`}
+                          >
+                            {resume.name}
+                          </span>
+                          <span className="mt-0.5 block text-[13px] text-slate-500">
+                            <span className={resume.isDefault ? 'text-brand' : ''}>
+                              {resume.isDefault ? c.inUse : statusLabel(resume.status)}
+                            </span>
+                            {resume.updatedAt && ` · ${formatShortDate(resume.updatedAt)}`}
+                          </span>
                         </span>
-                        <span className={resume.status === 'Ready' ? 'text-brand' : 'text-warning'}>
-                          {resume.status}
+                        <span className="shrink-0 pt-1 tabular-nums">
+                          {resume.atsScoreAvailable === false ? (
+                            <span className="text-[13px] text-slate-500">{c.noScore}</span>
+                          ) : (
+                            <>
+                              <span className={`text-[1.375rem] leading-none tracking-[-0.01em] ${resume.isDefault ? 'text-brand' : 'text-ink'}`}>
+                                {resume.atsScore}
+                              </span>
+                              <span className="text-[13px] text-slate-500"> /100</span>
+                            </>
+                          )}
                         </span>
-                        <Link to="/candidate/resumes" className={`${textLink} text-ink text-[13px]`}>
-                          {t('resumes.viewDetails')}
-                        </Link>
-                      </div>
+                      </Link>
                     </li>
                   ))}
                 </ul>
-              </Row>
+                <Link to="/candidate/resumes" className={`${sideLink} mt-7 inline-block`}>
+                  {c.viewAllCvs(sortedResumes.length)}
+                </Link>
+              </>
+            ) : (
+              <p className="text-[15px] text-slate-600">
+                {c.noCv}{' '}
+                <Link to="/candidate/resumes/create" className={sideLink}>
+                  {c.createCv}
+                </Link>
+              </p>
             )}
-            <Row label={c.manageCv}>
-              <span className="flex flex-wrap gap-x-6 gap-y-2">
-                <Link to="/candidate/resumes" className={`${textLink} text-ink`}>
-                  {t('profile.viewAllResumes')}
-                  <ArrowUpRight size={14} aria-hidden="true" />
-                </Link>
-                <Link to="/candidate/resumes" className={`${textLink} text-ink`}>
-                  {t('resumes.uploadCv')}
-                  <Plus size={14} aria-hidden="true" />
-                </Link>
-                <Link to="/candidate/jobs" className={`${textLink} text-slate-600 hover:text-ink`}>
-                  {c.exploreJobs}
-                </Link>
-              </span>
-            </Row>
-          </section>
+          </ViewSection>
 
-          {/* 05 Links */}
-          <section id="profile-links" className="scroll-mt-6">
-            <SectionHead index="05" title={t('profile.socialLinks')} action={editLink('links')} />
-            {socialLinks.map((item) => (
-              <Row key={item.label} label={item.label}>
-                {item.url ? (
-                  <a href={item.url} target="_blank" rel="noreferrer" className={`${textLink} break-all text-[15px] text-ink`}>
-                    {item.url.replace(/^https?:\/\//, '')}
-                    <ArrowUpRight size={14} className="shrink-0" aria-hidden="true" />
-                  </a>
-                ) : (
-                  <span className="text-slate-500">{c.notLinked}</span>
-                )}
-              </Row>
-            ))}
-          </section>
+          {/* Links */}
+          <ViewSection id="profile-links" title={c.links} action={editLink('links')}>
+            <div className="grid gap-6 sm:grid-cols-3 sm:gap-x-[clamp(1.5rem,3vw,3rem)]">
+              {socialLinks.map((item) => (
+                <Field key={item.label} label={item.label}>
+                  {item.url ? (
+                    <a
+                      href={/^https?:\/\//i.test(item.url) ? item.url : `https://${item.url}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="break-all transition-colors hover:text-brand"
+                    >
+                      {item.url.replace(/^https?:\/\/(www\.)?/i, '').replace(/^linkedin\.com\//i, '').replace(/\/$/, '')}
+                    </a>
+                  ) : (
+                    <span className="text-slate-500">{c.notLinked}</span>
+                  )}
+                </Field>
+              ))}
+            </div>
+          </ViewSection>
         </div>
       )}
 

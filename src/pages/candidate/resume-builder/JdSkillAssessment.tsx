@@ -6,6 +6,9 @@ import { SKILL_LEVELS, SkillRubricButton, type SkillLevelNumber } from '../../..
 import { useTranslation } from '../../../i18n';
 import { JD_RUBRIC_THRESHOLD, jdLanguageEntries, jdSkillRatings, summarizeJdSkills, type JdReview, type JdLanguage } from './jdSkills';
 
+const LEVEL_NAMES_VI = ['Chưa biết', 'Cơ bản', 'Khá', 'Thành thạo', 'Chuyên gia'];
+const LEVEL_NAMES_EN = ['None', 'Beginner', 'Intermediate', 'Advanced', 'Expert'];
+
 interface Props {
   required: string[];
   optional: string[];
@@ -34,6 +37,7 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
   ));
   const { complete, missing, warning, skills, rubric } = summarizeJdSkills(names, ratings, required, rubricTargets);
   const score = rubric && new Intl.NumberFormat(vi ? "vi-VN" : "en", { maximumFractionDigits: 2 }).format(rubric.percentage);
+  const levelName = (level: number) => (vi ? LEVEL_NAMES_VI : LEVEL_NAMES_EN)[level] ?? '';
   const actionClass = 'inline-flex min-h-10 items-center gap-2 rounded-full border border-ink/20 px-4 text-sm font-medium text-ink hover:border-brand hover:text-brand disabled:opacity-50';
 
   return (
@@ -44,30 +48,40 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
       </div>
       {names.length > 0 && <>
         <p className="mt-2 text-sm text-slate-600">{tr(
-          'Chọn trình độ hiện tại cho từng kỹ năng. Các kỹ năng bạn có sẽ được điền vào CV.',
-          'Rate your current level for each skill. The skills you have will be added to your CV.',
+          'Chọn mức bạn đang có cho từng kỹ năng. Các kỹ năng từ mức Cơ bản trở lên sẽ được điền vào CV.',
+          'Pick your current level for each skill. Skills at Beginner or above will be added to your CV.',
         )}</p>
         <div className="mt-4 divide-y divide-border border-y border-border">
           {names.map((name) => {
+            const value = Object.hasOwn(ratings, name) ? ratings[name] : undefined;
+            const target = rubricTargets.get(name);
             return (
-              <label key={name} className="grid items-center gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)]">
+              <div key={name} role="radiogroup" aria-label={name}
+                className="grid items-center gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[minmax(0,1fr)_10rem_auto]">
                 <span className="break-words text-sm font-medium text-ink">
                   {name}
-                  <span className="ml-2 text-xs font-normal text-slate-600">
+                  <span className="ml-2 text-xs font-normal text-slate-500">
                     {required.includes(name) ? tr("Bắt buộc", "Required") : tr("Ưu tiên", "Preferred")}
                   </span>
                 </span>
-                <select className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm" value={Object.hasOwn(ratings, name) ? ratings[name] : ''}
-                  onChange={(event) => {
-                    const value = Number(event.target.value) as SkillLevelNumber;
-                    setEdits((current) => ({ ...current, [name]: value }));
-                  }}>
-                  <option value="" disabled>{tr('Chọn trình độ', 'Select your level')}</option>
-                  {SKILL_LEVELS.map(({ code, level, label }) => (
-                    <option key={code} value={level}>{code} · {label}</option>
-                  ))}
-                </select>
-              </label>
+                <span className="text-xs text-slate-500">
+                  {target ? tr("JD cần mức ", "JD needs ") + levelName(target) : ""}
+                </span>
+                <div className="flex flex-wrap gap-1">
+                  {SKILL_LEVELS.map(({ level, code }) => {
+                    const selected = value === level;
+                    return (
+                      <button key={level} type="button" role="radio" aria-checked={selected} title={code}
+                        onClick={() => setEdits((current) => ({ ...current, [name]: level }))}
+                        className={"min-h-9 min-w-[6.5rem] rounded-full px-3 text-sm transition-colors " + (selected
+                          ? "bg-brand-50 font-semibold text-brand"
+                          : "text-slate-600 hover:bg-ink/5 hover:text-ink")}>
+                        {levelName(level)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
         </div>

@@ -363,7 +363,7 @@ export default function AiResumeGenerationPage() {
               <p className="text-sm text-brand">{tr('Yêu cầu công việc', 'Job requirements')}</p>
               <h2 className="mt-2 text-[clamp(1.5rem,2.6vw,2rem)] font-normal leading-tight tracking-[-0.02em] text-ink">{str(analyzed.analysis.job_title) || tr('Yêu cầu công việc', 'Job requirements')}</h2>
               {str(analyzed.analysis.company) && <p className="mt-1 text-[15px] text-slate-600">{str(analyzed.analysis.company)}</p>}
-              {experienceStatus && <section className="mt-4 rounded-lg border border-border bg-surface p-4 text-sm">
+              {experienceStatus && <section className="mt-5 border-y border-border py-4 text-sm">
                 <h3 id="jd-experience-title" tabIndex={-1} className="scroll-mt-6 font-medium">{tr('Đối chiếu kinh nghiệm làm việc', 'Work experience comparison')}</h3>
                 <dl className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div><dt className="text-slate-600">{tr('Tối thiểu theo JD', 'JD minimum')}</dt><dd>{years(experience.required_years)}</dd></div>
