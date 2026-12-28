@@ -19,7 +19,7 @@ function reviewHref(item: AssessmentHistoryItem) {
 }
 
 /** Lịch sử bài chuẩn bị phỏng vấn: nhóm theo tiêu đề công việc, lọc theo tên và khoảng ngày. */
-export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: AssessmentHistoryItem) => void }) {
+export function AssessmentHistory({ vi, onOpen, limit }: { vi: boolean; onOpen: (item: AssessmentHistoryItem) => void; limit?: number }) {
   const query = useQuery({ queryKey: ['jdAssessments', 'history'], queryFn: listAssessmentHistory, staleTime: 30_000 });
   const [text, setText] = useState('');
   const [from, setFrom] = useState('');
@@ -43,6 +43,10 @@ export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: 
 
   const filtered = !!(text || from || to);
   const [datesOpen, setDatesOpen] = useState(false);
+  // Chỉ hiện vài công việc đầu để lịch sử không chiếm cả trang; khi đang lọc thì hiện hết.
+  const [showAll, setShowAll] = useState(false);
+  const collapsed = !!limit && !filtered && !showAll && groups.length > limit;
+  const shown = collapsed ? groups.slice(0, limit) : groups;
   const total = query.data?.length ?? 0;
   return (
     <div>
@@ -87,7 +91,7 @@ export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: 
         </p>
       ) : (
         <ul className="mt-2">
-          {groups.map(([title, items]) => {
+          {shown.map(([title, items]) => {
             const open = openTitle === title || (groups.length === 1 && openTitle === null);
             const best = Math.max(...items.map((i) => i.score ?? -1));
             return (
@@ -134,6 +138,11 @@ export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: 
             );
           })}
         </ul>
+      )}
+      {!!limit && !filtered && groups.length > limit && (
+        <button type="button" onClick={() => setShowAll((o) => !o)} aria-expanded={showAll} className="mt-3 cursor-pointer border-b border-current pb-px text-[13px] text-ink transition-colors hover:text-brand">
+          {showAll ? (vi ? 'Thu gọn' : 'Show less') : vi ? `Xem tất cả ${groups.length} công việc` : `Show all ${groups.length} jobs`}
+        </button>
       )}
     </div>
   );

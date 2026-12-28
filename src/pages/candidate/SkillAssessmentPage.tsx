@@ -602,13 +602,8 @@ const flowCopy = {
     goalIntro: 'Hệ thống đối chiếu JD với CV của bạn, cho biết kỹ năng nào đã có và còn thiếu. Bài kiểm tra ở bước sau dựa trên kết quả này.',
     assess: 'Đánh giá kỹ năng',
     assessHint: 'Đối chiếu JD với CV đã chọn. Bước này chưa tạo bài kiểm tra.',
-    willGo: 'Bạn sẽ đi qua',
-    willGoItems: [
-      ['Kết quả đánh giá', 'Kỹ năng đã có và còn thiếu so với JD'],
-      ['Bài kiểm tra', 'Trắc nghiệm, 1 phút 30 giây mỗi câu'],
-      ['Kết quả bài kiểm tra', `Điểm từng kỹ năng, ngưỡng đạt ${SKILL_PASS_SCORE}`],
-      ['Lộ trình học', 'Chỉ gồm kỹ năng còn yếu'],
-    ],
+    recent: 'Gần đây',
+    savedEmpty: 'Chưa có lộ trình nào. Chọn “Dán JD trực tiếp” ở trên để tạo lộ trình cho công việc chưa có trong hệ thống.',
     changeJob: 'Đổi công việc',
     resultA: 'Kết quả đánh giá kỹ năng.',
     pastedJd: 'JD đã dán',
@@ -646,13 +641,8 @@ const flowCopy = {
     goalIntro: 'We compare the JD with your CV and show which skills you have and which are missing. The assessment in a later step builds on this result.',
     assess: 'Assess skills',
     assessHint: 'Compares the JD with the selected CV. No assessment is created yet.',
-    willGo: 'You will go through',
-    willGoItems: [
-      ['Skill result', 'Skills you have and miss for this JD'],
-      ['Assessment', 'Multiple choice, 90 seconds per question'],
-      ['Assessment result', `Score per skill, pass mark ${SKILL_PASS_SCORE}`],
-      ['Learning path', 'Only the weak skills'],
-    ],
+    recent: 'Recent',
+    savedEmpty: 'No saved paths yet. Use “Paste a JD” above to build a path for a job that is not listed.',
     changeJob: 'Change job',
     resultA: 'Skill assessment result.',
     pastedJd: 'Pasted JD',
@@ -972,9 +962,11 @@ export default function SkillAssessmentPage() {
   const goalView = (
     <>
       <PageHead a={fc.goalA} b={fc.goalB} />
-      <p className="mt-4 max-w-[39rem] text-[15px] leading-7 text-slate-600">{fc.goalIntro}</p>
-      <div className="mt-[clamp(2rem,4vw,3rem)] grid gap-x-[clamp(2rem,4vw,3.5rem)] gap-y-12 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,19rem)]">
-        <section className="min-w-0">
+      <p className="mt-4 max-w-[40rem] text-[15px] leading-7 text-slate-600">{fc.goalIntro}</p>
+
+      {/* Biểu mẫu chọn mục tiêu: một khối liền, phân bằng đường kẻ, không dùng thẻ. */}
+      <section aria-label={c.jobTitle} className="mt-[clamp(2rem,4vw,2.75rem)] border-t border-ink pt-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <div role="tablist" aria-label={isVietnamese ? 'Nguồn JD' : 'JD source'} className="inline-flex rounded-full border border-border bg-white p-1">
             {[
               { value: false, label: isVietnamese ? 'Tìm công việc' : 'Search jobs' },
@@ -997,18 +989,22 @@ export default function SkillAssessmentPage() {
             ))}
           </div>
           {pastedMode && (
-            <>
-              <p className="mt-2 text-[12px] text-slate-500">
-                {isVietnamese ? 'Chưa có tin trong hệ thống? Dán nội dung JD từ TopCV, ITviec, LinkedIn… vào đây.' : 'Job not in the catalogue? Paste the JD from TopCV, ITviec, LinkedIn…'}
-              </p>
-              <label className="mt-4 block text-[13px] text-slate-600">{isVietnamese ? 'Nội dung JD (30–50.000 ký tự)' : 'JD text (30–50,000 characters)'}
-                <textarea value={pastedJd} maxLength={50000} rows={8} disabled={busyAi} placeholder={isVietnamese ? 'Dán phần mô tả công việc và yêu cầu ứng viên…' : 'Paste the job description and requirements…'} onChange={(event) => editPastedJd(event.target.value)} className="mt-1.5 block w-full rounded-lg border border-border bg-white p-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" />
-                <span className="mt-1 block text-right text-[12px] tabular-nums text-slate-500">{pastedJd.trim().length.toLocaleString()} / 50.000</span>
-              </label>
-            </>
+            <p className="text-[12px] text-slate-500">
+              {isVietnamese ? 'Dán JD từ TopCV, ITviec, LinkedIn… khi công việc chưa có trong hệ thống.' : 'Paste a JD from TopCV, ITviec, LinkedIn… when the job is not listed.'}
+            </p>
           )}
-          <div className={`grid gap-x-4 gap-y-4 ${pastedMode ? 'pt-2' : 'pt-5'} ${!pastedMode ? 'md:grid-cols-2' : ''}`}>
-            {!pastedMode && <div className="min-w-0">
+        </div>
+
+        {pastedMode && (
+          <label className="mt-5 block text-[13px] text-slate-600">{isVietnamese ? 'Nội dung JD (30–50.000 ký tự)' : 'JD text (30–50,000 characters)'}
+            <textarea value={pastedJd} maxLength={50000} rows={7} disabled={busyAi} placeholder={isVietnamese ? 'Dán phần mô tả công việc và yêu cầu ứng viên…' : 'Paste the job description and requirements…'} onChange={(event) => editPastedJd(event.target.value)} className="mt-1.5 block w-full rounded-lg border border-border bg-white p-3 text-sm leading-6 text-ink outline-none transition-colors focus:border-ink" />
+            <span className="mt-1 block text-right text-[12px] tabular-nums text-slate-500">{pastedJd.trim().length.toLocaleString()} / 50.000</span>
+          </label>
+        )}
+
+        <div className={`grid gap-x-5 gap-y-4 ${pastedMode ? 'mt-1' : 'mt-5'} md:grid-cols-2`}>
+          {!pastedMode && (
+            <div className="min-w-0">
               <p className="text-[13px] text-slate-600">{c.jobLabel}</p>
               <div className={`mt-1.5 ${boxedPicker}`}>
                 {jobsQuery.isPending ? (
@@ -1017,96 +1013,81 @@ export default function SkillAssessmentPage() {
                   <JobPicker jobs={jobsQuery.data ?? []} selectedId={jobId} activity={activity} onSelect={selectJob} c={pickerCopy} label={c.jobLabel} />
                 )}
               </div>
-            </div>}
-            <div className={`min-w-0 ${pastedMode ? 'md:max-w-[50%] md:pr-2' : ''}`}>
-              <div className="flex items-baseline justify-between gap-3">
-                <label htmlFor="assess-cv" className="block text-[13px] text-slate-600">
-                  {c.cvLabel}
-                </label>
-                {cvsLoaded && readyCvs.length === 0 && (
-                  <Link to="/candidate/resumes" className={`${textLink} text-[12px] text-ink`}>{lc.cvManage}</Link>
-                )}
-              </div>
-              <div className="relative mt-1.5">
-                <select id="assess-cv" value={cvId} onChange={(e) => selectCv(e.target.value)} disabled={busyAi || readyCvs.length === 0} className={boxField}>
-                  {readyCvs.map((cv) => (
-                    <option key={cv.id} value={cv.id}>
-                      {cv.name}
-                    </option>
-                  ))}
-                  <option value="">{!cvsLoaded ? '…' : readyCvs.length === 0 ? lc.cvNoneReady : c.cvNone}</option>
-                </select>
-                <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500" />
-              </div>
+            </div>
+          )}
+          <div className="min-w-0">
+            <div className="flex items-baseline justify-between gap-3">
+              <label htmlFor="assess-cv" className="block text-[13px] text-slate-600">{c.cvLabel}</label>
+              {cvsLoaded && readyCvs.length === 0 && (
+                <Link to="/candidate/resumes" className={`${textLink} text-[12px] text-ink`}>{lc.cvManage}</Link>
+              )}
+            </div>
+            <div className="relative mt-1.5">
+              <select id="assess-cv" value={cvId} onChange={(e) => selectCv(e.target.value)} disabled={busyAi || readyCvs.length === 0} className={boxField}>
+                {readyCvs.map((cv) => (
+                  <option key={cv.id} value={cv.id}>{cv.name}</option>
+                ))}
+                <option value="">{!cvsLoaded ? '…' : readyCvs.length === 0 ? lc.cvNoneReady : c.cvNone}</option>
+              </select>
+              <ChevronDown size={15} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-slate-500" />
             </div>
           </div>
+        </div>
 
-          {!pastedMode && job ? (
-            <p className="mt-4 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] leading-6 text-slate-600">
-              <span>{[job.company, job.location].filter(Boolean).join(' · ')}</span>
-              <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={`${textLink} text-[13px] text-ink`}>
-                {jdOpen ? c.hideJd : c.readJd}
-              </button>
-              <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} text-[13px] text-ink`}>
-                {c.viewJob}
-              </Link>
-            </p>
-          ) : !hasAssessmentTarget ? (
-            <p className="mt-4 text-[13px] text-slate-500">{targetHint}</p>
-          ) : null}
-          {!pastedMode && jdOpen && job && (
-            <div className="mt-5 border-t border-border">
-              <JobDescription job={job} moreLabel={c.moreJd} lessLabel={c.lessJd} />
-            </div>
-          )}
-          {hasAssessmentTarget && cvsLoaded && !cvId && (
-            <div role="note" className="mt-5 border-l-2 border-warning pl-4 text-[13px] leading-6">
-              <p className="font-medium text-ink">{lc.noCvTitle}</p>
-              <p className="text-slate-600">{readyCvs.length > 0 ? lc.noCvBody : lc.noCvBodyNoCv}</p>
-            </div>
-          )}
-
-          <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-3">
-            <button type="button" onClick={goToResult} disabled={!canGoResult} className={`${primaryButton} shrink-0`}>
-              {fc.assess}
-              <ArrowRight size={15} aria-hidden="true" />
+        {!pastedMode && job && (
+          <p className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px] leading-6 text-slate-600">
+            <span>{[job.company, job.location].filter(Boolean).join(' · ')}</span>
+            <button type="button" onClick={() => setJdOpen((o) => !o)} aria-expanded={jdOpen} className={`${textLink} text-[13px] text-ink`}>
+              {jdOpen ? c.hideJd : c.readJd}
             </button>
-            <span className="text-[13px] text-slate-500">{pastedMode && cvId ? lc.pastedCvLimit : fc.assessHint}</span>
+            <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} text-[13px] text-ink`}>{c.viewJob}</Link>
+          </p>
+        )}
+        {!pastedMode && jdOpen && job && (
+          <div className="mt-4 border-t border-border">
+            <JobDescription job={job} moreLabel={c.moreJd} lessLabel={c.lessJd} />
           </div>
-        </section>
+        )}
+        {hasAssessmentTarget && cvsLoaded && !cvId && (
+          <div role="note" className="mt-5 border-l-2 border-warning pl-4 text-[13px] leading-6">
+            <p className="font-medium text-ink">{lc.noCvTitle}</p>
+            <p className="text-slate-600">{readyCvs.length > 0 ? lc.noCvBody : lc.noCvBodyNoCv}</p>
+          </div>
+        )}
 
-        <aside className={asideCls}>
-          <p className={asideHead}>{fc.willGo}</p>
-          <ol>
-            {fc.willGoItems.map(([title, sub], i) => (
-              <li key={title} className="grid grid-cols-[1.75rem_minmax(0,1fr)] border-b border-border py-3 text-[14px] leading-5">
-                <span className="text-xs tabular-nums text-slate-500">{pad2(i + 2)}</span>
-                <span>
-                  <span className="block font-medium text-ink">{title}</span>
-                  <span className="mt-0.5 block text-[13px] text-slate-600">{sub}</span>
-                </span>
-              </li>
-            ))}
-          </ol>
+        <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-6">
+          <button type="button" onClick={goToResult} disabled={!canGoResult} className={`${primaryButton} shrink-0`}>
+            {fc.assess}
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>
+          <span className="min-w-0 flex-1 text-[13px] leading-5 text-slate-500">
+            {!hasAssessmentTarget ? targetHint : pastedMode && cvId ? lc.pastedCvLimit : fc.assessHint}
+          </span>
+        </div>
+      </section>
 
-          <section id="step-history" className="mt-[clamp(2rem,4vw,2.5rem)] scroll-mt-6">
+      {/* Gần đây: lịch sử kiểm tra và lộ trình từ JD dán đặt cạnh nhau, chỉ hiện vài mục đầu. */}
+      <section aria-labelledby="recent-title" className="mt-[clamp(3rem,6vw,4.5rem)]">
+        <h2 id="recent-title" className="text-[clamp(1.25rem,2vw,1.5rem)] font-normal tracking-[-0.01em] text-ink">{fc.recent}</h2>
+        <div className="mt-5 grid gap-x-[clamp(2rem,4vw,3.5rem)] gap-y-10 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <div id="step-history" className="min-w-0 scroll-mt-6">
             <AssessmentHistory
               vi={isVietnamese}
+              limit={5}
               onOpen={(item) => {
                 setPastedMode(false);
                 navigate(`/candidate/skill-assessment/result?${new URLSearchParams({ jobId: item.jobId, cvId: item.resumeId || 'none' })}`);
               }}
             />
-          </section>
-
-          <section id="saved-pasted-paths" className="mt-[clamp(2rem,4vw,2.5rem)] scroll-mt-6">
-            <h2 className="border-b border-ink pb-2.5 text-[15px] font-medium text-ink">{isVietnamese ? 'Lộ trình đã lưu từ JD dán' : 'Saved paths from pasted JDs'}</h2>
+          </div>
+          <div id="saved-pasted-paths" className="min-w-0 scroll-mt-6">
+            <h3 className="border-b border-ink pb-2.5 text-[15px] font-medium text-ink">{isVietnamese ? 'Lộ trình đã lưu từ JD dán' : 'Saved paths from pasted JDs'}</h3>
             {savedPaths.isPending ? <Loading /> : savedPaths.isError ? <ErrorLine error={savedPaths.error} c={c} /> :
               savedPaths.data.length === 0 ? (
-                <p className="py-4 text-[13px] leading-6 text-slate-600">{lc.savedEmpty}</p>
+                <p className="py-4 text-[13px] leading-6 text-slate-600">{fc.savedEmpty}</p>
               ) : (
                 <ul>
-                  {savedPaths.data.map(({ id, assessmentId, title, createdAt }) => (
+                  {savedPaths.data.slice(0, 5).map(({ id, assessmentId, title, createdAt }) => (
                     <li key={id} className="border-b border-border py-3">
                       <Link to={`/candidate/skill-assessment/learning-path?${new URLSearchParams({ pastedSessionId: assessmentId, roadmapId: id })}`} className="block text-[14px] leading-5 text-ink transition-colors hover:text-brand">
                         {title}
@@ -1118,9 +1099,9 @@ export default function SkillAssessmentPage() {
                   ))}
                 </ul>
               )}
-          </section>
-        </aside>
-      </div>
+          </div>
+        </div>
+      </section>
     </>
   );
 
