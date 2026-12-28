@@ -87,15 +87,15 @@ export function LearningPathView({
       {path.skillStates.length > 0 && <SkillComparison states={path.skillStates} t={t} />}
 
       {path.nodes.length === 0 ? (
-        <p className="mt-6 rounded-2xl border border-border bg-white px-5 py-5 text-[15px] leading-7 text-slate-700">{c.pathEmpty}</p>
+        <p className="mt-6 border-b border-ink/15 pb-6 text-[15px] leading-7 text-slate-700">{c.pathEmpty}</p>
       ) : (
-        <div className="mt-8">
-          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-border pb-3">
-            <div className="min-w-0">
+        <div className="mt-10">
+          <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-ink/15">
+            <div className="min-w-0 pb-3">
               <h3 className="text-[16px] font-medium text-ink">{t.planTitle}</h3>
               <p className="mt-1 text-[13px] text-slate-600">{c.pathSummary(path.nodes.length, hoursLeft(path), done)}</p>
             </div>
-            <div role="tablist" className="flex shrink-0 gap-1 rounded-full border border-border bg-white p-1">
+            <div role="tablist" className="-mb-px flex shrink-0 gap-5">
               {(Object.keys(t.filters) as Filter[]).map((key) => (
                 <button
                   key={key}
@@ -103,7 +103,7 @@ export function LearningPathView({
                   role="tab"
                   aria-selected={filter === key}
                   onClick={() => setFilter(key)}
-                  className={`cursor-pointer whitespace-nowrap rounded-full px-3 py-1 text-[12px] transition-colors ${filter === key ? 'bg-ink text-white' : 'text-slate-600 hover:text-ink'}`}
+                  className={`cursor-pointer whitespace-nowrap border-b-2 pb-3 text-[13px] transition-colors ${filter === key ? 'border-ink text-ink' : 'border-transparent text-slate-600 hover:text-ink'}`}
                 >
                   {t.filters[key]}
                 </button>
@@ -113,7 +113,7 @@ export function LearningPathView({
           {visible.length === 0 ? (
             <p className="py-6 text-[13px] text-slate-500">{t.nothing[filter]}</p>
           ) : (
-            <ol className="relative">
+            <ol className="relative divide-y divide-ink/15">
               {visible.map((node) => (
                 <NodeItem
                   key={node.id}
@@ -132,8 +132,8 @@ export function LearningPathView({
       )}
 
       {path.unverifiedRequirements.length > 0 && (
-        <div className="mt-8 rounded-2xl border border-border bg-white px-5 py-4">
-          <p className="text-[13px] font-medium text-ink">{t.unverified}</p>
+        <div className="mt-10 border-t border-ink/15 pt-5">
+          <p className="text-[13px] font-medium uppercase tracking-[0.06em] text-slate-500">{t.unverified}</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] leading-6 text-slate-600">
             {path.unverifiedRequirements.map((req) => <li key={req}>{req}</li>)}
           </ul>
@@ -158,8 +158,8 @@ function SkillComparison({ states, t }: { states: SkillState[]; t: typeof viewCo
   const order: SkillState['status'][] = ['MISSING', 'NEEDS_IMPROVEMENT', 'UNVERIFIED', 'DECLARED', 'SATISFIED'];
 
   return (
-    <div className="mt-5 rounded-2xl border border-border bg-white">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3 px-5 pt-5">
+    <div className="mt-6 border-b border-ink/15">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <h3 className="text-[16px] font-medium text-ink">{t.compareTitle(states.length)}</h3>
           <p className="mt-1 max-w-xl text-[13px] leading-5 text-slate-600">{t.compareNote}</p>
@@ -174,7 +174,7 @@ function SkillComparison({ states, t }: { states: SkillState[]; t: typeof viewCo
           <ChevronDown size={14} aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
       </div>
-      <div className="flex flex-wrap gap-2 px-5 pb-5 pt-4">
+      <div className="flex flex-wrap gap-2 pb-5 pt-4">
         {order.filter((s) => counts[s]).map((s) => (
           <span key={s} className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] ${STATE_TONE[s]}`}>
             <span className="font-medium tabular-nums">{counts[s]}</span>
@@ -183,13 +183,13 @@ function SkillComparison({ states, t }: { states: SkillState[]; t: typeof viewCo
         ))}
       </div>
       {open && (
-        <div className="border-t border-border px-5 py-4">
+        <div className="border-t border-ink/15 py-4">
           {groups.map((g) => (
             <div key={g.label} className="py-2">
               <p className="text-[12px] font-medium uppercase tracking-[0.06em] text-slate-500">{g.label} · {g.items.length}</p>
               <ul className="mt-2 grid gap-x-6 sm:grid-cols-2">
                 {g.items.map((s) => (
-                  <li key={s.skill} className="flex items-center justify-between gap-3 border-b border-border py-2.5 last:border-b-0 sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0">
+                  <li key={s.skill} className="flex items-center justify-between gap-3 border-b border-ink/10 py-2.5 last:border-b-0 sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0">
                     <span className="min-w-0 truncate text-[14px] text-ink" title={s.reasoning || undefined}>{s.skill}</span>
                     <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] ${STATE_TONE[s.status]}`}>{t.state[s.status]}</span>
                   </li>
@@ -230,19 +230,19 @@ function NodeItem({
   const statusTone = done ? 'bg-brand-100 text-brand-800' : node.status === 'in_progress' ? 'bg-[#e4ecf5] text-[#3d6a99]' : 'bg-slate-100 text-slate-600';
 
   return (
-    <li className="relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-4 pt-6">
-      {!last && <span aria-hidden="true" className="absolute bottom-0 left-[1.0625rem] top-[3.75rem] w-px bg-border" />}
+    <li className="relative grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-5 py-6">
+      {!last && <span aria-hidden="true" className="absolute -bottom-px left-[1.0625rem] top-[4.5rem] w-px bg-ink/15" />}
       <span
         aria-hidden="true"
-        className={`relative z-[1] grid size-9 place-items-center rounded-full border text-[12px] tabular-nums ${done ? 'border-brand bg-brand text-white' : 'border-slate-300 bg-white text-slate-600'}`}
+        className={`relative z-[1] grid size-9 place-items-center rounded-full border text-[12px] tabular-nums ${done ? 'border-brand bg-brand text-white' : 'border-ink/25 bg-canvas text-slate-600'}`}
       >
         {done ? <Check size={15} strokeWidth={2.2} /> : pad2(index + 1)}
       </span>
-      <div className={`min-w-0 rounded-2xl border bg-white px-5 py-4 transition-colors ${done ? 'border-brand-100' : 'border-border'}`}>
+      <div className="min-w-0">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
-            <h4 className={`text-[17px] font-medium leading-snug ${done ? 'text-brand' : 'text-ink'}`}>{node.skill}</h4>
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
+            <h4 className={`text-[clamp(1.0625rem,1.2vw,1.25rem)] font-medium leading-snug ${done ? 'text-brand' : 'text-ink'}`}>{node.skill}</h4>
+            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-600">
               {node.hours > 0 && (
                 <span className="inline-flex items-center gap-1"><Clock3 size={12} aria-hidden="true" />{c.hours(node.hours)}</span>
               )}
@@ -251,10 +251,10 @@ function NodeItem({
           </div>
           <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] ${statusTone}`}>{c.status[node.status]}</span>
         </div>
-        {node.description && <p className="mt-3 max-w-[44rem] text-[14px] leading-6 text-slate-700">{node.description}</p>}
+        {node.description && <p className="mt-3 max-w-[44rem] text-[15px] leading-6 text-slate-700">{node.description}</p>}
         {after && <p className="mt-2 text-[12px] text-slate-500">{c.afterShort(after)}</p>}
 
-        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3">
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           {node.resources.length > 0 ? (
             <button
               type="button"
@@ -287,14 +287,14 @@ function NodeItem({
         </div>
 
         {open && (
-          <ul className="mt-3 grid gap-2">
+          <ul className="mt-3 divide-y divide-ink/10 border-y border-ink/10">
             {node.resources.map((r) => (
               <li key={r.id}>
                 <a
                   href={r.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group flex items-center justify-between gap-4 rounded-xl bg-canvas px-4 py-3 transition-colors hover:bg-brand-50"
+                  className="group flex items-center justify-between gap-4 py-3"
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-[14px] text-ink group-hover:text-brand">{r.title}</span>
