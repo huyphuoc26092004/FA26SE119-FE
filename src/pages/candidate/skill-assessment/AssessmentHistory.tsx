@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { listAssessmentHistory, skillTestHref, type AssessmentHistoryItem } from '../../../services/skillPathService';
 
-const field = 'block h-10 w-full rounded-lg border border-border bg-white px-3.5 text-[13px] text-ink outline-none transition-colors placeholder:text-slate-400 focus:border-ink';
+const field = 'block h-10 w-full border-0 border-b border-slate-400 bg-transparent px-0 text-[13px] text-ink outline-none transition-colors placeholder:text-slate-500 hover:border-ink focus:border-ink';
 
 const dayKey = (iso: string) => {
   const d = new Date(iso);
@@ -15,11 +15,11 @@ const dayKey = (iso: string) => {
 function reviewHref(item: AssessmentHistoryItem) {
   const params = new URLSearchParams({ assessmentSessionId: item.id, cvId: item.resumeId || 'none' });
   if (item.jobId) params.set('jobId', item.jobId);
-  return `/candidate/skill-assessment?${params}#step-2`;
+  return `/candidate/skill-assessment/test-result?${params}`;
 }
 
 /** Lịch sử bài chuẩn bị phỏng vấn: nhóm theo tiêu đề công việc, lọc theo tên và khoảng ngày. */
-export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: AssessmentHistoryItem) => void }) {
+export function AssessmentHistory({ vi, onOpen, limit }: { vi: boolean; onOpen: (item: AssessmentHistoryItem) => void; limit?: number }) {
   const query = useQuery({ queryKey: ['jdAssessments', 'history'], queryFn: listAssessmentHistory, staleTime: 30_000 });
   const [text, setText] = useState('');
   const [from, setFrom] = useState('');
@@ -43,6 +43,10 @@ export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: 
 
   const filtered = !!(text || from || to);
   const [datesOpen, setDatesOpen] = useState(false);
+  // Chỉ hiện vài công việc đầu để lịch sử không chiếm cả trang; khi đang lọc thì hiện hết.
+  const [showAll, setShowAll] = useState(false);
+  const collapsed = !!limit && !filtered && !showAll && groups.length > limit;
+  const shown = collapsed ? groups.slice(0, limit) : groups;
   const total = query.data?.length ?? 0;
   return (
     <div>
@@ -87,7 +91,7 @@ export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: 
         </p>
       ) : (
         <ul className="mt-2">
-          {groups.map(([title, items]) => {
+          {shown.map(([title, items]) => {
             const open = openTitle === title || (groups.length === 1 && openTitle === null);
             const best = Math.max(...items.map((i) => i.score ?? -1));
             return (
@@ -134,6 +138,11 @@ export function AssessmentHistory({ vi, onOpen }: { vi: boolean; onOpen: (item: 
             );
           })}
         </ul>
+      )}
+      {!!limit && !filtered && groups.length > limit && (
+        <button type="button" onClick={() => setShowAll((o) => !o)} aria-expanded={showAll} className="mt-3 cursor-pointer border-b border-current pb-px text-[13px] text-ink transition-colors hover:text-brand">
+          {showAll ? (vi ? 'Thu gọn' : 'Show less') : vi ? `Xem tất cả ${groups.length} công việc` : `Show all ${groups.length} jobs`}
+        </button>
       )}
     </div>
   );

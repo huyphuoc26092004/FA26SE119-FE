@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Check, Clock, Loader2, X } from 'lucide-react';
 import {
-  SKILL_PASS_SCORE,
   getJdAssessment,
   saveJdAssessmentAnswer,
   submitJdAssessment,
@@ -12,7 +11,7 @@ import {
 import { useTranslation } from '../../../i18n';
 import { Loading } from '../../../components/ui';
 import { SiteFooter } from '../../../components/common/SiteFooter';
-import { AssessmentResult, ErrorLine, skillPathCopy, type Copy } from '../SkillAssessmentPage';
+import { ErrorLine, skillPathCopy, type Copy } from '../SkillAssessmentPage';
 
 const copy = {
   vi: {
@@ -71,13 +70,13 @@ const outlineButton =
 
 const formatTime = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-/** Đường dẫn quay về trang đánh giá, giữ đúng công việc và CV của bài. */
-function assessmentHref(session: JdAssessment | undefined, hash = '') {
-  if (!session) return `/candidate/skill-assessment${hash}`;
+/** Đường dẫn tới một bước của luồng đánh giá, giữ đúng công việc và CV của bài. */
+function assessmentHref(session: JdAssessment | undefined, step: 'result' | 'test-result' = 'result') {
+  if (!session) return '/candidate/skill-assessment';
   const params = new URLSearchParams({ cvId: session.resumeId || 'none' });
   if (session.jobId) params.set('jobId', session.jobId);
   else params.set('pastedSessionId', session.id);
-  return `/candidate/skill-assessment?${params}${hash}`;
+  return `/candidate/skill-assessment/${step}?${params}`;
 }
 
 function TopBar({ session, t, timer }: { session?: JdAssessment; t: TestCopy; timer?: { remaining: number; total: number } }) {
@@ -350,40 +349,7 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
   );
 }
 
-function ResultView({ session, c, t, vi }: { session: JdAssessment; c: Copy; t: TestCopy; vi: boolean }) {
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const passed = session.score >= SKILL_PASS_SCORE;
-  return (
-    <>
-      <TopBar session={session} t={t} />
-      <main className="mx-auto w-full max-w-[60rem] flex-1 px-4 pb-16 pt-[clamp(2rem,5vw,3.5rem)] sm:px-8">
-        <h1 className="text-[clamp(1.75rem,3vw,2.5rem)] font-normal leading-[1.2] tracking-[-0.02em] text-ink">
-          {passed ? c.passedLine : c.missingPoints(SKILL_PASS_SCORE - session.score)}.
-        </h1>
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-b border-ink pb-6">
-          <Link to={assessmentHref(session, '#step-3')} className={actionButton}>
-            {t.buildPath}
-            <ArrowRight size={15} aria-hidden="true" />
-          </Link>
-          <Link to={assessmentHref(session, '#step-2')} className={outlineButton}>
-            {t.back}
-          </Link>
-          <button
-            type="button"
-            onClick={() => setReviewOpen((o) => !o)}
-            aria-expanded={reviewOpen}
-            className="ml-auto border-b border-current pb-px text-sm text-brand transition-colors hover:text-ink cursor-pointer"
-          >
-            {reviewOpen ? c.hideReview : c.review}
-          </button>
-        </div>
-        <AssessmentResult session={session} c={c} vi={vi} reviewOpen={reviewOpen} />
-      </main>
-    </>
-  );
-}
-
-/** Trang làm bài đánh giá kỹ năng, tách khỏi trang chính để tập trung; sau khi nộp hiện kết quả ngay tại đây. */
+/** Trang làm bài đánh giá kỹ năng (bước 03), tách khỏi trang chính để tập trung; nộp xong chuyển sang trang kết quả bài kiểm tra. */
 export default function SkillTestPage() {
   const { sessionId = '' } = useParams();
   const { isVietnamese } = useTranslation();
@@ -404,7 +370,7 @@ export default function SkillTestPage() {
       queryClient.invalidateQueries({ queryKey: ['profile'] });
       // Nộp bài làm lộ trình cũ hết hiệu lực ở backend.
       queryClient.invalidateQueries({ queryKey: ['learningPath'] });
-      navigate(assessmentHref(data, '#step-2'), { replace: true });
+      navigate(assessmentHref(data, 'test-result'), { replace: true });
     },
   });
   const { mutate: submitMutate } = submit;
@@ -430,7 +396,8 @@ export default function SkillTestPage() {
           </div>
         </>
       ) : session.status === 'completed' ? (
-        <ResultView key={`r-${session.id}`} session={session} c={c} t={t} vi={isVietnamese} />
+        // Bài đã nộp: kết quả nằm ở trang riêng của bước 04.
+        <Navigate to={assessmentHref(session, 'test-result')} replace />
       ) : (
         <TestRunner key={session.id} session={session} c={c} t={t} onSubmit={onSubmit} submitting={submit.isPending} submitError={submit.error} />
       )}
