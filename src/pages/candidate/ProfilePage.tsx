@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, SelectHTMLAttributes } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, Plus, Save, X } from 'lucide-react';
+import { Check, ChevronDown, X } from 'lucide-react';
 import { getCandidateProfile, updateCandidateProfile, getResumes } from '../../services/candidateService';
 import type { CandidateProfile, SkillItem } from '../../types/domain';
-import { Button, ErrorState, Input, inputClassName, Loading } from '../../components/ui';
+import { ErrorState, Loading } from '../../components/ui';
 import { LocationAutocomplete } from '../../components/common/LocationAutocomplete';
 import { ACCOUNT_PATH } from '../../services/cvIdentity';
 import { useTranslation } from '../../i18n';
@@ -132,6 +132,30 @@ const copy = {
     locationPlaceholder: 'Ví dụ: Hồ Chí Minh, Việt Nam',
     customLocationPlaceholder: 'Thêm địa điểm khác (VD: Cần Thơ, Singapore...)',
     careerFieldPlaceholder: 'Ví dụ: Công nghệ phần mềm / Fintech & AI Platform',
+    editCrumb: 'Chỉnh sửa',
+    editHeading: 'Chỉnh sửa hồ sơ.',
+    editTagline: 'Càng đủ, gợi ý càng chính xác.',
+    personalTitle: 'Thông tin cá nhân',
+    personalEditNote: 'Hiển thị cho nhà tuyển dụng và dùng trong các bản CV tạo tự động.',
+    identityEditNote:
+      'Tên, ngày sinh, số điện thoại và email trên CV dùng chung cho mọi CV. Lưu thay đổi ở đây trước khi',
+    identityEditLink: 'sửa ở trang Tài khoản',
+    birthPrefix: 'Sinh ngày',
+    bioEditPlaceholder: 'Kinh nghiệm, thế mạnh và điều bạn quan tâm trong công nghệ',
+    preferencesTitle: 'Mục tiêu & nguyện vọng',
+    preferencesShortNote: 'AI dựa vào phần này để đề xuất công việc.',
+    goalEditPlaceholder: 'Định hướng của bạn trong 1–3 năm tới',
+    unit: 'Đơn vị',
+    otherLocation: 'Địa điểm khác',
+    skillsSectionTitle: 'Kỹ năng & chuyên môn',
+    skillsShortNote: 'Mức thành thạo giúp đối sánh với yêu cầu tuyển dụng.',
+    technicalSkills: 'Kỹ năng chuyên môn',
+    addSkillPlaceholder: 'Thêm kỹ năng',
+    addSoftPlaceholder: 'Thêm kỹ năng mềm',
+    suggest: 'Gợi ý',
+    linksNote: 'Mạng xã hội và portfolio.',
+    requiredNote: 'Mục có dấu * là bắt buộc.',
+    saveError: 'Chưa lưu được thay đổi. Vui lòng thử lại.',
   },
   en: {
     pageLabel: 'Career profile',
@@ -215,67 +239,127 @@ const copy = {
     locationPlaceholder: 'e.g. Ho Chi Minh City, Vietnam',
     customLocationPlaceholder: 'Add another location (e.g. Can Tho, Singapore...)',
     careerFieldPlaceholder: 'e.g. Software / Fintech & AI Platform',
+    editCrumb: 'Edit',
+    editHeading: 'Edit profile.',
+    editTagline: 'The fuller it is, the better the matches.',
+    personalTitle: 'Personal information',
+    personalEditNote: 'Shown to recruiters and used in automatically generated CVs.',
+    identityEditNote:
+      'Your name, date of birth, phone number and email are shared by all your CVs. Save your changes here before you',
+    identityEditLink: 'edit them on the Account page',
+    birthPrefix: 'Born',
+    bioEditPlaceholder: 'Your experience, strengths and what interests you in tech',
+    preferencesTitle: 'Goals & preferences',
+    preferencesShortNote: 'AI uses this section to recommend jobs.',
+    goalEditPlaceholder: 'Where you want to be in the next 1–3 years',
+    unit: 'Unit',
+    otherLocation: 'Other location',
+    skillsSectionTitle: 'Skills & expertise',
+    skillsShortNote: 'Proficiency helps match you against job requirements.',
+    technicalSkills: 'Technical skills',
+    addSkillPlaceholder: 'Add a skill',
+    addSoftPlaceholder: 'Add a soft skill',
+    suggest: 'Suggested',
+    linksNote: 'Social profiles and portfolio.',
+    requiredNote: 'Fields marked * are required.',
+    saveError: 'Your changes were not saved. Please try again.',
   },
 };
 
-const textLink =
-  'inline-flex items-center gap-1 border-b border-current pb-px text-sm transition-colors duration-150 hover:text-brand cursor-pointer';
+type SkillLevelName = NonNullable<SkillItem['level']>;
 
-const fieldControl =
-  'w-full rounded-control border border-slate-300 bg-surface px-3.5 py-2.5 text-sm text-ink outline-none transition-colors duration-150 placeholder:text-slate-500 focus-visible:border-brand';
+/** Ô nhập kiểu gạch chân như mockup: không viền hộp, chỉ một vạch dưới. */
+const lineControl =
+  'w-full rounded-none border-0 border-b border-slate-300 bg-transparent px-0 py-2 text-[15px] text-ink outline-none transition-colors duration-150 placeholder:text-slate-500 focus:border-brand';
 
-const chip = (active: boolean) =>
-  `rounded-full border px-3 py-1 text-xs transition-colors duration-150 cursor-pointer ${
+const addButton =
+  'shrink-0 pb-2 text-sm font-medium text-brand transition-colors duration-150 hover:text-ink cursor-pointer';
+
+const locationChip = (active: boolean) =>
+  `rounded-full border px-3.5 py-1.5 text-[13px] transition-colors duration-150 cursor-pointer ${
     active
-      ? 'border-ink bg-ink text-white'
+      ? 'border-brand-200 bg-brand-100/70 text-brand'
       : 'border-slate-300 text-slate-700 hover:border-ink hover:text-ink'
   }`;
 
-const suggestion = (taken: boolean) =>
-  `rounded-full border px-2.5 py-1 text-xs transition-colors duration-150 ${
-    taken
-      ? 'border-transparent text-slate-400 line-through cursor-default'
-      : 'border-slate-300 text-slate-700 hover:border-brand hover:text-brand cursor-pointer'
-  }`;
-
-/** Numbered section heading with a dark rule underneath. */
-function SectionHead({
-  index,
+/** Mục của form sửa: tiêu đề nhỏ + ghi chú, các mục ngăn bằng một vạch mảnh. */
+function EditSection({
+  id,
   title,
   note,
-  action,
+  children,
 }: {
-  index: string;
+  id: string;
   title: string;
   note?: string;
-  action?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <div className="border-b border-ink pb-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-        <h2 className="flex items-baseline gap-3 text-[clamp(1.375rem,2.2vw,1.75rem)] font-normal tracking-[-0.01em] text-ink">
-          <span className="text-xs tabular-nums tracking-normal text-slate-500">{index}</span>
-          {title}
-        </h2>
-        {action}
-      </div>
-      {note && <p className="mt-2 max-w-2xl text-[13px] leading-6 text-slate-600">{note}</p>}
+    <section
+      id={`profile-edit-${id}`}
+      className="scroll-mt-6 border-t border-border py-[clamp(1.75rem,3.5vw,2.25rem)] first:border-t-0 first:pt-0"
+    >
+      <h2 className="text-[17px] font-medium tracking-[-0.01em] text-ink">{title}</h2>
+      {note && <p className="mt-1 text-[13px] text-slate-500">{note}</p>}
+      <div className="mt-6 space-y-6">{children}</div>
+    </section>
+  );
+}
+
+function EditField({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <label htmlFor={htmlFor} className="block text-[13px] text-slate-500">
+        {label}
+      </label>
+      <div className="mt-1">{children}</div>
     </div>
   );
 }
 
-/** Label / value row separated by a thin divider; stacks on small screens. */
-function Row({ label, children, htmlFor }: { label: string; children: ReactNode; htmlFor?: string }) {
+function LineSelect({
+  value,
+  onChange,
+  children,
+  ...rest
+}: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'onChange'> & {
+  value: string;
+  onChange: (value: string) => void;
+}) {
   return (
-    <div className="grid gap-1.5 border-b border-border py-4 sm:grid-cols-[minmax(8rem,13rem)_1fr] sm:gap-8">
-      {htmlFor ? (
-        <label htmlFor={htmlFor} className="pt-0.5 text-[13px] text-slate-600 sm:pt-2.5">
-          {label}
-        </label>
-      ) : (
-        <p className="pt-0.5 text-[13px] text-slate-600">{label}</p>
-      )}
-      <div className="min-w-0 text-[15px] leading-7 text-ink">{children}</div>
+    <div className="relative">
+      <select
+        {...rest}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${lineControl} appearance-none pl-0.5 pr-7 cursor-pointer`}
+      >
+        {children}
+      </select>
+      <ChevronDown
+        size={14}
+        aria-hidden="true"
+        className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-slate-500"
+      />
+    </div>
+  );
+}
+
+function SuggestionRow({ label, items, onPick }: { label: string; items: string[]; onPick: (item: string) => void }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 text-[13px]">
+      <span className="text-slate-500">{label}</span>
+      {items.map((item) => (
+        <button
+          key={item}
+          type="button"
+          onClick={() => onPick(item)}
+          className="text-brand transition-colors duration-150 hover:text-ink cursor-pointer"
+        >
+          + {item}
+        </button>
+      ))}
     </div>
   );
 }
@@ -357,7 +441,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   // Form states for editing
   const [formData, setFormData] = useState<Partial<CandidateProfile>>({});
   const [newSkillName, setNewSkillName] = useState('');
-  const [newSkillLevel, setNewSkillLevel] = useState<'Expert' | 'Advanced' | 'Intermediate' | 'Beginner'>('Advanced');
+  const [newSkillLevel, setNewSkillLevel] = useState<SkillLevelName>('Advanced');
   const newSkillRubric = levelInfo(levelFromItem(newSkillLevel));
   const [newSoftSkill, setNewSoftSkill] = useState('');
   const [newLocationInput, setNewLocationInput] = useState('');
@@ -417,7 +501,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     updateMutation.mutate(formData);
   };
 
-  const handleAddSkill = (skillToAdd?: string, levelToAdd?: 'Expert' | 'Advanced' | 'Intermediate' | 'Beginner') => {
+  const handleAddSkill = (skillToAdd?: string, levelToAdd?: SkillLevelName) => {
     const name = (skillToAdd || newSkillName).trim();
     const level = levelToAdd || newSkillLevel;
     if (!name) return;
@@ -438,6 +522,18 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
       }));
     }
     setNewSkillName('');
+  };
+
+  // Đổi mức của một kỹ năng ngay trong danh sách, giữ nguyên thứ tự.
+  const handleChangeSkillLevel = (name: string, level: SkillLevelName) => {
+    const currentDetailed = formData.detailedSkills || profile?.detailedSkills || [];
+    const exists = currentDetailed.some((s) => s.name === name);
+    setFormData((prev) => ({
+      ...prev,
+      detailedSkills: exists
+        ? currentDetailed.map((s) => (s.name === name ? { ...s, level } : s))
+        : [...currentDetailed, { name, level, category: 'technical' }],
+    }));
   };
 
   const handleRemoveSkill = (skillToRemove: string) => {
@@ -507,19 +603,6 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
     return <ErrorState />;
   }
 
-  // Proficiency shown as coloured text instead of a badge
-  const getLevelTextClass = (level?: string) => {
-    switch (level) {
-      case 'Expert':
-      case 'Advanced':
-        return 'text-brand';
-      case 'Intermediate':
-        return 'text-warning';
-      default:
-        return 'text-slate-500';
-    }
-  };
-
   const formatLevelName = (level?: string) => {
     switch (level) {
       case 'Expert': return `L4 · ${t('profile.levelExpert')}`;
@@ -569,24 +652,13 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   };
 
   // Nguồn duy nhất là trang Tài khoản, nên ở form sửa chỉ hiển thị.
-  const identityRows = (
-    <>
-      <div className="border-b border-border py-4 text-[13px] leading-6 text-slate-600">
-        <p className="max-w-2xl">{c.identityNote}</p>
-        <p>{c.identitySaveReminder}</p>
-        <Link to={ACCOUNT_PATH} className={`${textLink} mt-1 text-brand`}>
-          {c.identityLink}
-        </Link>
-      </div>
-      <Row label={t('profile.fullName')}>{profile.name || '—'}</Row>
-      <Row label={c.dateOfBirth}>
-        {profile.dateOfBirth ? profile.dateOfBirth.split('-').reverse().join('/') : '—'}
-      </Row>
-      <Row label={t('profile.phoneLabel')}>{profile.phone || '—'}</Row>
-      <Row label={c.contactEmail}>{profile.contactEmail || '—'}</Row>
-      <Row label={c.email}>{profile.email || '—'}</Row>
-    </>
-  );
+  const identityLine = [
+    profile.dateOfBirth ? `${c.birthPrefix} ${profile.dateOfBirth.split('-').reverse().join('/')}` : '',
+    profile.phone,
+    profile.contactEmail || profile.email,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const headlineParts = profile.headline.split(' · ').filter(Boolean);
   const role = headlineParts[0] || profile.targetPosition;
@@ -646,9 +718,9 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const matchingReady = Boolean(profile.targetPosition) && profile.skills.length > 0;
 
   const editAnchors = [
-    { id: 'personal', label: t('profile.tabPersonal') },
-    { id: 'preferences', label: t('profile.tabPreferences') },
-    { id: 'skills', label: t('profile.tabSkills') },
+    { id: 'personal', label: c.personalTitle },
+    { id: 'preferences', label: c.preferencesTitle },
+    { id: 'skills', label: c.skillsSectionTitle },
     { id: 'links', label: c.links },
   ] as const;
 
@@ -656,30 +728,31 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
   const currentDetailed = formData.detailedSkills || profile.detailedSkills || [];
   const currentSoft = formData.softSkills || profile.softSkills || [];
   const currentLocations = formData.preferredLocations || profile.preferredLocations || [];
+  const salaryAmount =
+    'expectedSalaryAmount' in formData ? formData.expectedSalaryAmount : profile.expectedSalaryAmount;
 
   return (
-    <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
+    <div className={`w-full pb-[clamp(2rem,5vw,4rem)] ${isEditing ? 'max-w-[48rem]' : 'max-w-[min(100%,84rem)]'}`}>
       {isEditing ? (
         <header>
-          <p className="text-sm text-brand">{c.editLabel}</p>
-          <h1 className="mt-[clamp(1.25rem,3vw,2rem)] text-[clamp(2rem,4.2vw,3.5rem)] font-normal leading-[1.08] tracking-[-0.03em] text-ink">
-            {t('profile.editTitle')}
+          <nav aria-label="breadcrumb" className="text-[13px] text-slate-500">
+            <button type="button" onClick={cancelEditing} className="transition-colors hover:text-ink cursor-pointer">
+              {c.pageLabel}
+            </button>
+            <span aria-hidden="true"> / </span>
+            <span className="text-slate-600">{c.editCrumb}</span>
+          </nav>
+          <h1 className="mt-[clamp(1.25rem,3vw,1.75rem)] text-[clamp(2rem,4.4vw,3.25rem)] font-medium leading-[1.14] tracking-[-0.03em] text-ink">
+            {c.editHeading}
+            <span className="block text-slate-500">{c.editTagline}</span>
           </h1>
-          <p className="mt-4 max-w-2xl text-[15px] leading-7 text-slate-600">{t('profile.editSubtitle')}</p>
-          <div className="mt-6 flex flex-wrap items-center gap-3">
-            <Button type="button" variant="secondary" onClick={cancelEditing}>
-              <ArrowLeft size={16} />
-              {t('profile.cancel')}
-            </Button>
-            <Button type="button" variant="primary" onClick={handleSave} disabled={updateMutation.isPending}>
-              <Save size={16} />
-              {updateMutation.isPending ? t('profile.saving') : t('profile.saveChanges')}
-            </Button>
-          </div>
 
-          {/* Anchor links */}
-          <nav className="mt-[clamp(1.75rem,3.5vw,2.5rem)] flex flex-wrap gap-x-5 gap-y-3" aria-label={c.pageLabel}>
-            {editAnchors.map((anchor) => (
+          {/* Bốn mục của form, bấm để cuộn tới */}
+          <nav
+            className="mt-[clamp(1.75rem,3.5vw,2.25rem)] grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4"
+            aria-label={c.editLabel}
+          >
+            {editAnchors.map((anchor, index) => (
               <button
                 key={anchor.id}
                 type="button"
@@ -687,9 +760,14 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                   setActiveTab(anchor.id);
                   scrollToSection(`profile-edit-${anchor.id}`);
                 }}
-                className={`${textLink} ${activeTab === anchor.id ? 'text-brand' : 'text-ink'}`}
+                aria-current={activeTab === anchor.id ? 'true' : undefined}
+                className={`border-t-2 pt-2.5 text-left text-[13px] transition-colors duration-150 cursor-pointer ${
+                  activeTab === anchor.id
+                    ? 'border-brand font-medium text-ink'
+                    : 'border-brand/70 text-slate-700 hover:border-brand hover:text-ink'
+                }`}
               >
-                {anchor.label}
+                {String(index + 1).padStart(2, '0')} {anchor.label}
               </button>
             ))}
           </nav>
@@ -970,73 +1048,81 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
       {/* EDIT PROFILE MODE */}
       {isEditing && (
         <form onSubmit={handleSave} className="animate-fade-in">
-          <div className="space-y-[clamp(3rem,6vw,4.5rem)] pt-[clamp(3rem,6vw,4.5rem)]">
+          <div className="mt-[clamp(2rem,4vw,2.75rem)]">
             {/* 01 Personal info */}
-            <section id="profile-edit-personal" className="scroll-mt-6">
-              <SectionHead index="01" title={t('profile.tabPersonal')} note={c.personalNote} />
-              {identityRows}
-              <Row label={`${c.headline} *`} htmlFor="pf-headline">
-                <Input
+            <EditSection id="personal" title={c.personalTitle} note={c.personalEditNote}>
+              <div>
+                <p className="text-[17px] font-medium text-ink">{profile.name || '—'}</p>
+                <p className="mt-1 text-sm text-slate-700">{identityLine || '—'}</p>
+                <p className="mt-2 text-[13px] leading-5 text-slate-500">
+                  {c.identityEditNote}{' '}
+                  <Link
+                    to={ACCOUNT_PATH}
+                    className="text-brand underline underline-offset-2 transition-colors hover:text-ink"
+                  >
+                    {c.identityEditLink}
+                  </Link>
+                  .
+                </p>
+              </div>
+              <EditField label={`${c.headline} *`} htmlFor="pf-headline">
+                <input
                   id="pf-headline"
                   required
                   value={formData.headline ?? profile.headline}
                   onChange={(e) => setFormData((prev) => ({ ...prev, headline: e.target.value }))}
                   placeholder={t('profile.headlinePlaceholder')}
+                  className={lineControl}
                 />
-              </Row>
-              <Row label={c.location} htmlFor="pf-location">
+              </EditField>
+              <EditField label={c.location} htmlFor="pf-location">
                 <LocationAutocomplete
                   id="pf-location"
                   value={formData.location ?? profile.location ?? ''}
                   onChange={(location) => setFormData((prev) => ({ ...prev, location }))}
                   placeholder={c.locationPlaceholder}
-                  className={inputClassName}
+                  className={lineControl}
                 />
-              </Row>
-              <Row label={c.bio} htmlFor="pf-bio">
+              </EditField>
+              <EditField label={c.bio} htmlFor="pf-bio">
                 <textarea
                   id="pf-bio"
-                  rows={4}
+                  rows={3}
                   value={formData.bio ?? profile.bio ?? ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, bio: e.target.value }))}
-                  placeholder={t('profile.bioPlaceholder')}
-                  className={`${fieldControl} leading-6`}
+                  placeholder={c.bioEditPlaceholder}
+                  className={`${lineControl} resize-y leading-6`}
                 />
-              </Row>
-            </section>
+              </EditField>
+            </EditSection>
 
             {/* 02 Goals & preferences */}
-            <section id="profile-edit-preferences" className="scroll-mt-6">
-              <SectionHead index="02" title={t('profile.tabPreferences')} note={c.preferencesEditNote} />
-              <Row label={t('profile.careerGoal')} htmlFor="pf-goal">
+            <EditSection id="preferences" title={c.preferencesTitle} note={c.preferencesShortNote}>
+              <EditField label={t('profile.careerGoal')} htmlFor="pf-goal">
                 <textarea
                   id="pf-goal"
-                  rows={3}
+                  rows={2}
                   value={formData.careerGoal ?? profile.careerGoal ?? ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, careerGoal: e.target.value }))}
-                  placeholder={t('profile.careerObjectivePlaceholder')}
-                  className={`${fieldControl} leading-6`}
+                  placeholder={c.goalEditPlaceholder}
+                  className={`${lineControl} resize-y leading-6`}
                 />
-              </Row>
-              <Row label={`${t('profile.targetPosition')} *`} htmlFor="pf-target">
-                <Input
+              </EditField>
+              <EditField label={`${t('profile.targetPosition')} *`} htmlFor="pf-target">
+                <input
                   id="pf-target"
                   required
                   value={formData.targetPosition ?? profile.targetPosition}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, targetPosition: e.target.value }))
-                  }
+                  onChange={(e) => setFormData((prev) => ({ ...prev, targetPosition: e.target.value }))}
                   placeholder={t('profile.targetRolePlaceholder')}
+                  className={lineControl}
                 />
-              </Row>
-              <Row label={`${c.level} *`} htmlFor="pf-level">
-                <select
+              </EditField>
+              <EditField label={`${c.level} *`} htmlFor="pf-level">
+                <LineSelect
                   id="pf-level"
                   value={formData.experienceLevel ?? profile.experienceLevel}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, experienceLevel: e.target.value }))
-                  }
-                  className={fieldControl}
+                  onChange={(value) => setFormData((prev) => ({ ...prev, experienceLevel: value }))}
                 >
                   <option value="Entry-level (0-1 năm)">Fresher / Entry-level (0 - 1 năm)</option>
                   <option value="Junior (1-2 năm)">Junior Level (1 - 2 năm)</option>
@@ -1044,64 +1130,83 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                   <option value="Senior Level (4+ years)">Senior Level (4+ năm kinh nghiệm)</option>
                   <option value="Lead / Principal (6+ years)">Tech Lead / Principal (6+ năm)</option>
                   <option value="Engineering Manager">Engineering Manager / Director</option>
-                </select>
-              </Row>
-              <Row label={t('profile.expectedSalary')} htmlFor="pf-expected-salary">
-                <div className="grid gap-3 sm:grid-cols-2 sm:items-end">
-                  <Input
+                </LineSelect>
+              </EditField>
+              <div className="grid grid-cols-[1fr_6.5rem] gap-x-[clamp(1rem,2vw,1.5rem)] sm:grid-cols-[1fr_8rem]">
+                <EditField label={t('profile.expectedSalary')} htmlFor="pf-expected-salary">
+                  <input
                     id="pf-expected-salary"
-                    type="number"
-                    min={0}
-                    step="any"
-                    value={('expectedSalaryAmount' in formData
-                      ? formData.expectedSalaryAmount
-                      : profile.expectedSalaryAmount) ?? ''}
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={salaryAmount ? salaryAmount.toLocaleString('vi-VN') : ''}
                     onChange={(e) => {
-                      const amount = e.target.valueAsNumber;
+                      const amount = Number(e.target.value.replace(/\D/g, ''));
                       setFormData((prev) => ({
                         ...prev,
                         expectedSalaryAmount: amount > 0 ? amount : undefined,
                       }));
                     }}
+                    placeholder="0"
+                    className={`${lineControl} tabular-nums`}
                   />
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-slate-600">{t('profile.salaryUnit')}</span>
-                    <select
-                      value={formData.salaryCurrency ?? profile.salaryCurrency ?? 'VND'}
-                      onChange={(e) =>
-                        setFormData((prev) => ({
-                          ...prev,
-                          salaryCurrency: e.target.value,
-                        }))
-                      }
-                      className={fieldControl}
-                    >
-                      <option value="VND">VNĐ (Việt Nam Đồng)</option>
-                      <option value="USD">USD (Đô la Mỹ)</option>
-                      <option value="EUR">EUR (Euro)</option>
-                    </select>
-                  </label>
-                </div>
-              </Row>
-              <Row label={t('profile.employmentType')} htmlFor="pf-employment">
-                <select
+                </EditField>
+                <EditField label={c.unit} htmlFor="pf-salary-currency">
+                  <LineSelect
+                    id="pf-salary-currency"
+                    value={formData.salaryCurrency ?? profile.salaryCurrency ?? 'VND'}
+                    onChange={(value) => setFormData((prev) => ({ ...prev, salaryCurrency: value }))}
+                  >
+                    <option value="VND">VNĐ</option>
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                  </LineSelect>
+                </EditField>
+              </div>
+              <EditField label={t('profile.employmentType')} htmlFor="pf-employment">
+                <LineSelect
                   id="pf-employment"
                   value={formData.employmentType ?? profile.employmentType ?? 'Full-time / Hybrid / Remote'}
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, employmentType: e.target.value }))
-                  }
-                  className={fieldControl}
+                  onChange={(value) => setFormData((prev) => ({ ...prev, employmentType: value }))}
                 >
                   <option value="Full-time / Toàn thời gian">Full-time (Toàn thời gian)</option>
                   <option value="Full-time / Hybrid / Remote">Full-time / Hybrid / Remote (Linh hoạt)</option>
                   <option value="Remote Only / Làm việc từ xa">Remote Only (100% Từ xa)</option>
                   <option value="Part-time / Bán thời gian">Part-time (Bán thời gian)</option>
                   <option value="Contract / Freelance">Contract / Freelance (Hợp đồng dự án)</option>
-                </select>
-              </Row>
-              <Row label={t('profile.preferredLocation')}>
-                <div className="flex flex-wrap gap-2">
-                  {PREFERRED_LOCATION_OPTIONS.map((loc) => {
+                </LineSelect>
+              </EditField>
+              <EditField label={t('profile.careerField')} htmlFor="pf-field">
+                <input
+                  id="pf-field"
+                  value={formData.careerField ?? profile.careerField ?? ''}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, careerField: e.target.value }))}
+                  placeholder={c.careerFieldPlaceholder}
+                  className={lineControl}
+                />
+              </EditField>
+              <EditField label={c.availability} htmlFor="pf-availability">
+                <LineSelect
+                  id="pf-availability"
+                  value={
+                    formData.availability ??
+                    profile.availability ??
+                    'Sẵn sàng trong vòng 2 tuần (2-week notice period)'
+                  }
+                  onChange={(value) => setFormData((prev) => ({ ...prev, availability: value }))}
+                >
+                  <option value="Sẵn sàng nhận việc ngay lập tức (Immediately)">Sẵn sàng ngay lập tức</option>
+                  <option value="Sẵn sàng trong vòng 2 tuần (2-week notice period)">Sẵn sàng trong vòng 2 tuần</option>
+                  <option value="Sẵn sàng trong vòng 1 tháng (1-month notice period)">Sẵn sàng trong vòng 1 tháng</option>
+                  <option value="Đang cân nhắc các cơ hội tốt (Open to offers)">Đang cân nhắc cơ hội tốt</option>
+                </LineSelect>
+              </EditField>
+              <div>
+                <p className="text-[13px] text-slate-500">{t('profile.preferredLocation')}</p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {[
+                    ...PREFERRED_LOCATION_OPTIONS,
+                    ...currentLocations.filter((loc) => !PREFERRED_LOCATION_OPTIONS.includes(loc)),
+                  ].map((loc) => {
                     const isSelected = currentLocations.includes(loc);
                     return (
                       <button
@@ -1109,86 +1214,88 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => handleToggleLocation(loc)}
-                        className={chip(isSelected)}
+                        className={locationChip(isSelected)}
                       >
-                        {isSelected ? '✓ ' : '+ '}
+                        {isSelected && '✓ '}
                         {loc}
                       </button>
                     );
                   })}
-                  {currentLocations
-                    .filter((loc) => !PREFERRED_LOCATION_OPTIONS.includes(loc))
-                    .map((loc) => (
-                      <button
-                        key={loc}
-                        type="button"
-                        aria-pressed
-                        onClick={() => handleToggleLocation(loc)}
-                        className={chip(true)}
-                      >
-                        ✓ {loc}
-                      </button>
-                    ))}
                 </div>
-                <div className="mt-3 flex max-w-md gap-2">
-                  <LocationAutocomplete
-                    aria-label={c.customLocationPlaceholder}
-                    value={newLocationInput}
-                    onChange={setNewLocationInput}
-                    onPick={handleAddCustomLocation}
-                    onEnter={() => handleAddCustomLocation()}
-                    placeholder={c.customLocationPlaceholder}
-                    className={inputClassName}
-                  />
-                  <Button type="button" variant="secondary" onClick={() => handleAddCustomLocation()}>
+                <div className="mt-3 flex items-end gap-4">
+                  <div className="min-w-0 flex-1">
+                    <LocationAutocomplete
+                      aria-label={c.otherLocation}
+                      value={newLocationInput}
+                      onChange={setNewLocationInput}
+                      onPick={handleAddCustomLocation}
+                      onEnter={() => handleAddCustomLocation()}
+                      placeholder={c.otherLocation}
+                      className={lineControl}
+                    />
+                  </div>
+                  <button type="button" onClick={() => handleAddCustomLocation()} className={addButton}>
                     {c.add}
-                  </Button>
+                  </button>
                 </div>
-              </Row>
-              <Row label={t('profile.careerField')} htmlFor="pf-field">
-                <Input
-                  id="pf-field"
-                  value={formData.careerField ?? profile.careerField ?? ''}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, careerField: e.target.value }))}
-                  placeholder={c.careerFieldPlaceholder}
-                />
-              </Row>
-              <Row label={c.availability} htmlFor="pf-availability">
-                <select
-                  id="pf-availability"
-                  value={
-                    formData.availability ??
-                    profile.availability ??
-                    'Sẵn sàng trong vòng 2 tuần (2-week notice period)'
-                  }
-                  onChange={(e) =>
-                    setFormData((prev) => ({ ...prev, availability: e.target.value }))
-                  }
-                  className={fieldControl}
-                >
-                  <option value="Sẵn sàng nhận việc ngay lập tức (Immediately)">
-                    Sẵn sàng ngay lập tức (Immediately)
-                  </option>
-                  <option value="Sẵn sàng trong vòng 2 tuần (2-week notice period)">
-                    Sẵn sàng trong vòng 2 tuần (2-week notice period)
-                  </option>
-                  <option value="Sẵn sàng trong vòng 1 tháng (1-month notice period)">
-                    Sẵn sàng trong vòng 1 tháng (1-month notice period)
-                  </option>
-                  <option value="Đang cân nhắc các cơ hội tốt (Open to offers)">
-                    Đang mở rộng cân nhắc cơ hội (Open to offers)
-                  </option>
-                </select>
-              </Row>
-            </section>
+              </div>
+            </EditSection>
 
             {/* 03 Skills */}
-            <section id="profile-edit-skills" className="scroll-mt-6">
-              <SectionHead index="03" title={t('profile.tabSkills')} note={c.skillsEditNote} />
-              <Row label={t('profile.addSkillButton')} htmlFor="pf-new-skill">
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <Input
+            <EditSection id="skills" title={c.skillsSectionTitle} note={c.skillsShortNote}>
+              <div>
+                <p className="text-[13px] text-slate-500">
+                  {c.technicalSkills} · {currentSkills.length}
+                </p>
+                {currentSkills.length > 0 && (
+                  <ul className="mt-1">
+                    {currentSkills.map((skillName) => {
+                      const level = currentDetailed.find((s) => s.name === skillName)?.level ?? 'Advanced';
+                      return (
+                        <li
+                          key={skillName}
+                          className="flex items-center justify-between gap-4 border-b border-border py-2"
+                        >
+                          <span className="min-w-0 text-[15px] font-medium text-ink">{skillName}</span>
+                          <span className="flex shrink-0 items-center gap-3">
+                            <span className="relative">
+                              <select
+                                value={level}
+                                onChange={(e) => handleChangeSkillLevel(skillName, e.target.value as SkillLevelName)}
+                                aria-label={`${t('profile.skillLevelLabel')}: ${skillName}`}
+                                className="appearance-none bg-transparent py-1 pl-2 pr-6 text-right text-[13px] text-brand outline-none cursor-pointer focus-visible:underline"
+                              >
+                                {SKILL_LEVELS.slice(1).map(({ label }) => (
+                                  <option key={label} value={label}>
+                                    {formatLevelName(label)}
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown
+                                size={13}
+                                aria-hidden="true"
+                                className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-slate-400"
+                              />
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSkill(skillName)}
+                              className="p-1 text-slate-500 transition-colors hover:text-danger cursor-pointer"
+                              title={c.removeSkill}
+                              aria-label={`${c.removeSkill}: ${skillName}`}
+                            >
+                              <X size={14} />
+                            </button>
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <div className="mt-5 grid grid-cols-[1fr_auto] items-end gap-x-4 gap-y-3 sm:grid-cols-[1fr_9.5rem_auto]">
+                  <input
                     id="pf-new-skill"
+                    aria-label={c.addSkillPlaceholder}
                     value={newSkillName}
                     onChange={(e) => setNewSkillName(e.target.value)}
                     onKeyDown={(e) => {
@@ -1197,132 +1304,53 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                         handleAddSkill();
                       }
                     }}
-                    placeholder={t('profile.addSkillPlaceholder')}
+                    placeholder={c.addSkillPlaceholder}
+                    className={`${lineControl} col-span-2 sm:col-span-1`}
                   />
-                  <select
+                  <LineSelect
                     value={newSkillLevel}
-                    onChange={(e) => setNewSkillLevel(e.target.value as typeof newSkillLevel)}
-                    className={`${fieldControl} sm:w-44`}
+                    onChange={(value) => setNewSkillLevel(value as SkillLevelName)}
                     aria-label={t('profile.skillLevelLabel')}
                     aria-describedby="pf-skill-level-note"
                   >
-                    {SKILL_LEVELS.slice(1).map(({ label }) =>
-                      <option key={label} value={label}>{formatLevelName(label)}</option>)}
-                  </select>
-                  <Button type="button" variant="primary" onClick={() => handleAddSkill()}>
-                    <Plus size={16} />
+                    {SKILL_LEVELS.slice(1).map(({ label }) => (
+                      <option key={label} value={label}>
+                        {formatLevelName(label)}
+                      </option>
+                    ))}
+                  </LineSelect>
+                  <button type="button" onClick={() => handleAddSkill()} className={addButton}>
                     {c.add}
-                  </Button>
+                  </button>
                 </div>
-                <div id="pf-skill-level-note" aria-live="polite"
-                  className="mt-3 rounded-md border border-border bg-surface px-3 py-2.5 text-sm">
-                  <p className="font-medium text-ink">{formatLevelName(newSkillLevel)}</p>
-                  <p className="mt-1 text-slate-600">{language === 'vi' ? newSkillRubric.desc : newSkillRubric.descEn}</p>
-                  <p className="mt-1 text-xs text-slate-600">
-                    <span className="font-medium">{language === 'vi' ? 'Ví dụ minh chứng' : 'Example evidence'}</span>
-                    {' · '}{language === 'vi' ? newSkillRubric.evidence : newSkillRubric.evidenceEn}
-                  </p>
-                </div>
-                <p className="mt-3 text-xs text-slate-600">{t('profile.suggestedSkills')}</p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {POPULAR_TECH_SKILLS.map((item) => {
-                    const alreadyHas = currentSkills.includes(item);
-                    return (
-                      <button
-                        key={item}
-                        type="button"
-                        disabled={alreadyHas}
-                        onClick={() => handleAddSkill(item, newSkillLevel)}
-                        className={suggestion(alreadyHas)}
-                      >
-                        + {item}
-                      </button>
-                    );
-                  })}
-                </div>
-              </Row>
-
-              <div className="border-b border-border py-4">
-                <p className="text-[13px] text-slate-600">
-                  {c.currentSkills} ({currentSkills.length})
+                <p id="pf-skill-level-note" aria-live="polite" className="mt-2.5 text-[13px] leading-5 text-slate-500">
+                  {newSkillRubric.code}: {language === 'vi' ? newSkillRubric.desc : newSkillRubric.descEn}{' '}
+                  {language === 'vi' ? 'Ví dụ minh chứng' : 'Example evidence'}:{' '}
+                  {(language === 'vi' ? newSkillRubric.evidence : newSkillRubric.evidenceEn).replace(/^\S/, (ch) =>
+                    ch.toLowerCase(),
+                  )}
                 </p>
-                <ul className="mt-1 grid sm:grid-cols-2 sm:gap-x-[clamp(2rem,4vw,3.5rem)]">
-                  {currentSkills.map((skillName) => {
-                    const detailed = currentDetailed.find((s) => s.name === skillName);
-                    return (
-                      <li
-                        key={skillName}
-                        className="flex items-center justify-between gap-4 border-b border-border py-2.5 last:border-b-0 sm:[&:nth-last-child(2):nth-child(odd)]:border-b-0"
-                      >
-                        <span className="min-w-0 text-[15px] text-ink">{skillName}</span>
-                        <span className="flex shrink-0 items-center gap-3">
-                          <span className={`text-[13px] ${getLevelTextClass(detailed?.level)}`}>
-                            {formatLevelName(detailed?.level)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveSkill(skillName)}
-                            className="p-1 text-slate-400 transition-colors hover:text-danger cursor-pointer"
-                            title={c.removeSkill}
-                            aria-label={`${c.removeSkill}: ${skillName}`}
-                          >
-                            <X size={14} />
-                          </button>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
+                <SuggestionRow
+                  label={c.suggest}
+                  items={POPULAR_TECH_SKILLS.filter((item) => !currentSkills.includes(item))}
+                  onPick={(item) => handleAddSkill(item, newSkillLevel)}
+                />
               </div>
 
-              <Row label={c.softSkills} htmlFor="pf-new-soft">
-                <div className="flex max-w-xl gap-2">
-                  <Input
-                    id="pf-new-soft"
-                    value={newSoftSkill}
-                    onChange={(e) => setNewSoftSkill(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddSoftSkill();
-                      }
-                    }}
-                    placeholder={t('profile.addSoftSkillPlaceholder')}
-                  />
-                  <Button type="button" variant="secondary" onClick={() => handleAddSoftSkill()}>
-                    <Plus size={15} />
-                    {c.add}
-                  </Button>
-                </div>
-                <p className="mt-3 text-xs text-slate-600">{t('profile.suggestedSoftSkills')}</p>
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {POPULAR_SOFT_SKILLS.map((item) => {
-                    const alreadyHas = currentSoft.includes(item);
-                    return (
-                      <button
-                        key={item}
-                        type="button"
-                        disabled={alreadyHas}
-                        onClick={() => handleAddSoftSkill(item)}
-                        className={suggestion(alreadyHas)}
-                      >
-                        + {item}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="pt-2">
+                <p className="text-[13px] text-slate-500">
+                  {c.softSkills} · {currentSoft.length}
+                </p>
                 {currentSoft.length > 0 && (
-                  <ul className="mt-4 border-t border-border">
+                  <ul className="mt-1">
                     {currentSoft.map((soft) => (
-                      <li
-                        key={soft}
-                        className="flex items-center justify-between gap-4 border-b border-border py-2.5 last:border-b-0"
-                      >
-                        <span className="min-w-0">{soft}</span>
+                      <li key={soft} className="flex items-center justify-between gap-4 border-b border-border py-2">
+                        <span className="min-w-0 text-[15px] text-ink">{soft}</span>
                         <button
                           type="button"
                           onClick={() => handleRemoveSoftSkill(soft)}
-                          className="p-1 text-slate-400 transition-colors hover:text-danger cursor-pointer"
+                          className="p-1 text-slate-500 transition-colors hover:text-danger cursor-pointer"
+                          title={c.removeSkill}
                           aria-label={`${c.removeSkill}: ${soft}`}
                         >
                           <X size={14} />
@@ -1331,52 +1359,93 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                     ))}
                   </ul>
                 )}
-              </Row>
-            </section>
+                <div className="mt-5 flex items-end gap-4">
+                  <input
+                    id="pf-new-soft"
+                    aria-label={c.addSoftPlaceholder}
+                    value={newSoftSkill}
+                    onChange={(e) => setNewSoftSkill(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddSoftSkill();
+                      }
+                    }}
+                    placeholder={c.addSoftPlaceholder}
+                    className={`${lineControl} min-w-0 flex-1`}
+                  />
+                  <button type="button" onClick={() => handleAddSoftSkill()} className={addButton}>
+                    {c.add}
+                  </button>
+                </div>
+                <SuggestionRow
+                  label={c.suggest}
+                  items={POPULAR_SOFT_SKILLS.filter((item) => !currentSoft.includes(item))}
+                  onPick={(item) => handleAddSoftSkill(item)}
+                />
+              </div>
+            </EditSection>
 
             {/* 04 Links */}
-            <section id="profile-edit-links" className="scroll-mt-6">
-              <SectionHead index="04" title={t('profile.socialLinks')} />
-              <Row label="LinkedIn" htmlFor="pf-linkedin">
-                <Input
+            <EditSection id="links" title={c.links} note={c.linksNote}>
+              <EditField label="LinkedIn" htmlFor="pf-linkedin">
+                <input
                   id="pf-linkedin"
+                  type="url"
                   value={formData.linkedin ?? profile.linkedin ?? ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, linkedin: e.target.value }))}
                   placeholder="https://linkedin.com/in/username"
+                  className={lineControl}
                 />
-              </Row>
-              <Row label="GitHub" htmlFor="pf-github">
-                <Input
+              </EditField>
+              <EditField label="GitHub" htmlFor="pf-github">
+                <input
                   id="pf-github"
+                  type="url"
                   value={formData.github ?? profile.github ?? ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, github: e.target.value }))}
                   placeholder="https://github.com/username"
+                  className={lineControl}
                 />
-              </Row>
-              <Row label="Portfolio" htmlFor="pf-website">
-                <Input
+              </EditField>
+              <EditField label="Portfolio" htmlFor="pf-website">
+                <input
                   id="pf-website"
+                  type="url"
                   value={formData.website ?? profile.website ?? ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, website: e.target.value }))}
                   placeholder="https://yourportfolio.dev"
+                  className={lineControl}
                 />
-              </Row>
-            </section>
+              </EditField>
+            </EditSection>
           </div>
 
-          {/* Sticky save bar */}
-          <div className="sticky bottom-0 z-20 mt-10 flex flex-col gap-3 border-t border-ink bg-canvas/95 py-4 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-            <span className="text-[13px] text-slate-600">{t('profile.profileCompletionNotice')}</span>
+          {/* Thanh lưu dính đáy */}
+          <div className="sticky bottom-0 z-20 mt-10 flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-ink bg-canvas/95 py-4 backdrop-blur-sm">
+            <span className="text-[13px] text-slate-600">{c.requiredNote}</span>
             <div className="flex shrink-0 items-center gap-3">
-              <Button type="button" variant="secondary" onClick={cancelEditing}>
+              <button
+                type="button"
+                onClick={cancelEditing}
+                className="inline-flex min-h-10 items-center rounded-full border border-slate-300 px-5 text-sm font-medium text-ink transition-colors duration-150 hover:border-ink cursor-pointer"
+              >
                 {t('profile.cancel')}
-              </Button>
-              <Button type="submit" variant="primary" disabled={updateMutation.isPending}>
-                <Save size={16} />
+              </button>
+              <button
+                type="submit"
+                disabled={updateMutation.isPending}
+                className="inline-flex min-h-10 items-center rounded-full bg-brand px-6 text-sm font-medium text-white transition-colors duration-150 hover:bg-brand-800 cursor-pointer disabled:pointer-events-none disabled:opacity-60"
+              >
                 {updateMutation.isPending ? t('profile.saving') : t('profile.saveChanges')}
-              </Button>
+              </button>
             </div>
           </div>
+          {updateMutation.isError && (
+            <p role="alert" className="pb-4 text-sm text-danger">
+              {c.saveError}
+            </p>
+          )}
         </form>
       )}
     </div>
