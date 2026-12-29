@@ -829,6 +829,32 @@ export default function SkillAssessmentPage() {
     questionCount: budget.configured_question_count,
     foundationQuestionCount: budget.configured_foundation_count,
   } : undefined);
+  const budgetWarnings: string[] = [];
+  if (budget && configuration) {
+    if (budget.warnings.includes('INDEPENDENT_COVERAGE_LIMITED')) {
+      budgetWarnings.push(isVietnamese
+        ? `Chưa đủ câu để hỏi trực tiếp từng kỹ năng. Đề có ${configuration.questionCount} câu, cần ít nhất ${budget.minimum_coverage_question_count} câu.`
+        : `Not enough questions to test each skill directly. The test has ${configuration.questionCount} questions and needs at least ${budget.minimum_coverage_question_count}.`);
+    }
+    if (budget.warnings.includes('PROFICIENCY_EVIDENCE_LIMITED')) {
+      budgetWarnings.push(isVietnamese
+        ? `Đề có ${configuration.questionCount} câu, ít hơn mức chuyên sâu đề xuất là ${budget.deep_assessment_question_count} câu. Một số kỹ năng có thể đã được hỏi nhưng vẫn chưa đủ bằng chứng để xác nhận trình độ.`
+        : `The test has ${configuration.questionCount} questions, below the in-depth recommendation of ${budget.deep_assessment_question_count}. Some skills may be tested without enough evidence to confirm proficiency.`);
+    }
+    if (budget.warnings.includes('PART_BUDGET_LIMITED')) {
+      const parts = [
+        { label: foundationLabel, current: configuration.foundationQuestionCount, recommended: budget.recommended_foundation_count },
+        { label: practicalLabel, current: configuration.questionCount - configuration.foundationQuestionCount, recommended: budget.recommended_practical_count },
+      ];
+      for (const { label, current, recommended } of parts) {
+        if (current < recommended) {
+          budgetWarnings.push(isVietnamese
+            ? `Phần ${label} có ${current} câu, ít hơn mức đề xuất là ${recommended} câu.`
+            : `The ${label} section has ${current} questions, below the recommendation of ${recommended}.`);
+        }
+      }
+    }
+  }
   const testQuery = useQuery({ queryKey: testKey, queryFn: () => getLatestJdAssessment(jobId, cvId), enabled: !selectedSessionId && !pastedMode && !!jobId && cvsLoaded });
   const canLoadPath = pastedMode ? !!selectedSessionId : !!jobId && cvsLoaded;
   const pathQuery = useQuery({
@@ -971,9 +997,10 @@ export default function SkillAssessmentPage() {
 
   const requestTest = () => {
     if (!budget || !configuration) return;
-    if (budget.warnings.length > 0 && !window.confirm(isVietnamese
-      ? 'Số câu hiện tại có thể thiếu bằng chứng cho một số kỹ năng. Tiếp tục tạo bài?'
-      : 'This budget may leave gaps in skill evidence. Generate the assessment?')) return;
+    if (budgetWarnings.length > 0) {
+      const confirmation = isVietnamese ? 'Bạn có muốn tiếp tục tạo bài?' : 'Generate the assessment anyway?';
+      if (!window.confirm([...budgetWarnings.map((warning) => `• ${warning}`), confirmation].join('\n\n'))) return;
+    }
     startTest.mutate();
   };
 
@@ -1253,32 +1280,20 @@ export default function SkillAssessmentPage() {
                       {isVietnamese ? 'Tối thiểu để phủ trực tiếp' : 'Minimum for direct coverage'} {budget.minimum_coverage_question_count} ·{' '}
                       {isVietnamese ? 'Đề xuất' : 'Recommended'} {budget.recommended_question_count}
                       {' '}({budget.recommended_foundation_count} {foundationLabel} / {budget.recommended_practical_count} {practicalLabel})</p>
-                    <div className="flex flex-wrap items-end gap-4">
-                      <label>{isVietnamese ? 'Tổng số câu' : 'Questions'}
-                        <input type="number" min={2} max={80} value={configuration.questionCount}
-                          className="ml-2 w-20 rounded border border-border px-2 py-1"
-                          onChange={(event) => {
-                            const questionCount = event.currentTarget.valueAsNumber;
-                            if (Number.isInteger(questionCount) && questionCount >= 2 && questionCount <= 80) {
-                              setBudgetChoice({ target: budgetTarget, config: {
-                                questionCount, foundationQuestionCount: Math.min(configuration.foundationQuestionCount, questionCount - 1),
-                              } });
-                            }
-                          }} />
-                      </label>
-                      <label>{foundationLabel}
-                        <input type="number" min={1} max={configuration.questionCount - 1} value={configuration.foundationQuestionCount}
-                          className="ml-2 w-20 rounded border border-border px-2 py-1"
-                          onChange={(event) => {
-                            const foundationQuestionCount = event.currentTarget.valueAsNumber;
-                            if (Number.isInteger(foundationQuestionCount) && foundationQuestionCount >= 1
-                              && foundationQuestionCount < configuration.questionCount) {
-                              setBudgetChoice({ target: budgetTarget, config: { ...configuration, foundationQuestionCount } });
-                            }
-                          }} />
-                      </label>
-                      <span>{practicalLabel} {configuration.questionCount - configuration.foundationQuestionCount}</span>
-                    </div>
+                    <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 tabular-nums">
+                      <div className="flex items-baseline gap-2">
+                        <dt>{isVietnamese ? 'Tổng số câu' : 'Questions'}</dt>
+                        <dd className="font-semibold">{configuration.questionCount}</dd>
+                      </div>
+                      <div className="flex items-baseline gap-2">
+                        <dt>{foundationLabel}</dt>
+                        <dd className="font-semibold">{configuration.foundationQuestionCount}</dd>
+                      </div>
+                      <div className="flex items-baseline gap-2">
+                        <dt>{practicalLabel}</dt>
+                        <dd className="font-semibold">{configuration.questionCount - configuration.foundationQuestionCount}</dd>
+                      </div>
+                    </dl>
                     <fieldset>
                       <legend className="mb-2 font-medium text-ink">
                         {isVietnamese ? 'Chế độ đánh giá' : 'Assessment mode'}
@@ -1333,10 +1348,11 @@ export default function SkillAssessmentPage() {
                         })}
                       </div>
                     </fieldset>
-                    {budget.warnings.length > 0 && <p role="status" className="text-slate-600">
-                      {isVietnamese ? 'Ngân sách hiện tại có thể không đủ độ phủ hoặc bằng chứng xếp mức.'
-                        : 'The configured budget may limit skill coverage or proficiency evidence.'}
-                    </p>}
+                    {budgetWarnings.length > 0 && (
+                      <ul role="status" className="list-disc space-y-1 pl-5 text-slate-600">
+                        {budgetWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                      </ul>
+                    )}
                   </div>
                 )}
                 {testInfo}
