@@ -16,6 +16,8 @@ import {
   setLearningNodeStatus,
   skillTestHref,
   enqueueJdAssessment,
+  getAssessmentBudget,
+  type AssessmentConfiguration,
   type JdAssessment,
   type LearningPath,
   type LearningPathNode,
@@ -385,35 +387,66 @@ export function AssessmentResult({ session, c, vi, reviewOpen }: { session: JdAs
       void queryClient.invalidateQueries({ queryKey: ['learningPath'] });
     },
   });
-  const passed = session.score >= SKILL_PASS_SCORE;
   const skills = [...session.skillScores].sort((a, b) => a.score - b.score);
+  const evidence = session.skillEvidence ?? [];
+  const evidenceLabels: Record<string, string> = vi ? {
+    NOT_ASSESSED: 'Chưa đánh giá', SUPPORTING_ONLY: 'Chỉ có bằng chứng hỗ trợ',
+    INSUFFICIENT_EVIDENCE: 'Chưa đủ bằng chứng', LIMITED_EVIDENCE: 'Bằng chứng sơ bộ',
+    SUFFICIENT_EVIDENCE: 'Có bằng chứng đánh giá', REQUIREMENT_UNKNOWN: 'JD chưa xác định level',
+    BELOW_REQUIREMENT: 'Dưới yêu cầu', MEETS_REQUIREMENT: 'Đáp ứng yêu cầu', EXCEEDS_REQUIREMENT: 'Vượt yêu cầu',
+  } : {
+    NOT_ASSESSED: 'Not assessed', SUPPORTING_ONLY: 'Supporting evidence only',
+    INSUFFICIENT_EVIDENCE: 'Insufficient evidence', LIMITED_EVIDENCE: 'Preliminary evidence',
+    SUFFICIENT_EVIDENCE: 'Evidence available', REQUIREMENT_UNKNOWN: 'JD level unspecified',
+    BELOW_REQUIREMENT: 'Below requirement', MEETS_REQUIREMENT: 'Meets requirement', EXCEEDS_REQUIREMENT: 'Exceeds requirement',
+  };
   return (
     <div className="pt-6">
+      {session.coverage && <p className="mb-4 text-sm text-slate-600">
+        {vi ? 'Phủ trực tiếp' : 'Direct coverage'} {session.coverage.direct}/{session.coverage.total} ·{' '}
+        {vi ? 'Bắt buộc' : 'Mandatory'} {session.coverage.mandatoryDirect}/{session.coverage.mandatory} ·{' '}
+        {vi ? 'Chỉ hỗ trợ' : 'Supporting only'} {session.coverage.supporting} ·{' '}
+        {vi ? 'Chưa đánh giá' : 'Unassessed'} {session.coverage.unassessed}
+      </p>}
       <div className="grid gap-x-[clamp(2rem,5vw,4.5rem)] gap-y-6 md:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
         <div>
-          <p className={`text-[clamp(3.5rem,7vw,5.25rem)] font-normal leading-none tracking-[-0.04em] tabular-nums ${passed ? 'text-brand' : 'text-danger'}`}>
+          <p className={`text-[clamp(3.5rem,7vw,5.25rem)] font-normal leading-none tracking-[-0.04em] tabular-nums text-ink`}>
             {session.score}%
           </p>
           <p className="mt-4 text-[13px] text-slate-700">
-            {c.resultLine(session.correct, session.total)} · {c.passMark}
-          </p>
-          <p className={`mt-1 text-[13px] ${passed ? 'text-brand' : 'text-danger'}`}>
-            {passed ? c.passedLine : c.missingPoints(SKILL_PASS_SCORE - session.score)}
+            {c.resultLine(session.correct, session.total)}
           </p>
           {session.submittedAt && <p className="mt-1 text-[12px] text-slate-500">{c.doneAt(formatDay(session.submittedAt, vi))}</p>}
         </div>
         <ul className="border-t border-border md:border-t-0">
+          {evidence.map((item) => (
+            <li key={item.skill} className="border-b border-border py-3 text-sm">
+              <p className="font-medium text-ink">{item.skill}</p>
+              <p className="text-slate-600">
+                {vi ? 'JD yêu cầu' : 'JD target'} {item.required ? 'L' + item.required : '—'} ·{' '}
+                {vi ? 'Ước tính' : 'Estimated'} {item.estimated ? 'L' + item.estimated : '—'} ·{' '}
+                {vi ? 'Xác nhận' : 'Confirmed'} {item.confirmed ? 'L' + item.confirmed : '—'}
+              </p>
+              <p className="text-slate-600">
+                {item.direct > 0 && <>{vi ? 'Trực tiếp' : 'Direct'} {item.correct}/{item.direct} · </>}
+                {item.supporting > 0 && <>{vi ? 'Hỗ trợ' : 'Supporting'} {item.supportingCorrect}/{item.supporting} · </>}
+                {evidenceLabels[item.status]}
+                {item.match !== item.status && <> · {evidenceLabels[item.match]}</>}
+                {item.alternative && <> · {vi ? 'Phương án thay thế trong JD' : 'JD alternative'}</>}
+              </p>
+            </li>
+          ))}
           {skills.map((s) => {
-            const ok = s.score >= SKILL_PASS_SCORE;
+            if (evidence.length > 0 && s.profileStatus !== 'KEPT_HIGHER') return null;
             return (
               <li key={s.skill} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 gap-y-2 border-b border-border py-3 sm:grid-cols-[minmax(7rem,9rem)_minmax(0,1fr)_minmax(8rem,auto)]">
                 <span className="truncate text-[15px] text-ink">{s.skill}</span>
                 <span className="order-3 col-span-2 h-[2px] w-full bg-slate-200 sm:order-none sm:col-span-1">
-                  <span className={`block h-full ${ok ? 'bg-brand' : 'bg-danger'}`} style={{ width: `${Math.max(s.score, 1)}%` }} />
+                  <span className={`block h-full bg-slate-400`} style={{ width: `${Math.max(s.score, 1)}%` }} />
                 </span>
-                <span className={`text-right text-[13px] tabular-nums ${ok ? 'text-brand' : 'text-danger'}`}>
-                  {s.score}% · {ok ? c.passed : c.needPractice}
-                  {s.assessedLevel != null ? <span className="block">L{s.assessedLevel}</span> : (
+                <span className={`text-right text-[13px] tabular-nums text-slate-600`}>
+                  {s.correct}/{s.total}
+                  {s.assessedLevel != null && s.assessedLevel > 0 ? <span className="block">L{s.assessedLevel}</span> : (
                     <span className="block text-slate-600">
                       {vi ? 'Chưa đủ dữ liệu để xếp mức' : 'Insufficient evidence to assign a level'}
                     </span>
@@ -780,6 +813,48 @@ export default function SkillAssessmentPage() {
   const pathKey = pastedMode && selectedSessionId
     ? ['learningPath', 'pasted-session', selectedSessionId, savedRoadmapId]
     : ['learningPath', ...contextKey, cvId];
+  const [budgetChoice, setBudgetChoice] = useState<{ target: string; config: AssessmentConfiguration; mode?: string }>();
+  const budgetTarget = pastedMode ? pastedJd.trim() : jobId;
+  const chosenBudget = budgetChoice?.target === budgetTarget ? budgetChoice.config : undefined;
+  const budgetQuery = useQuery({
+    queryKey: ['assessmentBudget', budgetTarget, pastedMode, chosenBudget],
+    queryFn: () => getAssessmentBudget(jobId, pastedMode ? { jdText: pastedJd.trim() } : undefined, chosenBudget),
+    enabled: pastedMode ? pastedValid : !!jobId,
+    retry: false,
+  });
+  const budget = budgetQuery.data;
+  const foundationLabel = isVietnamese ? 'Kiến thức nền' : 'Foundation';
+  const practicalLabel = isVietnamese ? 'Vận dụng' : 'Practical';
+  const configuration = chosenBudget ?? (budget ? {
+    questionCount: budget.configured_question_count,
+    foundationQuestionCount: budget.configured_foundation_count,
+  } : undefined);
+  const budgetWarnings: string[] = [];
+  if (budget && configuration) {
+    if (budget.warnings.includes('INDEPENDENT_COVERAGE_LIMITED')) {
+      budgetWarnings.push(isVietnamese
+        ? `Chưa đủ câu để hỏi trực tiếp từng kỹ năng. Đề có ${configuration.questionCount} câu, cần ít nhất ${budget.minimum_coverage_question_count} câu.`
+        : `Not enough questions to test each skill directly. The test has ${configuration.questionCount} questions and needs at least ${budget.minimum_coverage_question_count}.`);
+    }
+    if (budget.warnings.includes('PROFICIENCY_EVIDENCE_LIMITED')) {
+      budgetWarnings.push(isVietnamese
+        ? `Đề có ${configuration.questionCount} câu, ít hơn mức chuyên sâu đề xuất là ${budget.deep_assessment_question_count} câu. Một số kỹ năng có thể đã được hỏi nhưng vẫn chưa đủ bằng chứng để xác nhận trình độ.`
+        : `The test has ${configuration.questionCount} questions, below the in-depth recommendation of ${budget.deep_assessment_question_count}. Some skills may be tested without enough evidence to confirm proficiency.`);
+    }
+    if (budget.warnings.includes('PART_BUDGET_LIMITED')) {
+      const parts = [
+        { label: foundationLabel, current: configuration.foundationQuestionCount, recommended: budget.recommended_foundation_count },
+        { label: practicalLabel, current: configuration.questionCount - configuration.foundationQuestionCount, recommended: budget.recommended_practical_count },
+      ];
+      for (const { label, current, recommended } of parts) {
+        if (current < recommended) {
+          budgetWarnings.push(isVietnamese
+            ? `Phần ${label} có ${current} câu, ít hơn mức đề xuất là ${recommended} câu.`
+            : `The ${label} section has ${current} questions, below the recommendation of ${recommended}.`);
+        }
+      }
+    }
+  }
   const testQuery = useQuery({ queryKey: testKey, queryFn: () => getLatestJdAssessment(jobId, cvId), enabled: !selectedSessionId && !pastedMode && !!jobId && cvsLoaded });
   const canLoadPath = pastedMode ? !!selectedSessionId : !!jobId && cvsLoaded;
   const pathQuery = useQuery({
@@ -846,7 +921,8 @@ export default function SkillAssessmentPage() {
       if (pastedMode && !(previewIsCurrent && proficiencyPreview.isSuccess && proficiencyRows.length)) {
         throw new Error(isVietnamese ? 'Hãy phân tích kỹ năng trong JD trước.' : 'Analyze JD skills first.');
       }
-      return enqueueJdAssessment(jobId, cvId || undefined, pastedMode ? { jdText: pastedJd.trim() } : undefined);
+      if (!configuration || !budget) throw new Error(isVietnamese ? 'Chưa tải được cấu hình bài.' : 'Assessment settings are unavailable.');
+      return enqueueJdAssessment(jobId, cvId || undefined, pastedMode ? { jdText: pastedJd.trim() } : undefined, configuration);
     },
     onSuccess: registerAiTask,
   });
@@ -879,7 +955,11 @@ export default function SkillAssessmentPage() {
     window.scrollTo({ top: 0 });
   }, [step]);
 
-  const weakSkills = completedTest?.skillScores.filter((s) => s.score < SKILL_PASS_SCORE) ?? [];
+  const testedEvidence = completedTest?.skillEvidence ?? [];
+  const weakSkills = testedEvidence.length
+    ? testedEvidence.filter((skill) => skill.match === 'BELOW_REQUIREMENT')
+      .map((skill) => ({ skill: skill.skill, score: Math.round(100 * skill.correct / skill.direct) }))
+    : completedTest?.skillScores.filter((s) => s.score < SKILL_PASS_SCORE) ?? [];
   const pathBeforeTest = !!path && !!completedTest?.submittedAt && new Date(path.createdAt) < new Date(completedTest.submittedAt);
   const busyAi = ai.busy;
   const startingTest = startTest.isPending || (ai.active?.kind === 'ASSESSMENT'
@@ -915,8 +995,17 @@ export default function SkillAssessmentPage() {
     navigate(hrefFor('result', { cvId: cvId || 'none' }));
   };
 
+  const requestTest = () => {
+    if (!budget || !configuration) return;
+    if (budgetWarnings.length > 0) {
+      const confirmation = isVietnamese ? 'Bạn có muốn tiếp tục tạo bài?' : 'Generate the assessment anyway?';
+      if (!window.confirm([...budgetWarnings.map((warning) => `• ${warning}`), confirmation].join('\n\n'))) return;
+    }
+    startTest.mutate();
+  };
+
   const startButton = (label: string) => (
-    <button type="button" onClick={() => startTest.mutate()} disabled={!testReady || busyAi} className={`${primaryButton} shrink-0`}>
+    <button type="button" onClick={requestTest} disabled={!testReady || busyAi || !budget} className={`${primaryButton} shrink-0`}>
       {label}
       <ArrowRight size={15} aria-hidden="true" />
     </button>
@@ -1183,13 +1272,96 @@ export default function SkillAssessmentPage() {
                     </Link>
                   ) : startButton(fc.takeTest)}
                 </div>
+                {budgetQuery.isError && <ErrorLine error={budgetQuery.error} c={c} />}
+                {configuration && budget && (
+                  <div className="space-y-3 border-y border-border py-4 text-sm">
+                    <p>{budget.total_skills} {isVietnamese ? 'kỹ năng' : 'skills'} · {budget.mandatory_skills} {isVietnamese ? 'bắt buộc' : 'mandatory'} ·{' '}
+                      {budget.preferred_skills} {isVietnamese ? 'bổ sung' : 'preferred'} ·{' '}
+                      {isVietnamese ? 'Tối thiểu để phủ trực tiếp' : 'Minimum for direct coverage'} {budget.minimum_coverage_question_count} ·{' '}
+                      {isVietnamese ? 'Đề xuất' : 'Recommended'} {budget.recommended_question_count}
+                      {' '}({budget.recommended_foundation_count} {foundationLabel} / {budget.recommended_practical_count} {practicalLabel})</p>
+                    <dl className="flex flex-wrap items-center gap-x-5 gap-y-2 tabular-nums">
+                      <div className="flex items-baseline gap-2">
+                        <dt>{isVietnamese ? 'Tổng số câu' : 'Questions'}</dt>
+                        <dd className="font-semibold">{configuration.questionCount}</dd>
+                      </div>
+                      <div className="flex items-baseline gap-2">
+                        <dt>{foundationLabel}</dt>
+                        <dd className="font-semibold">{configuration.foundationQuestionCount}</dd>
+                      </div>
+                      <div className="flex items-baseline gap-2">
+                        <dt>{practicalLabel}</dt>
+                        <dd className="font-semibold">{configuration.questionCount - configuration.foundationQuestionCount}</dd>
+                      </div>
+                    </dl>
+                    <fieldset>
+                      <legend className="mb-2 font-medium text-ink">
+                        {isVietnamese ? 'Chế độ đánh giá' : 'Assessment mode'}
+                      </legend>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        {[
+                          {
+                            mode: 'quick',
+                            name: isVietnamese ? 'Sàng lọc nhanh' : 'Quick · Initial screening',
+                            description: isVietnamese
+                              ? 'Hỏi khoảng một câu mỗi kỹ năng để khảo sát kiến thức ban đầu.'
+                              : 'Use about one question per skill to check initial knowledge.',
+                            total: budget.minimum_coverage_question_count,
+                            foundation: Math.floor(Math.max(2, Math.min(80, budget.minimum_coverage_question_count)) / 2),
+                          },
+                          {
+                            mode: 'standard',
+                            name: isVietnamese ? 'Tiêu chuẩn · Đề xuất' : 'Standard · Recommended',
+                            description: isVietnamese
+                              ? 'Cân bằng số kỹ năng được hỏi và số câu dành cho kỹ năng bắt buộc.'
+                              : 'Balance skill coverage with more questions for mandatory skills.',
+                            total: budget.recommended_question_count,
+                            foundation: budget.recommended_foundation_count,
+                          },
+                          {
+                            mode: 'deep',
+                            name: isVietnamese ? 'Đánh giá chuyên sâu' : 'Deep · In-depth assessment',
+                            description: isVietnamese
+                              ? 'Dành thêm câu ở nhiều mức độ để có thêm bằng chứng khi xếp mức kỹ năng.'
+                              : 'Use more questions across difficulty levels to gather proficiency evidence.',
+                            total: budget.deep_assessment_question_count,
+                            foundation: budget.deep_foundation_count,
+                          },
+                        ].map(({ mode, name, description, total, foundation }) => {
+                          const questionCount = Math.max(2, Math.min(80, total));
+                          const foundationQuestionCount = Math.min(foundation, questionCount - 1);
+                          const isSelected = (chosenBudget ? budgetChoice?.mode : 'standard') === mode;
+                          return (
+                            <button key={name} type="button" aria-pressed={isSelected}
+                              className={`rounded-md border p-3 text-left hover:border-brand ${isSelected ? 'border-brand' : 'border-border'}`}
+                              onClick={() => setBudgetChoice({
+                                target: budgetTarget, mode, config: { questionCount, foundationQuestionCount },
+                              })}>
+                              <span className="block font-medium text-ink">{name}</span>
+                              <span className="mt-1 block text-slate-600">{description}</span>
+                              <span className="mt-2 block text-xs text-slate-600">
+                                {questionCount} {isVietnamese ? 'câu' : 'questions'} · {foundationQuestionCount} {foundationLabel} /{' '}
+                                {questionCount - foundationQuestionCount} {practicalLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
+                    {budgetWarnings.length > 0 && (
+                      <ul role="status" className="list-disc space-y-1 pl-5 text-slate-600">
+                        {budgetWarnings.map((warning) => <li key={warning}>{warning}</li>)}
+                      </ul>
+                    )}
+                  </div>
+                )}
                 {testInfo}
                 <p className="flex items-start gap-2 border-t border-border py-3 text-[13px] leading-5 text-slate-600">
                   <Info size={15} className="mt-0.5 shrink-0 text-brand" aria-hidden="true" />
                   <span>{lc.testNote}</span>
                 </p>
                 {completedTest && (
-                  <button type="button" onClick={() => startTest.mutate()} disabled={!testReady || busyAi} className={`${textLink} mt-1 text-[13px] text-ink`}>
+                  <button type="button" onClick={requestTest} disabled={!testReady || busyAi || !budget} className={`${textLink} mt-1 text-[13px] text-ink`}>
                     {c.newTest}
                   </button>
                 )}
@@ -1256,7 +1428,7 @@ export default function SkillAssessmentPage() {
             <button type="button" onClick={() => setReviewOpen((o) => !o)} aria-expanded={reviewOpen} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
               {reviewOpen ? c.hideReview : c.review}
             </button>
-            <button type="button" onClick={() => { startTest.mutate(); navigate(hrefFor('result')); }} disabled={!testReady || busyAi} className={`${textLink} text-[13px] text-ink`}>
+            <button type="button" onClick={() => { requestTest(); navigate(hrefFor('result')); }} disabled={!testReady || busyAi || !budget} className={`${textLink} text-[13px] text-ink`}>
               {c.newTest}
             </button>
           </div>
@@ -1315,7 +1487,7 @@ export default function SkillAssessmentPage() {
             <div className="flex flex-col gap-4 border-y border-border py-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="max-w-[44rem]">
                 <p className="text-[15px] leading-7 text-ink">
-                  {completedTest ? (weakSkills.length ? c.pathWeak(weakSkills.map((s) => s.skill).join(', ')) : c.pathAllPass) : cvId ? c.pathNeedsTest : c.pathLocked}
+                  {completedTest ? (weakSkills.length ? c.pathWeak(weakSkills.map((s) => s.skill).join(', ')) : (testedEvidence.length ? (isVietnamese ? 'Chưa ghi nhận kỹ năng dưới chuẩn dựa trên bằng chứng đủ.' : 'No below-target skill was established by sufficient evidence.') : c.pathAllPass)) : cvId ? c.pathNeedsTest : c.pathLocked}
                   {' '}{c.pathNote}
                 </p>
                 {canBuildPath && <p className="mt-1 text-[13px] text-slate-500">

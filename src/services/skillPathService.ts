@@ -27,6 +27,49 @@ export interface SkillScore {
   previousProfileLevel?: number;
 }
 
+export interface SkillEvidence {
+  skill: string;
+  required?: number;
+  estimated?: number;
+  confirmed?: number;
+  direct: number;
+  correct: number;
+  supporting: number;
+  supportingCorrect: number;
+  status: string;
+  match: string;
+  alternative: boolean;
+}
+
+export interface AssessmentConfiguration {
+  questionCount: number;
+  foundationQuestionCount: number;
+}
+
+interface AssessmentBudget {
+  total_skills: number;
+  mandatory_skills: number;
+  preferred_skills: number;
+  minimum_coverage_question_count: number;
+  recommended_question_count: number;
+  recommended_foundation_count: number;
+  recommended_practical_count: number;
+  deep_assessment_question_count: number;
+  deep_foundation_count: number;
+  configured_question_count: number;
+  configured_foundation_count: number;
+  warnings: string[];
+}
+
+export async function getAssessmentBudget(
+  jobId: string, pasted?: { jdText: string }, configuration?: AssessmentConfiguration,
+): Promise<AssessmentBudget> {
+  const { data } = await apiClient.post<AssessmentBudget>('/assessments/generations/budget', {
+    ...assessmentInput(jobId, undefined, pasted), ...configuration,
+  });
+  return data;
+}
+
 export interface JdAssessment {
   id: string;
   status: 'in_progress' | 'completed';
@@ -34,6 +77,8 @@ export interface JdAssessment {
   /** questionId → phương án đã chọn (A–D). */
   answers: Record<string, string>;
   skillScores: SkillScore[];
+  skillEvidence?: SkillEvidence[];
+  coverage?: { total: number; direct: number; supporting: number; unassessed: number; mandatory: number; mandatoryDirect: number };
   score: number;
   correct: number;
   total: number;
@@ -99,6 +144,27 @@ function toAssessment(session: ApiRow): JdAssessment {
     questions,
     answers: Object.fromEntries(rows(session.answers).map((a) => [str(a.question_id), str(a.selected_option)])),
     skillScores,
+    coverage: session.skill_coverage == null ? undefined : {
+      total: num(obj(session.skill_coverage).total_skills),
+      direct: num(obj(session.skill_coverage).directly_covered_skills),
+      supporting: num(obj(session.skill_coverage).supporting_only_skills),
+      unassessed: num(obj(session.skill_coverage).unassessed_skills),
+      mandatory: num(obj(session.skill_coverage).mandatory_skills),
+      mandatoryDirect: num(obj(session.skill_coverage).directly_covered_mandatory_skills),
+    },
+    skillEvidence: rows(session.skill_evidence).map((row) => ({
+      skill: str(row.skill_name),
+      required: row.required_level == null ? undefined : num(row.required_level),
+      estimated: row.estimated_level == null ? undefined : num(row.estimated_level),
+      confirmed: row.confirmed_level == null ? undefined : num(row.confirmed_level),
+      direct: num(row.direct_question_count),
+      correct: num(row.direct_correct_count),
+      supporting: num(row.supporting_question_count),
+      supportingCorrect: num(row.supporting_correct_count),
+      status: str(row.evidence_status),
+      match: str(row.requirement_match_status),
+      alternative: row.mandatory_alternative === true,
+    })),
     score: total ? Math.round((correct / total) * 100) : 0,
     correct,
     total,
@@ -182,8 +248,10 @@ function assessmentInput(jobId: string, resumeId?: string, pasted?: { jdText: st
   return pasted ? { ...pasted, ...(resumeId ? { resumeId } : {}) } : resumeId ? { jobId, resumeId } : { jobId };
 }
 
-export async function enqueueJdAssessment(jobId: string, resumeId?: string, pasted?: { jdText: string }): Promise<AiTask> {
-  const body = assessmentInput(jobId, resumeId, pasted);
+export async function enqueueJdAssessment(
+  jobId: string, resumeId?: string, pasted?: { jdText: string }, configuration?: AssessmentConfiguration,
+): Promise<AiTask> {
+  const body = { ...assessmentInput(jobId, resumeId, pasted), ...configuration };
   const { data } = await apiClient.post<Pick<AiTask, 'id' | 'status' | 'job_id'>>('/assessments/generations', body);
   return { ...data, kind: 'ASSESSMENT' };
 }
