@@ -128,7 +128,6 @@ export default function AiConfigPage() {
   } | null>(null);
   const [editPrompt, setEditPrompt] = useState<Partial<AiPrompt> | null>(null);
   const [history, setHistory] = useState<{ kind: Tab; key: string } | null>(null);
-  const openAssessmentConfig = () => setEditConfig({ type: 'ASSESSMENT', locked: true });
 
   const refreshSettings = () => {
     for (const key of ['ai-configs', 'ai-prompts', 'ai-runtime', 'ai-features'])
@@ -345,11 +344,6 @@ export default function AiConfigPage() {
                             Cài số mẫu CV gợi ý · {runtimeQuery.data.chat.configuration.cvTemplateCount ?? 3} mẫu
                           </button>
                         )}
-                        {feature.featureCode === 'ASSESSMENT_GENERATE' && runtimeQuery.data && (
-                          <button type="button" className={brandLink} onClick={openAssessmentConfig}>
-                            Cài số câu hỏi · {runtimeQuery.data.assessment.configuration.questionCount ?? 10} câu
-                          </button>
-                        )}
                         {feature.featureCode === 'CV_TEMPLATE_BINDINGS' && (
                           <button type="button" className={brandLink} onClick={() => setEditPrompt(active ?? featureDefaults(feature))}>
                             Số đề xuất tối đa · {active?.maxSuggestions ?? 30}
@@ -442,9 +436,6 @@ export default function AiConfigPage() {
           initial={editPrompt}
           features={features}
           suspended={Boolean(editConfig)}
-          assessmentQuestionCount={runtimeQuery.data
-            ? runtimeQuery.data.assessment.configuration.questionCount ?? 10 : undefined}
-          onEditAssessmentConfig={openAssessmentConfig}
           cvTemplateCount={runtimeQuery.data
             ? runtimeQuery.data.chat.configuration.cvTemplateCount ?? 3 : undefined}
           onEditCvTemplateCount={() => setEditConfig({ type: 'CHAT', locked: true })}
@@ -502,7 +493,6 @@ function ModelParameters({ model }: { model: AiRuntimeModelConfiguration }) {
     model.configuration.temperature != null && `Nhiệt độ ${model.configuration.temperature}`,
     model.configuration.numPredict != null &&
       `Đầu ra ${model.configuration.numPredict.toLocaleString('vi-VN')} token`,
-    model.configType === 'ASSESSMENT' && `${model.configuration.questionCount ?? 10} câu mỗi bài`,
     model.configType === 'CHAT' && `Tối đa ${model.configuration.cvTemplateCount ?? 3} mẫu CV theo JD`,
   ].filter(Boolean);
   return values.length > 0 ? (
@@ -516,7 +506,6 @@ function configForm(model: AiRuntimeModelConfiguration) {
     provider: model.provider,
     modelName: model.modelName,
     temperature: String(model.configuration.temperature ?? 0.2),
-    questionCount: String(model.configuration.questionCount ?? 10),
     cvTemplateCount: String(model.configuration.cvTemplateCount ?? 3),
     numPredict: String(
       model.configuration.numPredict ?? (model.configType === 'ASSESSMENT' ? 12000 : 2000),
@@ -558,9 +547,6 @@ function ConfigModal({
       const cvTemplateCount = Number(form.cvTemplateCount);
       if (form.configType === 'CHAT' && (!Number.isInteger(cvTemplateCount) || cvTemplateCount < 1 || cvTemplateCount > 20))
         throw new Error('Số mẫu CV gợi ý phải là số nguyên từ 1 đến 20.');
-      const questionCount = Number(form.questionCount);
-      if (form.configType === 'ASSESSMENT' && (!Number.isInteger(questionCount) || questionCount < 2 || questionCount > 20))
-        throw new Error('Số câu hỏi phải là số nguyên từ 2 đến 20.');
       return saveAiConfiguration({
         configType: form.configType,
         provider: form.provider,
@@ -568,7 +554,7 @@ function ConfigModal({
         configuration: {
           temperature,
           numPredict,
-          ...(form.configType === 'ASSESSMENT' ? { questionCount } : { cvTemplateCount }),
+          ...(form.configType === 'CHAT' ? { cvTemplateCount } : {}),
         },
       });
     },
@@ -650,21 +636,6 @@ function ConfigModal({
           />
         </label>
       </div>
-      {form.configType === 'ASSESSMENT' && (
-        <label className="mt-4 block">
-          <span className={fieldLabel}>Số câu hỏi mỗi bài đánh giá</span>
-          <input
-            type="number"
-            min={2}
-            max={20}
-            step={1}
-            className={underlineInput}
-            value={form.questionCount}
-            onChange={(event) => setForm({ ...form, questionCount: event.target.value })}
-          />
-          <p className="mt-2 text-xs text-slate-500">Áp dụng cho bài tạo mới. Mỗi câu cộng 90 giây vào thời gian làm bài.</p>
-        </label>
-      )}
       {form.configType === 'CHAT' && (
         <label className="mt-4 block">
           <span className={fieldLabel}>Số mẫu CV gợi ý theo JD tối đa</span>
@@ -697,8 +668,6 @@ function PromptModal({
   initial,
   features,
   suspended,
-  assessmentQuestionCount,
-  onEditAssessmentConfig,
   cvTemplateCount,
   onEditCvTemplateCount,
   onClose,
@@ -707,8 +676,6 @@ function PromptModal({
   initial: Partial<AiPrompt>;
   features: AiFeatureDefinition[];
   suspended: boolean;
-  assessmentQuestionCount?: number;
-  onEditAssessmentConfig: () => void;
   cvTemplateCount?: number;
   onEditCvTemplateCount: () => void;
   onClose: () => void;
@@ -811,24 +778,6 @@ function PromptModal({
                   onClick={onEditCvTemplateCount}
                 >
                   Cài số mẫu CV gợi ý
-                </button>
-              </div>
-            )}
-            {feature.featureCode === 'ASSESSMENT_GENERATE' && (
-              <div className="mt-3 rounded-control border border-border p-3">
-                <p className="font-medium text-ink">
-                  Số câu hỏi mỗi bài{assessmentQuestionCount != null ? ` · ${assessmentQuestionCount} câu` : ''}
-                </p>
-                <p className="text-xs text-slate-600">
-                  Bài mới dùng số câu trong cấu hình ASSESSMENT, kể cả khi prompt cũ ghi số khác.
-                </p>
-                <button
-                  type="button"
-                  className={brandLink}
-                  disabled={assessmentQuestionCount == null || save.isPending}
-                  onClick={onEditAssessmentConfig}
-                >
-                  Cài số câu hỏi
                 </button>
               </div>
             )}
