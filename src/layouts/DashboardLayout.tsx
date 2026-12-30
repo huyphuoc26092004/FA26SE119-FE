@@ -337,7 +337,11 @@ export function DashboardLayout({ nav, area }: { nav: NavItem[]; area: string })
                     {isVietnamese ? 'Tổng token còn dùng' : 'Total tokens available'}
                   </span>
                   <Link
-                    to="/candidate/subscription"
+                    to="/candidate/subscription#token-topup"
+                    onClick={() => {
+                      // Already on the page: the router may not re-run the page's hash effect, so scroll here.
+                      document.getElementById('token-topup')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
                     className="border-b border-brand pb-px text-[13px] text-brand transition-colors hover:text-brand-800"
                   >
                     {isVietnamese ? 'Nạp thêm' : 'Top up'}

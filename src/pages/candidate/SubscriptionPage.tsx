@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, Minus, Plus } from 'lucide-react';
 import type {
@@ -229,6 +229,16 @@ export const SubscriptionPage: React.FC = () => {
   const [toppedUp, setToppedUp] = useState<number | null>(null);
   const [showAllTxns, setShowAllTxns] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
+  const [dataLoaded, setDataLoaded] = useState(false);
+  const location = useLocation();
+
+  // The sidebar "Nạp thêm" link opens #token-topup. location.key changes on every click,
+  // so this also scrolls when the user is already on this page; it runs again once data
+  // has loaded because the plan cards above push the section down.
+  useEffect(() => {
+    if (location.hash !== '#token-topup') return;
+    document.getElementById('token-topup')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [location.key, location.hash, dataLoaded]);
 
   const refreshData = async () => {
     try {
@@ -243,6 +253,8 @@ export const SubscriptionPage: React.FC = () => {
       void queryClient.invalidateQueries({ queryKey: ['userSubscription'] });
     } catch (err) {
       setNotice({ tone: 'error', text: authErrorMessage(err, 'Không tải được thông tin gói.') });
+    } finally {
+      setDataLoaded(true);
     }
   };
 
@@ -515,7 +527,7 @@ export const SubscriptionPage: React.FC = () => {
       </p>
 
       {/* ─── Tokens ─── */}
-      <div className="mt-[clamp(4rem,8vw,6.5rem)]">
+      <div id="token-topup" className="mt-[clamp(4rem,8vw,6.5rem)] scroll-mt-6">
         <Headline
           eyebrow={c.tokenEyebrow}
           line1={c.tokenLine1}
