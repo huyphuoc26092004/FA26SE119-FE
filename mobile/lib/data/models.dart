@@ -1,3 +1,4 @@
+import '../core/i18n.dart';
 import '../core/json.dart';
 
 /// Domain objects read from the backend. Field choice, fallbacks and rounding
@@ -160,6 +161,20 @@ class CareerProfile {
     ].where((v) => v.isNotEmpty).length;
     return filled * 10;
   }
+
+  /// The empty fields among those 10, named as on the web ("Còn thiếu …").
+  List<String> get missing => [
+        if (name.isEmpty) tr('họ tên', 'name'),
+        if (headline.isEmpty) tr('tiêu đề hồ sơ', 'headline'),
+        if (location.isEmpty) tr('địa điểm', 'location'),
+        if (targetPosition.isEmpty) tr('vị trí mục tiêu', 'target role'),
+        if (experienceLevel.isEmpty) tr('cấp bậc', 'level'),
+        if (expectedSalary == null || expectedSalary == 0) tr('mức lương', 'salary'),
+        if (careerGoal.isEmpty) tr('mục tiêu', 'goal'),
+        if (bio.isEmpty) tr('giới thiệu', 'about'),
+        if (skills.isEmpty) tr('kỹ năng', 'skills'),
+        if (phone.isEmpty) tr('số điện thoại', 'phone'),
+      ];
 }
 
 /// `2` for 2.0, `2.5` for 2.5.
@@ -1081,7 +1096,7 @@ class SkillScore {
 }
 
 class Assessment {
-  Assessment._({required this.id, required this.completed, required this.title, required this.jobId, required this.resumeId, required this.questions, required this.answers, required this.skillScores, required this.createdAt, required this.expiresAt, required this.timeLimitSeconds});
+  Assessment._({required this.id, required this.completed, required this.title, required this.jobId, required this.resumeId, required this.questions, required this.answers, required this.skillScores, required this.createdAt, required this.expiresAt, required this.timeLimitSeconds, this.coverage, this.evidence = const []});
 
   factory Assessment.fromJson(Json j) {
     final questions = maps(j, ['questions']).map(AssessmentQuestion.fromJson).toList()..sort((a, b) => a.order.compareTo(b.order));
@@ -1097,8 +1112,16 @@ class Assessment {
       createdAt: date(j, ['created_at']),
       expiresAt: date(j, ['expires_at']),
       timeLimitSeconds: integer(j, ['time_limit_seconds'], questions.length * 90),
+      coverage: j['skill_coverage'] is Map ? SkillCoverage.fromJson(asMap(j['skill_coverage'])) : null,
+      evidence: maps(j, ['skill_evidence']).map(SkillEvidence.fromJson).toList(),
     );
   }
+
+  /// How many JD skills the questions covered (tests made with a chosen mode).
+  final SkillCoverage? coverage;
+
+  /// Per JD skill: questions asked, levels estimated/confirmed and how that compares with the JD (after submit).
+  final List<SkillEvidence> evidence;
 
   final String id;
   final bool completed;
@@ -1121,6 +1144,86 @@ class Assessment {
   }
 
   int? get score => completed && total > 0 ? (correct / total * 100).round() : null;
+}
+
+/// `skill_coverage` of a test: JD skills asked directly, only as a side skill, or not at all.
+class SkillCoverage {
+  SkillCoverage.fromJson(Json j)
+      : total = integer(j, ['total_skills']),
+        direct = integer(j, ['directly_covered_skills']),
+        supporting = integer(j, ['supporting_only_skills']),
+        unassessed = integer(j, ['unassessed_skills']),
+        mandatory = integer(j, ['mandatory_skills']),
+        mandatoryDirect = integer(j, ['directly_covered_mandatory_skills']);
+  final int total, direct, supporting, unassessed, mandatory, mandatoryDirect;
+}
+
+/// One row of `skill_evidence` after a test is submitted.
+class SkillEvidence {
+  SkillEvidence.fromJson(Json j)
+      : skill = str(j, ['skill_name']) ?? '',
+        required = number(j, ['required_level'])?.round(),
+        estimated = number(j, ['estimated_level'])?.round(),
+        confirmed = number(j, ['confirmed_level'])?.round(),
+        direct = integer(j, ['direct_question_count']),
+        correct = integer(j, ['direct_correct_count']),
+        supporting = integer(j, ['supporting_question_count']),
+        supportingCorrect = integer(j, ['supporting_correct_count']),
+        status = str(j, ['evidence_status']) ?? 'NOT_ASSESSED',
+        match = str(j, ['requirement_match_status']) ?? 'NOT_ASSESSED',
+        alternative = flag(j, ['mandatory_alternative']);
+  final String skill;
+  final int? required, estimated, confirmed;
+  final int direct, correct, supporting, supportingCorrect;
+
+  /// NOT_ASSESSED, SUPPORTING_ONLY, INSUFFICIENT_EVIDENCE, LIMITED_EVIDENCE, SUFFICIENT_EVIDENCE.
+  final String status;
+
+  /// REQUIREMENT_UNKNOWN, BELOW_REQUIREMENT, MEETS_REQUIREMENT, EXCEEDS_REQUIREMENT, INSUFFICIENT_EVIDENCE, NOT_ASSESSED.
+  final String match;
+
+  /// The JD accepts this skill as an alternative to another mandatory one.
+  final bool alternative;
+}
+
+/// POST /assessments/generations/budget: how many questions a JD needs for each mode.
+class AssessmentBudget {
+  AssessmentBudget.fromJson(Json j)
+      : totalSkills = integer(j, ['total_skills']),
+        mandatorySkills = integer(j, ['mandatory_skills']),
+        minimum = integer(j, ['minimum_coverage_question_count']),
+        recommended = integer(j, ['recommended_question_count']),
+        recommendedFoundation = integer(j, ['recommended_foundation_count']),
+        recommendedPractical = integer(j, ['recommended_practical_count']),
+        deep = integer(j, ['deep_assessment_question_count']),
+        deepFoundation = integer(j, ['deep_foundation_count']),
+        configured = integer(j, ['configured_question_count']),
+        configuredFoundation = integer(j, ['configured_foundation_count']),
+        warnings = strings(j, ['warnings']);
+  final int totalSkills, mandatorySkills, minimum, recommended, recommendedFoundation, recommendedPractical, deep, deepFoundation;
+  final int configured, configuredFoundation;
+
+  /// INDEPENDENT_COVERAGE_LIMITED, PROFICIENCY_EVIDENCE_LIMITED, PART_BUDGET_LIMITED.
+  final List<String> warnings;
+
+  /// Question counts of the three modes, same rules as the web (2–80 questions, each part at least one).
+  AssessmentMode mode(String code) {
+    final (total, foundation) = switch (code) {
+      'quick' => (minimum, (minimum.clamp(2, 80)) ~/ 2),
+      'deep' => (deep, deepFoundation),
+      _ => (recommended, recommendedFoundation),
+    };
+    final count = total.clamp(2, 80);
+    return AssessmentMode(code, count, foundation.clamp(1, count - 1));
+  }
+}
+
+/// A chosen test size: total questions and how many are foundation (part 1).
+class AssessmentMode {
+  const AssessmentMode(this.code, this.questionCount, this.foundationCount);
+  final String code; // quick, standard, deep
+  final int questionCount, foundationCount;
+  int get practicalCount => questionCount - foundationCount;
 }
 
 /// Background AI work, GET /ai-tasks.

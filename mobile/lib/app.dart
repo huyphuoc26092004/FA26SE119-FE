@@ -138,6 +138,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/notifications', builder: (_, _) => const NotificationsScreen()),
       GoRoute(path: '/account/profile', builder: (_, _) => const EditProfileScreen()),
       GoRoute(path: '/account/career-profile', builder: (_, _) => const CareerProfileScreen()),
+      GoRoute(path: '/account/career-profile/edit', builder: (_, _) => const CareerProfileEditScreen()),
       GoRoute(path: '/account/password', builder: (_, _) => const ChangePasswordScreen()),
       GoRoute(path: '/account/sessions', builder: (_, _) => const SessionsScreen()),
       GoRoute(path: '/assessments', builder: (_, _) => const AssessmentListScreen()),
@@ -159,7 +160,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/assistant/:id',
         builder: (_, s) => AssistantChatScreen(id: s.pathParameters['id']!),
       ),
-      GoRoute(path: '/plans', builder: (_, _) => const PlansScreen()),
+      GoRoute(path: '/plans', builder: (_, state) => PlansScreen(tokens: state.uri.queryParameters['section'] == 'tokens')),
       GoRoute(path: '/usage', builder: (_, _) => const UsageScreen()),
       GoRoute(path: '/payments', builder: (_, _) => const PaymentsScreen()),
       GoRoute(

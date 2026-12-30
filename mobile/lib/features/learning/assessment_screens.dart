@@ -74,10 +74,62 @@ class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
   bool _busy = false;
   Object? _error;
 
+  // Question counts for the three modes; loaded for the chosen job or pasted JD.
+  AssessmentBudget? _budget;
+  String? _budgetKey;
+  bool _budgetLoading = false;
+  Object? _budgetError;
+  String _mode = 'standard';
+  Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_jobId != null) WidgetsBinding.instance.addPostFrameCallback((_) => _loadBudget());
+  }
+
   @override
   void dispose() {
+    _debounce?.cancel();
     _jd.dispose();
     super.dispose();
+  }
+
+  String? get _target {
+    if (_paste) {
+      final text = _jd.text.trim();
+      return text.length >= 30 && text.length <= 50000 ? 'jd:$text' : null;
+    }
+    return _jobId == null ? null : 'job:$_jobId';
+  }
+
+  Future<void> _loadBudget() async {
+    final key = _target;
+    if (key == null || key == _budgetKey) {
+      if (key == null) setState(() => _budget = _budgetKey = null);
+      return;
+    }
+    setState(() {
+      _budgetKey = key;
+      _budget = null;
+      _budgetError = null;
+      _budgetLoading = true;
+      _mode = 'standard';
+    });
+    try {
+      final budget = await ref.read(repositoryProvider).assessmentBudget(jobId: _paste ? null : _jobId, jdText: _paste ? _jd.text.trim() : null);
+      if (mounted && _budgetKey == key) setState(() => _budget = budget);
+    } catch (e) {
+      if (mounted && _budgetKey == key) setState(() => _budgetError = e);
+    } finally {
+      if (mounted && _budgetKey == key) setState(() => _budgetLoading = false);
+    }
+  }
+
+  void _jdChanged() {
+    setState(() {});
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 900), _loadBudget);
   }
 
   Future<void> _start(String? resumeId) async {
@@ -86,7 +138,8 @@ class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
       _error = null;
     });
     try {
-      final task = await ref.read(repositoryProvider).startAssessment(jobId: _paste ? null : _jobId, jdText: _paste ? _jd.text.trim() : null, resumeId: resumeId);
+      final task = await ref.read(repositoryProvider).startAssessment(
+          jobId: _paste ? null : _jobId, jdText: _paste ? _jd.text.trim() : null, resumeId: resumeId, mode: _budget?.mode(_mode));
       ref.read(aiTasksProvider.notifier).track(task);
       // Replace this form so "back" does not return to it.
       if (mounted) context.pushReplacement('/assessments');
@@ -105,12 +158,18 @@ class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
     final aiBusy = ref.watch(aiTasksProvider.select((s) => s.active != null));
     return DetailPage(
       title: tr('Tạo bài kiểm tra', 'New test'),
-      bottom: BigButton(label: tr('Tạo bài kiểm tra', 'Make test'), busy: _busy, onPressed: ready && !aiBusy ? () => _start(resumeId) : null),
+      bottom: BigButton(label: tr('Tạo bài kiểm tra', 'Make test'), busy: _busy, onPressed: ready && !aiBusy && _budget != null ? () => _start(resumeId) : null),
       children: [
         Row(children: [
-          Pill(label: tr('Theo việc làm', 'From a job'), active: !_paste, onTap: () => setState(() => _paste = false)),
+          Pill(label: tr('Theo việc làm', 'From a job'), active: !_paste, onTap: () {
+            setState(() => _paste = false);
+            _loadBudget();
+          }),
           const SizedBox(width: 8),
-          Pill(label: tr('Dán mô tả công việc', 'Paste a job description'), active: _paste, onTap: () => setState(() => _paste = true)),
+          Pill(label: tr('Dán mô tả công việc', 'Paste a job description'), active: _paste, onTap: () {
+            setState(() => _paste = true);
+            _loadBudget();
+          }),
         ]),
         if (_paste)
           LabeledField(
@@ -120,10 +179,13 @@ class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
             maxLines: 16,
             keyboardType: TextInputType.multiline,
             helper: tr('Từ 30 đến 50.000 ký tự', '30 to 50,000 characters'),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _jdChanged(),
           )
         else
-          JobField(label: tr('Việc làm', 'Job'), value: _jobId, onChanged: (v) => setState(() => _jobId = v)),
+          JobField(label: tr('Việc làm', 'Job'), value: _jobId, onChanged: (v) {
+            setState(() => _jobId = v);
+            _loadBudget();
+          }),
         ResumeField(
           label: tr('CV tham khảo (không bắt buộc)', 'CV for reference (optional)'),
           value: resumeId,
@@ -149,13 +211,199 @@ class _NewAssessmentScreenState extends ConsumerState<NewAssessmentScreen> {
               ),
             ]),
           ),
+        if (ready) _ModePicker(
+          budget: _budget,
+          loading: _budgetLoading,
+          error: _budgetError,
+          mode: _mode,
+          onMode: (v) => setState(() => _mode = v),
+          onRetry: () {
+            _budgetKey = null;
+            _loadBudget();
+          },
+        ),
         const SkillRubricLink(text: null),
+        BodyText(
+            tr('Đề dài (vài chục câu) có thể mất khoảng 1 phút để AI soạn. Bạn có thể rời màn hình này, app sẽ báo khi đề sẵn sàng.',
+                'A long test (dozens of questions) can take about a minute to write. You can leave this screen; the app tells you when it is ready.'),
+            size: 13,
+            color: AppColors.muted),
         BodyText(tr('Bài có giới hạn thời gian, tính từ lúc AI soạn xong.', 'The test is timed from the moment AI finishes writing it.'), size: 13, color: AppColors.muted),
         if (aiBusy) BodyText(tr('AI đang xử lý việc khác của bạn. Chờ xong rồi tạo bài mới.', 'AI is working on another task. Wait for it to finish.'), color: AppColors.warning),
         if (_error != null) ErrorBox(error: _error!),
       ],
     );
   }
+}
+
+/// The three test sizes (quick, standard, deep) with their question counts and the web's warnings.
+class _ModePicker extends StatelessWidget {
+  const _ModePicker({required this.budget, required this.loading, required this.error, required this.mode, required this.onMode, required this.onRetry});
+  final AssessmentBudget? budget;
+  final bool loading;
+  final Object? error;
+  final String mode;
+  final ValueChanged<String> onMode;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = budget;
+    if (b == null) {
+      if (error != null) return ErrorBox(error: error!, onRetry: onRetry);
+      return Row(children: [
+        const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+        const SizedBox(width: 10),
+        Expanded(child: BodyText(loading ? tr('Đang đọc kỹ năng trong JD để đề xuất số câu…', 'Reading the JD skills to suggest a size…') : '', size: 13, color: AppColors.muted)),
+      ]);
+    }
+    final foundation = tr('kiến thức nền', 'foundation');
+    final practical = tr('vận dụng', 'practical');
+    final chosen = b.mode(mode);
+    final warnings = [
+      if (chosen.questionCount < b.minimum)
+        tr('Chưa đủ câu để hỏi trực tiếp từng kỹ năng. Đề có ${chosen.questionCount} câu, cần ít nhất ${b.minimum} câu.',
+            'Not enough questions to test each skill directly. The test has ${chosen.questionCount} questions and needs at least ${b.minimum}.'),
+      if (chosen.questionCount < b.deep)
+        tr('Đề có ${chosen.questionCount} câu, ít hơn mức chuyên sâu đề xuất là ${b.deep} câu. Một số kỹ năng có thể đã được hỏi nhưng vẫn chưa đủ bằng chứng để xác nhận trình độ.',
+            'The test has ${chosen.questionCount} questions, below the in-depth recommendation of ${b.deep}. Some skills may be tested without enough evidence to confirm proficiency.'),
+      if (chosen.foundationCount < b.recommendedFoundation)
+        tr('Phần kiến thức nền có ${chosen.foundationCount} câu, ít hơn mức đề xuất là ${b.recommendedFoundation} câu.',
+            'The foundation section has ${chosen.foundationCount} questions, below the recommendation of ${b.recommendedFoundation}.'),
+      if (chosen.practicalCount < b.recommendedPractical)
+        tr('Phần vận dụng có ${chosen.practicalCount} câu, ít hơn mức đề xuất là ${b.recommendedPractical} câu.',
+            'The practical section has ${chosen.practicalCount} questions, below the recommendation of ${b.recommendedPractical}.'),
+    ];
+    final modes = [
+      ('quick', tr('Sàng lọc nhanh', 'Quick · Initial screening'),
+          tr('Hỏi khoảng một câu mỗi kỹ năng để khảo sát kiến thức ban đầu.', 'About one question per skill to check initial knowledge.')),
+      ('standard', tr('Tiêu chuẩn · Đề xuất', 'Standard · Recommended'),
+          tr('Cân bằng số kỹ năng được hỏi và số câu dành cho kỹ năng bắt buộc.', 'Balances skill coverage with more questions for mandatory skills.')),
+      ('deep', tr('Đánh giá chuyên sâu', 'Deep · In-depth assessment'),
+          tr('Thêm câu ở nhiều mức độ để có thêm bằng chứng khi xếp mức kỹ năng.', 'More questions across levels to gather proficiency evidence.')),
+    ];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Text(tr('Chế độ đánh giá', 'Assessment mode'), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+      const SizedBox(height: 4),
+      BodyText(
+          tr('JD có ${b.totalSkills} kỹ năng (${b.mandatorySkills} bắt buộc).', 'The JD has ${b.totalSkills} skills (${b.mandatorySkills} mandatory).'),
+          size: 13,
+          color: AppColors.muted),
+      for (final (code, name, description) in modes) ...[
+        const SizedBox(height: 8),
+        _ModeCard(
+          name: name,
+          description: description,
+          counts: () {
+            final m = b.mode(code);
+            return tr('${m.questionCount} câu · ${m.foundationCount} $foundation / ${m.practicalCount} $practical',
+                '${m.questionCount} questions · ${m.foundationCount} $foundation / ${m.practicalCount} $practical');
+          }(),
+          selected: mode == code,
+          onTap: () => onMode(code),
+        ),
+      ],
+      if (warnings.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        for (final w in warnings)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(padding: EdgeInsets.only(top: 2), child: Icon(Icons.info_outline, size: 15, color: AppColors.warning)),
+              const SizedBox(width: 6),
+              Expanded(child: BodyText(w, size: 13, color: AppColors.muted)),
+            ]),
+          ),
+      ],
+    ]);
+  }
+}
+
+String _evidenceLabel(String code) => switch (code) {
+      'NOT_ASSESSED' => tr('Chưa đánh giá', 'Not assessed'),
+      'SUPPORTING_ONLY' => tr('Chỉ có bằng chứng hỗ trợ', 'Supporting evidence only'),
+      'INSUFFICIENT_EVIDENCE' => tr('Chưa đủ bằng chứng', 'Insufficient evidence'),
+      'LIMITED_EVIDENCE' => tr('Bằng chứng sơ bộ', 'Preliminary evidence'),
+      'SUFFICIENT_EVIDENCE' => tr('Có bằng chứng đánh giá', 'Evidence available'),
+      'REQUIREMENT_UNKNOWN' => tr('JD chưa xác định level', 'JD level unspecified'),
+      'BELOW_REQUIREMENT' => tr('Dưới yêu cầu', 'Below requirement'),
+      'MEETS_REQUIREMENT' => tr('Đáp ứng yêu cầu', 'Meets requirement'),
+      'EXCEEDS_REQUIREMENT' => tr('Vượt yêu cầu', 'Exceeds requirement'),
+      _ => code,
+    };
+
+/// One JD skill after the test: JD target, estimated and confirmed level, questions answered and the verdict.
+class _EvidenceRow extends StatelessWidget {
+  const _EvidenceRow(this.e);
+  final SkillEvidence e;
+
+  @override
+  Widget build(BuildContext context) {
+    String level(int? v) => v == null || v <= 0 ? '—' : 'L$v';
+    final tone = switch (e.match) {
+      'MEETS_REQUIREMENT' || 'EXCEEDS_REQUIREMENT' => TagTone.brand,
+      'BELOW_REQUIREMENT' => TagTone.warn,
+      _ => TagTone.neutral,
+    };
+    final counts = [
+      if (e.direct > 0) tr('Trực tiếp ${e.correct}/${e.direct}', 'Direct ${e.correct}/${e.direct}'),
+      if (e.supporting > 0) tr('Hỗ trợ ${e.supportingCorrect}/${e.supporting}', 'Supporting ${e.supportingCorrect}/${e.supporting}'),
+      _evidenceLabel(e.status),
+      if (e.alternative) tr('Phương án thay thế trong JD', 'JD alternative'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: BodyText(e.skill)),
+          if (e.match != e.status) Tag(_evidenceLabel(e.match), tone: tone),
+        ]),
+        const SizedBox(height: 2),
+        BodyText(
+            tr('JD yêu cầu ${level(e.required)} · Ước tính ${level(e.estimated)} · Xác nhận ${level(e.confirmed)}',
+                'JD target ${level(e.required)} · Estimated ${level(e.estimated)} · Confirmed ${level(e.confirmed)}'),
+            size: 13,
+            color: AppColors.muted),
+        BodyText(counts.join(' · '), size: 12, color: AppColors.muted),
+      ]),
+    );
+  }
+}
+
+class _ModeCard extends StatelessWidget {
+  const _ModeCard({required this.name, required this.description, required this.counts, required this.selected, required this.onTap});
+  final String name, description, counts;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: AppColors.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: selected ? AppColors.action : AppColors.border, width: selected ? 1.5 : 1),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, size: 20, color: selected ? AppColors.action : AppColors.muted),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  const SizedBox(height: 2),
+                  BodyText(description, size: 13, color: AppColors.muted),
+                  const SizedBox(height: 4),
+                  BodyText(counts, size: 12, color: AppColors.action),
+                ]),
+              ),
+            ]),
+          ),
+        ),
+      );
 }
 
 class AssessmentScreen extends ConsumerWidget {
@@ -450,9 +698,19 @@ class _ResultState extends ConsumerState<_Result> {
             ),
           ]),
         ),
-        if (t.skillScores.isNotEmpty)
-          Section(title: tr('Theo kỹ năng', 'By skill'), trailing: const SkillRubricLink(text: 'L0–L4'), children: [
-            for (final s in t.skillScores)
+        if (t.coverage case final c?)
+          BodyText(
+              tr('Phủ trực tiếp ${c.direct}/${c.total} kỹ năng · Bắt buộc ${c.mandatoryDirect}/${c.mandatory} · Chỉ hỗ trợ ${c.supporting} · Chưa đánh giá ${c.unassessed}',
+                  'Direct coverage ${c.direct}/${c.total} · Mandatory ${c.mandatoryDirect}/${c.mandatory} · Supporting only ${c.supporting} · Unassessed ${c.unassessed}'),
+              size: 13,
+              color: AppColors.muted),
+        if (t.evidence.isNotEmpty)
+          Section(title: tr('Bằng chứng theo kỹ năng', 'Evidence by skill'), trailing: const SkillRubricLink(text: 'L0–L4'), children: [
+            for (final e in t.evidence) _EvidenceRow(e),
+          ]),
+        if (t.skillScores.any((s) => t.evidence.isEmpty || s.profileStatus == 'KEPT_HIGHER'))
+          Section(title: tr('Theo kỹ năng', 'By skill'), trailing: t.evidence.isEmpty ? const SkillRubricLink(text: 'L0–L4') : null, children: [
+            for (final s in t.skillScores.where((s) => t.evidence.isEmpty || s.profileStatus == 'KEPT_HIGHER'))
               Padding(
                 padding: const EdgeInsets.only(bottom: 14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

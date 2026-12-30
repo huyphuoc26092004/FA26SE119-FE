@@ -79,6 +79,8 @@ class ResumeEditScreen extends ConsumerWidget {
           name: 'CV mới', language: apiLanguage,
           location: p?.location ?? '', position: p?.targetPosition ?? '', summary: p?.bio ?? '', skills: p?.skills ?? const [], github: user?.githubUrl ?? '',
           templateId: templateId,
+          // Levels from the career profile go with the skills, as on the web.
+          structured: p == null || p.skills.isEmpty ? const {} : withSkillLevels(const {}, {for (final s in p.skills) s: p.levelOf(s)}),
         ),
       );
     }

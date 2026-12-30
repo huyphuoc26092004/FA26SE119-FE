@@ -76,7 +76,14 @@ class AccountScreen extends ConsumerWidget {
               const SizedBox(height: 8),
               ThinBar(value: sub.usedPercent),
               const SizedBox(height: 8),
-              BodyText(tr('Còn ${groupDigits(sub.available)} token AI', '${groupDigits(sub.available)} AI tokens left'), color: AppColors.muted),
+              Row(children: [
+                Expanded(child: BodyText(tr('Còn ${groupDigits(sub.available)} token AI', '${groupDigits(sub.available)} AI tokens left'), color: AppColors.muted)),
+                TextButton(
+                  onPressed: () => context.push('/plans?section=tokens'),
+                  style: TextButton.styleFrom(visualDensity: VisualDensity.compact, foregroundColor: AppColors.action),
+                  child: Text(tr('Nạp thêm', 'Top up')),
+                ),
+              ]),
             ]),
           ),
         ListGroup(children: [

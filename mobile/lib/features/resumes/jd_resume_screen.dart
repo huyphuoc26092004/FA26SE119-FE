@@ -245,7 +245,7 @@ class _JdResumeScreenState extends ConsumerState<JdResumeScreen> {
         title: tr('Tự đánh giá kỹ năng theo JD', 'Rate your skills for the JD'),
         trailing: IconButton(tooltip: tr('Mức L0 – L4', 'Levels L0 – L4'), icon: const Icon(Icons.info_outline, size: 20), onPressed: () => showSkillRubric(context)),
         children: [
-          BodyText(tr('Mức bạn chọn được ghi vào CV. Đã điền sẵn theo hồ sơ nghề nghiệp; chọn L0 cho kỹ năng chưa có.', 'Your levels go into the CV. They start from your career profile; choose L0 for skills you lack.'),
+          BodyText(tr('Chọn mức bạn đang có cho từng kỹ năng. Các kỹ năng từ mức L1 trở lên sẽ được điền vào CV. Đã điền sẵn theo hồ sơ nghề nghiệp.', 'Pick your current level for each skill. Skills at L1 or above will be added to your CV. Levels start from your career profile.'),
               size: 13, color: AppColors.muted),
           if (ordered.isEmpty) ...[const SizedBox(height: 10), BodyText(tr('JD này chưa có danh sách kỹ năng.', 'This JD has no skill list.'), color: AppColors.muted)],
           for (final name in ordered) ...[
@@ -253,14 +253,14 @@ class _JdResumeScreenState extends ConsumerState<JdResumeScreen> {
             Row(children: [
               Expanded(child: Text(name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500))),
               if (_required.any((r) => foldText(r) == foldText(name))) Tag(tr('Bắt buộc', 'Required'), tone: TagTone.warn),
-              if (skills[name] != null) ...[const SizedBox(width: 6), Tag(tr('JD cần L${skills[name]}', 'JD needs L${skills[name]}'))],
+              if (skills[name] != null) ...[const SizedBox(width: 6), Tag('${tr('JD cần', 'JD needs')} ${skillLevels[skills[name]!.clamp(0, 4)].code} · ${skillLevels[skills[name]!.clamp(0, 4)].label}')],
             ]),
             const SizedBox(height: 8),
             PillRow(children: [
               for (final l in skillLevels)
                 Pill(label: l.code, active: (_levels[name] ?? 0) == l.level, onTap: () => setState(() => _levels[name] = l.level)),
             ]),
-            BodyText(skillLevels[_levels[name] ?? 0].label, size: 12, color: AppColors.muted),
+            BodyText('${skillLevels[_levels[name] ?? 0].code} · ${skillLevels[_levels[name] ?? 0].label}', size: 12, color: AppColors.muted),
           ],
         ],
       ),
