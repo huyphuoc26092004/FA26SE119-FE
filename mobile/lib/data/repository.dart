@@ -62,6 +62,7 @@ class CandidateRepository {
     required String salaryCurrency,
     required String careerGoal,
     required List<String> skills,
+    Map<String, int>? levels,
   }) async {
     final (rowBody, catalogBody) = await (api.get('/me/career-profile'), api.get('/skills')).wait;
     await api.put('/me/career-profile', data: careerProfileBody(
@@ -69,7 +70,7 @@ class CandidateRepository {
       asList(catalogBody).map(SkillOption.fromJson).toList(),
       name: name, dateOfBirth: dateOfBirth, headline: headline, phone: phone, bio: bio, location: location, targetPosition: targetPosition,
       experienceLevel: experienceLevel, employmentType: employmentType, expectedSalary: expectedSalary,
-      salaryCurrency: salaryCurrency, careerGoal: careerGoal, skills: skills,
+      salaryCurrency: salaryCurrency, careerGoal: careerGoal, skills: skills, levels: levels,
     ));
   }
 
@@ -420,13 +421,23 @@ class CandidateRepository {
   Future<Assessment> assessment(String id) async => Assessment.fromJson(asMap(await api.get('/assessments/$id')));
 
   /// Runs in the background; follow it in GET /ai-tasks. Give a job or a pasted JD, not both.
-  Future<AiTask> startAssessment({String? jobId, String? jdText, String? resumeId}) async => AiTask.fromJson({
+  Future<AiTask> startAssessment({String? jobId, String? jdText, String? resumeId, AssessmentMode? mode}) async => AiTask.fromJson({
         ...asMap(await api.post('/assessments/generations', data: {
           if (jdText != null) 'jdText': jdText else 'jobId': jobId,
           'resumeId': ?resumeId,
+          if (mode != null) ...{'questionCount': mode.questionCount, 'foundationQuestionCount': mode.foundationCount},
         })),
         'kind': 'ASSESSMENT',
       });
+
+  /// Question counts the JD needs for each test mode. Reads the JD skills, so it can take a while.
+  Future<AssessmentBudget> assessmentBudget({String? jobId, String? jdText, AssessmentMode? mode}) async =>
+      AssessmentBudget.fromJson(asMap(await api.post('/assessments/generations/budget',
+          data: {
+            if (jdText != null) 'jdText': jdText else 'jobId': jobId,
+            if (mode != null) ...{'questionCount': mode.questionCount, 'foundationQuestionCount': mode.foundationCount},
+          },
+          timeout: const Duration(minutes: 3))));
 
   Future<void> saveAnswer(String id, String questionId, String option) =>
       api.put('/assessments/$id/answers', data: {'questionId': questionId, 'selectedOption': option});
@@ -656,6 +667,7 @@ Json careerProfileBody(
   required String salaryCurrency,
   required String careerGoal,
   required List<String> skills,
+  Map<String, int>? levels,
 }) {
   String? text(String v) => v.trim().isEmpty ? null : v.trim();
   final preferences = asMap(row['preferences_json']);
@@ -664,7 +676,21 @@ Json careerProfileBody(
   final years = RegExp(r'(\d+(?:[.,]\d)?)').firstMatch(experienceLevel)?.group(1);
   final ids = {for (final s in catalog) s.name.toLowerCase(): s.id};
   final stored = {for (final s in maps(row, ['skills'])) str(s, ['skill_id']): s};
-  final levels = {for (final s in maps(frontend, ['detailedSkills'])) str(s, ['name'])?.toLowerCase(): str(s, ['level'])?.toUpperCase()};
+  // L1–L4 chosen on the form go into detailedSkills (as the web does), keeping the other fields of each item.
+  const names = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
+  final detailed = levels == null
+      ? maps(frontend, ['detailedSkills'])
+      : [
+          for (final skill in skills)
+            if ((levels[skill] ?? 0) > 0)
+              {
+                'category': 'technical',
+                ...maps(frontend, ['detailedSkills']).firstWhere((s) => str(s, ['name']) == skill, orElse: () => const {}),
+                'name': skill,
+                'level': names[levels[skill]!.clamp(1, 4) - 1],
+              },
+        ];
+  final byName = {for (final s in detailed) str(s, ['name'])?.toLowerCase(): str(s, ['level'])?.toUpperCase()};
   return {
     // Full name, date of birth and phone are edited only on the account page (PUT /me), as on the web;
     // sending them here could overwrite newer values with old ones.
@@ -687,7 +713,7 @@ Json careerProfileBody(
         'name': text(name), 'headline': text(headline), 'phone': text(phone), 'bio': text(bio),
         'experienceLevel': text(experienceLevel), 'skills': skills,
         // The web lists these, so a skill removed here must go from there too.
-        if (frontend['detailedSkills'] != null) 'detailedSkills': [for (final s in maps(frontend, ['detailedSkills'])) if (skills.contains(str(s, ['name']))) s],
+        if (frontend['detailedSkills'] != null || levels != null) 'detailedSkills': [for (final s in detailed) if (skills.contains(str(s, ['name']))) s],
       }),
     },
     // Only catalog skills have an id; the other names live in preferences.
@@ -695,7 +721,7 @@ Json careerProfileBody(
       for (final id in {for (final s in skills) ?ids[s.toLowerCase()]})
         {
           'skillId': id,
-          'proficiencyLevel': levels[catalog.firstWhere((s) => s.id == id).name.toLowerCase()] ?? str(stored[id] ?? const {}, ['proficiency_level']),
+          'proficiencyLevel': byName[catalog.firstWhere((s) => s.id == id).name.toLowerCase()] ?? str(stored[id] ?? const {}, ['proficiency_level']),
           'yearsExperience': number(stored[id] ?? const {}, ['years_experience']),
         },
     ],

@@ -285,4 +285,42 @@ void main() {
     expect(p.levelOf('react'), 4);
     expect(p.levelOf('SQL'), 3);
   });
+
+  test('profile form levels go into detailedSkills and the catalog level', () {
+    final body = careerProfileBody({'preferences_json': {'frontend': {'detailedSkills': [{'name': 'Java', 'level': 'Beginner', 'years': 2}]}}},
+        [SkillOption.fromJson({'id': 's1', 'name': 'Java'})],
+        name: '', headline: '', phone: '', bio: '', location: '', targetPosition: '', experienceLevel: '', employmentType: '',
+        expectedSalary: null, salaryCurrency: 'VND', careerGoal: '', skills: ['Java', 'Docker', 'Git'], levels: {'Java': 3, 'Docker': 1, 'Git': 0});
+    expect(body['preferences']['frontend']['detailedSkills'], [
+      {'category': 'technical', 'name': 'Java', 'level': 'Advanced', 'years': 2},
+      {'category': 'technical', 'name': 'Docker', 'level': 'Beginner'},
+    ]);
+    expect(body['skills'], [{'skillId': 's1', 'proficiencyLevel': 'ADVANCED', 'yearsExperience': null}]);
+  });
+
+  test('test modes follow the budget and keep both parts', () {
+    final b = AssessmentBudget.fromJson({
+      'total_skills': 9, 'mandatory_skills': 4, 'minimum_coverage_question_count': 9, 'recommended_question_count': 26,
+      'recommended_foundation_count': 14, 'recommended_practical_count': 12, 'deep_assessment_question_count': 95, 'deep_foundation_count': 30,
+      'warnings': ['PROFICIENCY_EVIDENCE_LIMITED'],
+    });
+    expect([b.mode('quick').questionCount, b.mode('quick').foundationCount], [9, 4]);
+    expect([b.mode('standard').questionCount, b.mode('standard').practicalCount], [26, 12]);
+    expect([b.mode('deep').questionCount, b.mode('deep').foundationCount], [80, 30]);
+  });
+
+  test('test result reads skill coverage and evidence', () {
+    final t = Assessment.fromJson({
+      'id': 'a', 'status': 'completed',
+      'skill_coverage': {'total_skills': 5, 'directly_covered_skills': 4, 'supporting_only_skills': 1, 'unassessed_skills': 0, 'mandatory_skills': 3, 'directly_covered_mandatory_skills': 3},
+      'skill_evidence': [
+        {'skill_name': 'Java', 'required_level': 2, 'estimated_level': 2, 'confirmed_level': 2, 'direct_question_count': 4, 'direct_correct_count': 4,
+          'supporting_question_count': 1, 'supporting_correct_count': 0, 'evidence_status': 'SUFFICIENT_EVIDENCE', 'requirement_match_status': 'MEETS_REQUIREMENT'},
+      ],
+    });
+    expect(t.coverage!.direct, 4);
+    expect(t.coverage!.mandatoryDirect, 3);
+    expect(t.evidence.single.confirmed, 2);
+    expect(t.evidence.single.match, 'MEETS_REQUIREMENT');
+  });
 }

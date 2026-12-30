@@ -9,7 +9,10 @@ import '../../data/providers.dart';
 import '../../widgets/kit.dart';
 
 class PlansScreen extends ConsumerStatefulWidget {
-  const PlansScreen({super.key});
+  const PlansScreen({super.key, this.tokens = false});
+
+  /// Opened from "Nạp thêm": token packs come first, right under the balance.
+  final bool tokens;
   @override
   ConsumerState<PlansScreen> createState() => _PlansScreenState();
 }
@@ -66,6 +69,25 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
   Widget build(BuildContext context) {
     final sub = ref.watch(subscriptionProvider);
     final packs = ref.watch(tokenPacksProvider);
+    final tokenSection = <Widget>[
+      if (packs.value?.isNotEmpty ?? false) ...[
+        SectionTitle(tr('Mua thêm token', 'Buy more tokens')),
+        for (final p in packs.requireValue)
+          AppCard(
+            onTap: _busy == null ? () => _buyTokens(p) : null,
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(p.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  BodyText('${groupDigits(p.tokens)} token', size: 13, color: AppColors.muted),
+                ]),
+              ),
+              Text(money(p.price), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              const Icon(Icons.chevron_right, color: AppColors.subtle),
+            ]),
+          ),
+      ],
+    ];
     return DetailPage(
       title: tr('Gói dịch vụ và token', 'Plans and tokens'),
       onRefresh: () async {
@@ -97,6 +119,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
             ]),
           ),
         ),
+        if (widget.tokens) ...tokenSection,
         SectionTitle(tr('Các gói', 'Plans')),
         AsyncView(
           value: ref.watch(plansProvider),
@@ -128,23 +151,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
               ),
           ]),
         ),
-        if (packs.value?.isNotEmpty ?? false) ...[
-          SectionTitle(tr('Mua thêm token', 'Buy more tokens')),
-          for (final p in packs.requireValue)
-            AppCard(
-              onTap: _busy == null ? () => _buyTokens(p) : null,
-              child: Row(children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(p.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                    BodyText('${groupDigits(p.tokens)} token', size: 13, color: AppColors.muted),
-                  ]),
-                ),
-                Text(money(p.price), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                const Icon(Icons.chevron_right, color: AppColors.subtle),
-              ]),
-            ),
-        ],
+        if (!widget.tokens) ...tokenSection,
       ],
     );
   }
