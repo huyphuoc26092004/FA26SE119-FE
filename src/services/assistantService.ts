@@ -240,9 +240,18 @@ function cleanSuggestion(text: string, field: CvSuggestField): string {
  */
 export async function suggestCvText(params: CvSuggestParams, options?: { guest?: boolean }): Promise<string> {
   const vi = params.language === 'vi';
+  const current = params.current?.trim();
+  if (!current) throw new Error(vi ? 'Nhập nội dung để AI hỗ trợ viết lại.' : 'Enter some content for AI to rewrite.');
   // Khách dùng thử: hỏi AI qua phiên khách (mỗi gợi ý một cuộc trò chuyện riêng để không lẫn với khung chat).
   if (options?.guest) {
-    const text = cleanSuggestion(await askGuestAssistant(JSON.stringify({ task: "CV_SUGGESTION", ...params }), {
+    const text = cleanSuggestion(await askGuestAssistant(JSON.stringify({
+      task: 'CV_SUGGESTION',
+      field: params.field,
+      language: params.language,
+      position: params.position,
+      current,
+      instruction: 'Rewrite only the supplied current text. Use the target position only to guide emphasis. Preserve facts and add no claims.',
+    }), {
       freshConversation: true,
       language: params.language,
     }), params.field);
@@ -258,7 +267,7 @@ export async function suggestCvText(params: CvSuggestParams, options?: { guest?:
       resumeId: params.resumeId,
       language: params.language,
       field: params.field,
-      currentText: params.current,
+      currentText: current,
       position: params.position,
       skills: params.skills?.slice(0, 30),
       title: params.title,

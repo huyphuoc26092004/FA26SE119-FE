@@ -1,3 +1,4 @@
+import { confirmJobDeadline } from '../../utils/jobDeadline';
 import { templateLocale } from '../../types/resumeTemplate';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -166,8 +167,8 @@ export default function AiResumeGenerationPage() {
   const jobLabel = tr('Công việc', 'Job');
 
   const canPrepare = !missing.length && !prepare.isPending && !extract.isPending;
-  const prepareJob = (id: string) => {
-    if (!canPrepare) return;
+  const prepareJob = async (id: string) => {
+    if (!canPrepare || !await confirmJobDeadline(jobs.find((job) => job.id === id), vi)) return;
     setError("");
     setJobId(id);
     prepare.mutate({ language, jobId: id });

@@ -1,3 +1,4 @@
+import { toast as notify, notifyFailure } from '../../app/notifications';
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2 } from 'lucide-react';
@@ -7,7 +8,6 @@ import {
   Modal,
   Note,
   StatRow,
-  Toast,
   UnderlineTabs,
   boxInput,
   brandLink,
@@ -63,7 +63,6 @@ export default function AdminSupportPage() {
   const [filter, setFilter] = useState<TicketStatus | 'all'>('open');
   const [openId, setOpenId] = useState<string | null>(null);
   const [reply, setReply] = useState('');
-  const [toast, setToast] = useState<string | null>(null);
 
   // Confirmation dialogs
   const [confirmResolveOpen, setConfirmResolveOpen] = useState(false);
@@ -72,8 +71,7 @@ export default function AdminSupportPage() {
   const [isResolving, setIsResolving] = useState(false);
 
   const showToast = (m: string) => {
-    setToast(m);
-    setTimeout(() => setToast(null), 3000);
+    notify.success(m);
   };
 
   const ticketsQuery = useQuery({ queryKey: ['admin', 'tickets'], queryFn: getSupportTickets });
@@ -143,7 +141,7 @@ export default function AdminSupportPage() {
       setConfirmResolveOpen(false);
       showToast('Đã xác nhận xử lý xong phiếu hỗ trợ.');
     } catch (err) {
-      showToast(errorText(err));
+      notifyFailure(err);
     } finally {
       setIsResolving(false);
     }
@@ -158,7 +156,7 @@ export default function AdminSupportPage() {
       setConfirmCloseOpen(false);
       showToast('Đã đóng phiếu hỗ trợ.');
     } catch (err) {
-      showToast(errorText(err));
+      notifyFailure(err);
     } finally {
       setIsResolving(false);
     }
@@ -172,7 +170,7 @@ export default function AdminSupportPage() {
       refresh();
       showToast('Đã mở lại phiếu hỗ trợ (Đang xử lý).');
     } catch (err) {
-      showToast(errorText(err));
+      notifyFailure(err);
     } finally {
       setIsResolving(false);
     }
@@ -568,7 +566,6 @@ export default function AdminSupportPage() {
         </Modal>
       )}
 
-      <Toast message={toast} />
     </div>
   );
 }

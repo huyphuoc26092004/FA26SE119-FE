@@ -1,3 +1,4 @@
+import { dialogs, toast } from '../../app/notifications';
 import { useState, useMemo } from 'react';
 import { ArrowRight, RotateCcw, Search, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -157,8 +158,6 @@ export default function ResumesPage() {
     setSortBy('updated');
   };
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
-  const [deleteModalCv, setDeleteModalCv] = useState<Resume | null>(null);
-  const [successToast, setSuccessToast] = useState<string | null>(null);
 
   const { data: resumes, isPending, isError } = useQuery({
     queryKey: ['resumes'],
@@ -169,9 +168,7 @@ export default function ResumesPage() {
     mutationFn: (id: string) => deleteResume(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
-      setDeleteModalCv(null);
-      setSuccessToast(t('resumes.cvDeletedSuccess'));
-      setTimeout(() => setSuccessToast(null), 4000);
+      toast.success(t('resumes.cvDeletedSuccess'));
     },
   });
 
@@ -179,8 +176,7 @@ export default function ResumesPage() {
     mutationFn: (id: string) => setDefaultResume(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
-      setSuccessToast(c.defaultToast);
-      setTimeout(() => setSuccessToast(null), 4000);
+      toast.success(c.defaultToast);
     },
   });
 
@@ -253,7 +249,12 @@ export default function ResumesPage() {
       </Link>
       <button
         type="button"
-        onClick={() => setDeleteModalCv(cv)}
+        onClick={() => void dialogs.confirm({
+          title: t('resumes.deleteConfirmTitle'), tone: 'danger',
+          message: c.deleteQuestion + ' “' + cv.name + '”?\n' + t('resumes.deleteConfirmDesc'),
+          confirmLabel: t('resumes.deleteCv'), cancelLabel: t('resumes.cancel'),
+          onConfirm: async () => { await deleteMutation.mutateAsync(cv.id); },
+        })}
         className={`${textLink} text-[13px] hover:text-danger`}
       >
         {c.remove}
@@ -307,22 +308,6 @@ export default function ResumesPage() {
       </header>
 
       {/* Toast */}
-      {successToast && (
-        <div
-          role="status"
-          className="mt-8 flex items-center justify-between gap-4 border-y border-brand-200 py-3 text-sm text-brand"
-        >
-          <p>{successToast}</p>
-          <button
-            type="button"
-            onClick={() => setSuccessToast(null)}
-            aria-label={c.closeToast}
-            className="p-1 text-brand transition-colors hover:text-ink cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
       {/* Search & filters: cùng kiểu với Khám phá việc làm */}
       <section className="mt-[clamp(2.5rem,5vw,3.75rem)] space-y-4 border-b border-ink/15 pb-5">
@@ -563,45 +548,6 @@ export default function ResumesPage() {
       )}
 
       {/* Delete confirmation */}
-      {deleteModalCv && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-cv-title"
-        >
-          <div className="w-full max-w-md border border-border bg-canvas p-[clamp(1.5rem,4vw,2rem)]">
-            <h3
-              id="delete-cv-title"
-              className="border-b border-ink pb-3 text-[1.375rem] font-normal tracking-[-0.01em] text-ink"
-            >
-              {t('resumes.deleteConfirmTitle')}
-            </h3>
-            <p className="mt-4 text-[15px] leading-7 text-ink">
-              {c.deleteQuestion} <span className="font-medium">"{deleteModalCv.name}"</span>?
-            </p>
-            <p className="mt-2 text-sm leading-6 text-slate-600">{t('resumes.deleteConfirmDesc')}</p>
-            <div className="mt-7 flex flex-wrap items-center justify-end gap-x-6 gap-y-3">
-              <button
-                type="button"
-                onClick={() => setDeleteModalCv(null)}
-                disabled={deleteMutation.isPending}
-                className={`${textLink} text-ink disabled:opacity-50`}
-              >
-                {t('resumes.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => deleteMutation.mutate(deleteModalCv.id)}
-                disabled={deleteMutation.isPending}
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-danger px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-800 disabled:opacity-50 cursor-pointer"
-              >
-                {deleteMutation.isPending ? c.deleting : t('resumes.deleteCv')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

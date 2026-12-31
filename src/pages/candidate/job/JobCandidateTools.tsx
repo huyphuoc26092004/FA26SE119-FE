@@ -25,7 +25,7 @@ export function JobCandidateTools({ jobId, jobTitle }: { jobId: string; jobTitle
   const salary = useMutation({ mutationFn: () => estimateJobSalary(jobId) });
   const tailored = useMutation({
     mutationFn: () => createTargetedResume(jobId, sourceId, `CV - ${jobTitle}`),
-    onSuccess: (id) => navigate(`/candidate/resumes/${id}/edit`),
+    onSuccess: (id) => navigate(`/candidate/resumes/${id}/edit?mode=form`),
   });
 
   return (

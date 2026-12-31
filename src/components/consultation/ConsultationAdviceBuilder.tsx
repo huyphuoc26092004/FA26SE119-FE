@@ -1,3 +1,4 @@
+import { toast as notify } from '../../app/notifications';
 import { useState, type ReactNode } from 'react';
 import { Check, Copy, Plus, X } from 'lucide-react';
 import type {
@@ -9,7 +10,6 @@ import { generateAiConsultationAdviceDraft } from '../../services/consultationSe
 import { useTranslation } from '../../i18n';
 import {
   Modal,
-  Toast,
   UnderlineTabs,
   fieldLabel,
   pad2,
@@ -312,7 +312,6 @@ export default function ConsultationAdviceBuilder({
 
   const [activePillar, setActivePillar] = useState<Pillar>('cv');
   const [advice, setAdvice] = useState<ConsultationAdvicePillars>(initialAdvice);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [showReportModal, setShowReportModal] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
 
@@ -323,8 +322,7 @@ export default function ConsultationAdviceBuilder({
   const [starNote, setStarNote] = useState('');
 
   const triggerToast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
+    notify.success(msg);
   };
 
   // Generate AI Draft
@@ -436,7 +434,6 @@ ${advice.interviewAdvice.reverseQuestions.map((q) => `  ? ${q}`).join('\n')}
 
   return (
     <div>
-      <Toast message={toastMsg} />
 
       {/* Intro + actions */}
       <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">

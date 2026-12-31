@@ -1,28 +1,6 @@
 import { MarkdownMessage } from '../assistant/MarkdownMessage';
 
-type ReviewRow = Record<string, unknown>;
-
-function isRow(value: unknown): value is ReviewRow {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function parseReview(feedback: string): ReviewRow | undefined {
-  const json = feedback.trim().replace(/^```(?:json)?\s*\n|\n\s*```$/gi, '');
-  if (!json.startsWith('{')) return;
-
-  try {
-    // Some responses include literal line breaks inside quoted JSON values.
-    const escaped = json.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (value) =>
-      value.replace(/\r\n|[\r\n]/g, '\\n').replace(/\t/g, '\\t'),
-    );
-    const value: unknown = JSON.parse(escaped);
-    if (isRow(value) && ('overall_assessment' in value || 'evaluations' in value || 'improvements' in value)) {
-      return value;
-    }
-  } catch {
-    return;
-  }
-}
+import { findReviewRange, isRow, mergeReviewRanges, parseReview, type ReviewDraft, type ReviewRange } from './applicationReviewRanges';
 
 function Text({ value, label, quote = false }: { value: unknown; label?: string; quote?: boolean }) {
   const text = Array.isArray(value) ? value.filter((item) => typeof item === 'string').join('\n') : value;
@@ -57,12 +35,29 @@ const statusLabels: Record<string, [string, string]> = {
   NOT_APPLICABLE: ['Không áp dụng', 'Not applicable'],
 };
 
-export function ApplicationReviewFeedback({ feedback, vi }: { feedback: string; vi: boolean }) {
+export function ApplicationReviewFeedback({ feedback, vi, draft, onSelectRange }: {
+  feedback: string;
+  vi: boolean;
+  draft?: ReviewDraft;
+  onSelectRange: (range: ReviewRange) => void;
+}) {
   const review = parseReview(feedback);
   if (!review) return <MarkdownMessage content={feedback} bilingual />;
 
   const evaluations = Array.isArray(review.evaluations) ? review.evaluations.filter(isRow) : [];
   const improvements = Array.isArray(review.improvements) ? review.improvements.filter(isRow) : [];
+  const rangeFor = (quote: unknown) => draft ? findReviewRange(draft, quote) : undefined;
+  const evaluationRanges = evaluations.map((item) =>
+    item.status === 'FAIL' || item.status === 'PARTIAL' ? rangeFor(item.evidence) : undefined,
+  );
+  const improvementRanges = improvements.map((item) => rangeFor(item.original_text));
+  const ranges = mergeReviewRanges([...evaluationRanges, ...improvementRanges].filter((range) => range !== undefined));
+  const selectExcerpt = (range: ReviewRange | undefined) => range && (
+    <button type="button" onClick={() => onSelectRange(range)}
+      className="inline-flex min-h-8 items-center text-sm font-medium text-brand underline underline-offset-4">
+      {vi ? 'Chọn đoạn này để sửa' : 'Select this text to edit'}
+    </button>
+  );
   const heading = (vn: string, en: string) => (
     <h4 className="mb-2 font-medium text-ink">
       {vi ? vn : en}
@@ -74,6 +69,31 @@ export function ApplicationReviewFeedback({ feedback, vi }: { feedback: string; 
 
   return (
     <div className="space-y-5">
+      {draft && ranges.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+          <h4 className="font-medium text-ink">{vi ? 'Đoạn cần xem lại trong bản nháp' : 'Text to review in the draft'}</h4>
+          {(['subject', 'content'] as const).map((field) => {
+            const excerpts = ranges.filter((range) => range.field === field);
+            if (!excerpts.length) return null;
+            return (
+              <div key={field} className="mt-3">
+                <p className="mb-1 text-xs font-medium text-slate-600">
+                  {field === 'subject' ? (vi ? 'Tiêu đề' : 'Subject') : (vi ? 'Nội dung' : 'Body')}
+                </p>
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
+                  {excerpts.map((range, index) => (
+                    <span key={range.start}>
+                      {draft[field].slice(excerpts[index - 1]?.end ?? 0, range.start)}
+                      <mark className="rounded-sm bg-amber-200 text-amber-950">{draft[field].slice(range.start, range.end)}</mark>
+                    </span>
+                  ))}
+                  {draft[field].slice(excerpts[excerpts.length - 1].end)}
+                </p>
+              </div>
+            );
+          })}
+        </section>
+      )}
       {typeof review.overall_assessment === 'string' && (
         <section>
           {heading('Đánh giá chung', 'Overall assessment')}
@@ -93,6 +113,7 @@ export function ApplicationReviewFeedback({ feedback, vi }: { feedback: string; 
                 <Text value={item.reason} />
                 <Text value={item.evidence} label={vi ? 'Trích dẫn' : 'Evidence'} quote />
                 <Text value={item.suggestion} label={vi ? 'Đề xuất' : 'Suggestion'} />
+                {selectExcerpt(evaluationRanges[index])}
               </li>
             ))}
           </ul>
@@ -109,6 +130,7 @@ export function ApplicationReviewFeedback({ feedback, vi }: { feedback: string; 
                 <Text value={item.problem} label={vi ? 'Vấn đề' : 'Issue'} />
                 <Text value={item.suggestion} label={vi ? 'Đề xuất' : 'Suggestion'} />
                 <Text value={item.replacement} label={vi ? 'Đổi thành' : 'Suggested replacement'} />
+                {selectExcerpt(improvementRanges[index])}
               </li>
             ))}
           </ol>

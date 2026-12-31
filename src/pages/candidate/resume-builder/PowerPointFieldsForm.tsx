@@ -1,8 +1,10 @@
 import { useId, type ReactNode } from 'react';
-import type { EducationItem, Resume, WorkExperience } from '../../../types/domain';
-import { fields as fieldMetadata, indexedFieldPattern, powerPointFieldLabel } from '../../../components/resume/powerPointFields';
+import type { EducationItem, ListItemFields, Resume, WorkExperience } from '../../../types/domain';
+import { detailListGroup, fields as fieldMetadata, indexedFieldPattern, listColumns, listFieldOptions, powerPointFieldLabel, type ConfigurableList } from '../../../components/resume/powerPointFields';
 import type { CvSuggestParams } from '../../../services/assistantService';
 import { AiSuggest } from './BuilderAssist';
+import { CustomListInput } from './CustomListInput';
+import { columnKey, type ListColumn } from '../../../components/resume/customListFields';
 
 type Row = WorkExperience | EducationItem;
 type Section = 'experience' | 'education';
@@ -27,14 +29,9 @@ const detailFields = {
 } as const;
 
 const listFields = {
-  projects: [['name', 'Tên dự án', 'Project name'], ['role', 'Vai trò', 'Role'], ['description', 'Mô tả', 'Description']],
-  certifications: [['name', 'Tên chứng chỉ', 'Certificate name'], ['issuer', 'Đơn vị cấp', 'Issuer'], ['date', 'Ngày cấp', 'Issue date']],
-  languages: [['name', 'Ngoại ngữ', 'Language'], ['level', 'Trình độ', 'Proficiency']],
-} as const;
-
-const aggregateDetails = {
-  experiences: ['Company', 'Role', 'StartDate', 'EndDate', 'Description'],
-  education: ['School', 'Degree', 'Major', 'Description'],
+  projects: ['name', 'role', 'description'],
+  certifications: ['name', 'issuer', 'date'],
+  languages: ['name', 'level'],
 } as const;
 
 function newRow(section: Section, id: string): Row {
@@ -114,8 +111,16 @@ export function PowerPointFieldsForm({ fields, cv, templateId, vi, lockIdentity,
 
   const addLabel = vi ? 'Thêm mục' : 'Add entry';
   const removeLabel = vi ? 'Xóa mục' : 'Remove entry';
+  const listOrders = new Map<ConfigurableList, Map<string, ListColumn>>();
+  for (const field of fields) {
+    const list = listColumns(field);
+    if (list) listOrders.set(list.group, new Map([
+      ...(listOrders.get(list.group) ?? []), ...list.columns.map((column) => [columnKey(column), column] as const),
+    ]));
+  }
+  const columnsFor = (group: ConfigurableList) => [...(listOrders.get(group)?.values() ?? [])];
   return <div className="grid gap-6 sm:grid-cols-2">
-    {fields.map((field) => {
+    {[...new Set(fields.map((field) => listColumns(field)?.group ?? detailListGroup(field) ?? field))].map((field) => {
       const label = powerPointFieldLabel(field, vi);
       if (field.startsWith('custom:')) {
         return <Input key={field} label={label} value={custom[field] ?? ''} multiline
@@ -159,8 +164,9 @@ export function PowerPointFieldsForm({ fields, cv, templateId, vi, lockIdentity,
       if (indexed?.[2]) {
         const section = indexed[1] as Section;
         const aggregate = section === 'experience' ? 'experiences' : 'education';
-        const columns: readonly string[] = aggregateDetails[aggregate];
-        if (fields.includes(aggregate) && columns.includes(indexed[3])) return null;
+        if (columnsFor(aggregate).some((column) => typeof column === 'number'
+          && listFieldOptions(aggregate)[column][0] === indexed[1] + indexed[3])
+          && (cv[section]?.length ?? 0) >= Number(indexed[2])) return null;
         return detail(section, Number(indexed[2]) - 1, indexed[3], true);
       }
       if (field === 'experiences' || field === 'education') {
@@ -176,7 +182,18 @@ export function PowerPointFieldsForm({ fields, cv, templateId, vi, lockIdentity,
               const next = rows.map((item, rowIndex) => rowIndex === index ? newRow(section, row.id) : item);
               update(section === 'experience' ? { experience: next as WorkExperience[] } : { education: next as EducationItem[] });
             }}>{vi ? 'Xóa nội dung mục' : 'Clear entry'}</button>
-            {aggregateDetails[field].map((suffix) => detail(section, index, suffix, false))}
+            {columnsFor(field).map((column) => {
+              if (typeof column === 'number') {
+                const [token] = listFieldOptions(field)[column];
+                return detail(section, index, token.slice(section.length), false);
+              }
+              return <CustomListInput key={column.id} field={column} vi={vi} value={row.listValues?.[column.id] ?? ''}
+                onChange={(value) => {
+                  const next = rows.map((item, rowIndex) => rowIndex === index
+                    ? { ...item, listValues: { ...item.listValues, [column.id]: value } } : item);
+                  update(section === 'experience' ? { experience: next as WorkExperience[] } : { education: next as EducationItem[] });
+                }} />;
+            })}
           </div>)}
           <button type="button" className="justify-self-start text-sm underline" onClick={() => {
             const next = [...rows, newRow(section, crypto.randomUUID())];
@@ -186,16 +203,31 @@ export function PowerPointFieldsForm({ fields, cv, templateId, vi, lockIdentity,
       }
       if (Object.hasOwn(listFields, field)) {
         const key = field as ListKey;
-        const rows = (cv[key] ?? []) as unknown as Record<string, string>[];
-        const change = (next: Record<string, string>[]) => update({ [key]: next } as Partial<Resume>);
+        const options = listFieldOptions(key);
+        const order = new Map(listOrders.get(key));
+        options.forEach(([token], index) => {
+          if (fields.includes(token) || (key === 'certifications' && index === 0)) order.set(String(index), index);
+        });
+        type ListRow = { id: string; name: string; role?: string; description?: string; issuer?: string; date?: string; level?: string } & ListItemFields;
+        const rows: ListRow[] = cv[key] ?? [];
+        const change = (next: ListRow[]) => update({ [key]: next } as Partial<Resume>);
         return <fieldset key={field} className="grid gap-3 rounded-lg border border-border p-4 sm:col-span-2">
           <legend className="px-2 text-sm font-medium">{label}</legend>
           {help(field) && <p className="text-xs leading-5 text-slate-600">{help(field)}</p>}
           {rows.map((row, index) => <div key={row.id} className="grid gap-3 border-b border-border pb-3 sm:grid-cols-2">
-            {listFields[key].map(([property, vietnamese, english]) => {
+            {[...order.values()].map((column) => {
+              if (typeof column !== 'number') return <CustomListInput key={column.id} field={column} vi={vi}
+                value={row.listValues?.[column.id] ?? ''} onChange={(value) => change(rows.map((item, i) => i === index
+                  ? { ...item, listValues: { ...item.listValues, [column.id]: value } } : item))} />;
+              const [token, vietnamese, english] = options[column];
+              const requiredCertificateName = key === 'certifications' && column === 0;
+              const included = fields.includes(token) || Boolean(listOrders.get(key)?.has(String(column)));
+              const property = listFields[key][column];
               const onChange = (value: string) => change(rows.map((item, i) => i === index ? { ...item, [property]: value } : item));
               const description = property === 'description';
               return <Input key={property} label={vi ? vietnamese : english} value={row[property] ?? ''} multiline={description}
+                help={requiredCertificateName && !included
+                  ? (vi ? 'Cần tên để lưu chứng chỉ.' : 'A name is needed to save the certificate.') : undefined}
                 onChange={onChange} suggestion={key === 'projects' && description ? suggest({
                   field: 'project', title: row.name, subtitle: row.role, current: row.description,
                 }, onChange) : undefined} />;

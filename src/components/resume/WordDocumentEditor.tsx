@@ -1,3 +1,4 @@
+import { dialogs } from '../../app/notifications';
 import { useRef, useState } from 'react';
 import { SuperDocEditor, type SuperDocRef } from '@superdoc-dev/react';
 import '@superdoc-dev/react/style.css';
@@ -7,7 +8,9 @@ import { useTranslation } from '../../i18n';
 import { downloadWord } from '../../services/resumeWordService';
 import type { PowerPointBindingSuggestion, PowerPointText } from '../../services/resumeWordService';
 import { PowerPointBindingReview } from './PowerPointBindingReview';
-import { indexedFieldPattern, powerPointFieldLabel, templateFields } from './powerPointFields';
+import { indexedFieldPattern, listColumns, powerPointFieldLabel, templateFields } from './powerPointFields';
+import { ListFieldSelect } from './ListFieldSelect';
+import { ListColumnsEditor } from './ListColumnsEditor';
 import { wordContactIcon } from './wordContactIcons';
 import {
   pairedWordDate, structuredWordBindings, wordBindingRange, wordColumnGap, wordContactBindings,
@@ -38,16 +41,19 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
   const [changed, setChanged] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [field, setField] = useState('fullName');
+  const [listDetail, setListDetail] = useState('');
   const [entry, setEntry] = useState(1);
   const [item, setItem] = useState(1);
   const [custom, setCustom] = useState('');
   const [selectedBinding, setSelectedBinding] = useState<ReturnType<typeof wordFieldAtSelection>>();
   const analyzedParagraphs = useRef<string[]>([]);
   const tr = (viet: string, en: string) => vi ? viet : en;
-  const indexed = indexedFieldPattern.exec(field);
-  const fieldKey = field === 'custom' ? `custom:${custom.trim()}`
-    : field === 'skill' ? `skill${item}`
-      : indexed ? `${indexed[1]}${entry}${indexed[3]}${field === 'experienceHighlight' ? item : ''}` : field;
+  const configuredList = listColumns(selectedBinding?.field) ? selectedBinding : undefined;
+  const selectedField = listDetail || field;
+  const indexed = indexedFieldPattern.exec(selectedField);
+  const fieldKey = selectedField === 'custom' ? `custom:${custom.trim()}`
+    : selectedField === 'skill' ? `skill${item}`
+      : indexed ? `${indexed[1]}${entry}${indexed[3]}${field === 'experienceHighlight' ? item : ''}` : selectedField;
   const fieldToken = wordFieldToken(fieldKey);
 
   const presentation = () => {
@@ -118,7 +124,7 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
     }
   };
 
-  const insertField = () => {
+  const insertField = async () => {
     const active = activeDocument();
     if (!active || !fieldToken) return;
     const icon = wordContactIcon(fieldKey);
@@ -132,7 +138,7 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
     const replacing = selected?.field === wordFieldFromToken(fieldToken);
     const existing = Array.from(active.state.doc.textContent.matchAll(/\{\{[^{}]+\}\}/gu))
       .filter((match) => wordFieldFromToken(match[0]) === wordFieldFromToken(fieldToken)).length;
-    if (!replacing && existing > 0 && !window.confirm(tr(
+    if (!replacing && existing > 0 && !await dialogs.confirm(tr(
       `Mẫu đã có trường "${powerPointFieldLabel(fieldKey, true)}". Chèn thêm thì CV sẽ hiện nội dung này ${existing + 1} lần. Vẫn chèn?`,
       `The template already has "${powerPointFieldLabel(fieldKey, false)}". Inserting it again shows this content ${existing + 1} times. Insert anyway?`,
     ))) return;
@@ -140,6 +146,16 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
     const transaction = active.state.tr.insertText(fieldToken, start, end);
     if (icon) syncContactIcon(active, transaction, start, icon);
     active.dispatch(transaction);
+    setChanged(true);
+  };
+
+  const saveListColumns = (next: string) => {
+    const active = activeDocument();
+    const token = wordFieldToken(next);
+    if (!active || !token || !configuredList) return;
+    const { from, to } = configuredList;
+    if (active.state.doc.textBetween(from, to) !== configuredList.token) return;
+    active.dispatch(active.state.tr.insertText(token, from, to));
     setChanged(true);
   };
 
@@ -159,7 +175,7 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
       binding = wordFieldAtSelection(paragraph.text, paragraph.positions, from, to);
       break;
     }
-    setSelectedBinding((previous) => previous?.token === binding?.token ? previous : binding);
+    setSelectedBinding((previous) => previous?.from === binding?.from && previous?.token === binding?.token ? previous : binding);
   };
 
   const bindingRows = (): PowerPointText => {
@@ -267,8 +283,8 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
   }).filter((item, index, items) => items.findIndex((other) => other.paragraph === item.paragraph
     && other.fragment === item.fragment) === index);
 
-  const close = () => {
-    if (!busy && (!changed || window.confirm(tr('Đóng và bỏ các sửa đổi Word chưa lưu?', 'Close and discard unsaved Word changes?')))) {
+  const close = async () => {
+    if (!busy && (!changed || await dialogs.confirm(tr('Đóng và bỏ các sửa đổi Word chưa lưu?', 'Close and discard unsaved Word changes?')))) {
       onClose();
     }
   };
@@ -308,7 +324,7 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
       return;
     }
     const missingMain = template && !download ? missingMainFields() : [];
-    if (missingMain.length && !window.confirm(tr(
+    if (missingMain.length && !await dialogs.confirm(tr(
       `Mẫu chưa gắn trường cho: ${missingMain.join(', ')}. Nếu tài liệu có những phần này, CV của ứng viên sẽ giữ nguyên chữ mẫu ở đó. Vẫn lưu?`,
       `The template has no fields for: ${missingMain.join(', ')}. If the document has these parts, candidates' CVs keep the sample text there. Save anyway?`,
     ))) return;
@@ -404,13 +420,16 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
               {tr('Bấm vào một mã trong mẫu để xem tên trường đã gắn.', 'Click a code in the template to see its field name.')}
             </p>}
           </div>
-          <div className="space-y-3">
+          {configuredList ? (
+            <ListColumnsEditor key={`${configuredList.from}:${configuredList.token}`} field={configuredList.field} vi={vi}
+              disabled={!ready || busy} apply={saveListColumns} />
+          ) : <div className="space-y-3">
             <div>
               <h4 className="font-medium text-ink">{tr('Trường CV', 'CV fields')}</h4>
               <p className="mt-1 text-sm text-slate-600">{tr('Đặt con trỏ hoặc bôi đen văn bản trong mẫu, rồi chọn trường để chèn.', 'Place the cursor or select text in the template, then choose a field to insert.')}</p>
             </div>
             <select aria-label={tr('Trường CV', 'CV field')} className={selectClass} value={field}
-              onChange={(event) => { setField(event.target.value); setItem(1); }}>
+              onChange={(event) => { setField(event.target.value); setListDetail(''); setEntry(1); setItem(1); }}>
               {templateFields.map(([viet, en, fields]) => <optgroup key={en} label={tr(viet, en)}>
                 {fields.flatMap(([key]) => key === 'fullName' ? [key, 'familyName', 'givenName'] : [key])
                   .map((key) => <option key={key} value={key}>{powerPointFieldLabel(key, vi)}</option>)}
@@ -420,27 +439,30 @@ export default function WordDocumentEditor({ word, title, onSave, onClose, templ
               <option value="socialLinks">{tr('Liên kết mạng xã hội', 'Social links')}</option>
               <option value="custom">{tr('Trường tự thêm', 'Custom field')}</option>
             </select>
-            {field === 'socialLinks' && <p className="text-xs text-slate-600">
+            <ListFieldSelect group={field} value={listDetail} vi={vi} className={selectClass}
+              onChange={(value) => { setListDetail(value); setEntry(1); setItem(1); }} />
+            {selectedField === 'socialLinks' && <p className="text-xs text-slate-600">
               {tr('Chèn trên một dòng riêng. GitHub và LinkedIn sẽ hiện icon theo link ứng viên nhập.',
                 'Insert on its own line. GitHub and LinkedIn icons follow the links entered by the candidate.')}
             </p>}
-            {(field === 'familyName' || field === 'givenName') && <p className="text-xs text-slate-600">
+            {(selectedField === 'familyName' || selectedField === 'givenName') && <p className="text-xs text-slate-600">
               {tr('CV tiếng Việt lấy họ ở đầu tên đầy đủ. CV tiếng Anh lấy họ ở cuối.', 'Vietnamese CVs take the family name from the beginning. English CVs take it from the end.')}
             </p>}
             {indexed && <select aria-label={tr('Mục số', 'Entry number')} className={selectClass} value={entry}
               onChange={(event) => setEntry(Number(event.target.value))}>
               {Array.from({ length: 10 }, (_, index) => <option key={index} value={index + 1}>{tr('Mục', 'Entry')} {index + 1}</option>)}
             </select>}
-            {(field === 'skill' || field === 'experienceHighlight') && <select aria-label={tr('Dòng số', 'Line number')}
+            {(selectedField === 'skill' || field === 'experienceHighlight') && <select aria-label={tr('Dòng số', 'Line number')}
               className={selectClass} value={item} onChange={(event) => setItem(Number(event.target.value))}>
-              {Array.from({ length: field === 'skill' ? 20 : 10 }, (_, index) => <option key={index} value={index + 1}>{tr('Dòng', 'Line')} {index + 1}</option>)}
+              {Array.from({ length: selectedField === 'skill' ? 20 : 10 }, (_, index) => <option key={index} value={index + 1}>{tr('Dòng', 'Line')} {index + 1}</option>)}
             </select>}
-            {field === 'custom' && <input className={selectClass} aria-label={tr('Tên trường tự thêm', 'Custom field name')}
+            {selectedField === 'custom' && <input className={selectClass} aria-label={tr('Tên trường tự thêm', 'Custom field name')}
               placeholder={tr('Ví dụ: Giải thưởng', 'Example: Awards')} maxLength={60} value={custom}
               onChange={(event) => setCustom(event.target.value)} />}
-            <button type="button" className={`${primaryButton} w-full justify-center`} disabled={!ready || busy || !fieldToken}
-              onMouseDown={(event) => event.preventDefault()} onClick={insertField}>{tr('Chèn trường', 'Insert field')}</button>
-          </div>
+            <button type="button" className={`${primaryButton} w-full justify-center`}
+              disabled={!ready || busy || !fieldToken} onMouseDown={(event) => event.preventDefault()}
+              onClick={insertField}>{tr('Chèn trường', 'Insert field')}</button>
+          </div>}
           <div className="space-y-3 border-t border-border pt-4">
             <button type="button" className={`${outlineButton} w-full justify-center`} disabled={!ready || busy}
               aria-expanded={reviewOpen} onClick={() => setReviewOpen((open) => !open)}>

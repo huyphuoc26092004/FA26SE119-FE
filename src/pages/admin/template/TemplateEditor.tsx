@@ -1,5 +1,7 @@
+import { useUnsavedNavigation } from '../../../utils/useUnsavedNavigation';
+import { dialogs } from '../../../app/notifications';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useBlocker } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -233,6 +235,7 @@ export function TemplateEditor({
   const [customTitle, setCustomTitle] = useState('');
   const [importBlock, setImportBlock] = useState('');
   const [importSlot, setImportSlot] = useState('');
+  const [validationAttempted, setValidationAttempted] = useState(false);
   const [mappingError, setMappingError] = useState('');
   const suggestions = useMemo(
     () => suggestImportedCvFields(
@@ -282,26 +285,9 @@ export function TemplateEditor({
   const isDirty = Boolean(documentChanged) || snapshot !== initialSnapshot.current;
 
   // Rời trang khi còn thay đổi chưa lưu (Huỷ, menu bên trái, nút Back): hỏi lại. Sau khi lưu thì cho đi.
-  const allowLeave = useRef(false);
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      isDirty && !allowLeave.current && currentLocation.pathname !== nextLocation.pathname,
+  const allowLeave = useUnsavedNavigation(
+    isDirty, 'Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?',
   );
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (window.confirm('Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi này?')) blocker.proceed();
-    else blocker.reset();
-  }, [blocker]);
-  // Đóng tab / tải lại trang khi còn thay đổi chưa lưu: trình duyệt tự hỏi lại.
-  useEffect(() => {
-    if (!isDirty) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [isDirty]);
 
   // Real-time validation
   const validation = useMemo(() => validateTemplateHtml(effectiveHtml), [effectiveHtml]);
@@ -358,11 +344,11 @@ export function TemplateEditor({
     : mode === 'code' ? serverPreview.data?.html ?? '' : renderedPreview;
 
   // Preset loader
-  const handleApplyPreset = (presetId: string) => {
+  const handleApplyPreset = async (presetId: string) => {
     const selected = PRESETS.find((s) => s.id === presetId);
     if (!selected) return;
     if (
-      !window.confirm(`Bạn có chắc muốn áp dụng mẫu dựng sẵn "${selected.name}"? Nội dung soạn thảo hiện tại sẽ được thay thế.`)
+      !await dialogs.confirm(`Bạn có chắc muốn áp dụng mẫu dựng sẵn "${selected.name}"? Nội dung soạn thảo hiện tại sẽ được thay thế.`)
     ) {
       return;
     }
@@ -394,8 +380,8 @@ export function TemplateEditor({
     setPreviewLanguage(next);
   };
 
-  const switchToDesign = () => {
-    if (window.confirm('Chuyển sang thiết kế bằng form? Bố cục HTML hiện tại sẽ được thay bằng bố cục tạo từ form.')) {
+  const switchToDesign = async () => {
+    if (await dialogs.confirm('Chuyển sang thiết kế bằng form? Bố cục HTML hiện tại sẽ được thay bằng bố cục tạo từ form.')) {
       setDesign(defaultDesign(designLanguage));
       setCssContent('');
     }
@@ -481,8 +467,8 @@ export function TemplateEditor({
     setMappingError('');
   };
 
-  const handleResetToDefault = () => {
-    if (window.confirm('Bạn có chắc chắn muốn đặt lại mã HTML về mẫu mặc định?')) {
+  const handleResetToDefault = async () => {
+    if (await dialogs.confirm('Bạn có chắc chắn muốn đặt lại mã HTML về mẫu mặc định?')) {
       loadSource(DEFAULT_STARTER_HTML);
     }
   };
@@ -490,22 +476,9 @@ export function TemplateEditor({
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (isSaving || (documentMode && !documentReady)) return;
-    if (!name.trim()) {
-      alert('Vui lòng nhập tên mẫu CV.');
-      return;
-    }
-    if (name.trim().length > NAME_MAX || careerPath.trim().length > CAREER_PATH_MAX || description.trim().length > DESCRIPTION_MAX) {
-      alert(`Tên mẫu và ngành nghề tối đa ${NAME_MAX} ký tự, mô tả tối đa ${DESCRIPTION_MAX.toLocaleString('vi-VN')} ký tự.`);
-      return;
-    }
-    if (!canSave) {
-      alert(mode === 'code' ? validationMessage : validation.errors.join(' '));
-      return;
-    }
-    if (tierCodes.length === 0) {
-      alert('Chọn ít nhất một gói được dùng mẫu CV này.');
-      return;
-    }
+    setValidationAttempted(true);
+    if (!name.trim() || name.trim().length > NAME_MAX || careerPath.trim().length > CAREER_PATH_MAX
+      || description.trim().length > DESCRIPTION_MAX || !canSave || tierCodes.length === 0) return;
 
     allowLeave.current = true;
     try {
@@ -645,6 +618,7 @@ export function TemplateEditor({
                   placeholder="VD: Mẫu Tối Giản Công Nghệ"
                   className={underlineInput}
                 />
+                {validationAttempted && !name.trim() && <p role="alert" className="mt-1 text-xs text-danger">Vui lòng nhập tên mẫu CV.</p>}
                 {name.length > NAME_MAX - 20 && (
                   <p className="mt-1 text-right text-[11px] tabular-nums text-slate-500">{name.length}/{NAME_MAX}</p>
                 )}
@@ -715,6 +689,9 @@ export function TemplateEditor({
             <fieldset>
               <legend className={fieldLabel}>Gói được dùng mẫu này *</legend>
               <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+                {validationAttempted && tierCodes.length === 0 && (
+                  <p role="alert" className="text-xs text-danger">Chọn ít nhất một gói được dùng mẫu CV này.</p>
+                )}
                 {(tierOptions.data ?? tierCodes.map((code) => ({ code, name: code }))).map((tier) => (
                   <label key={tier.code} className="inline-flex cursor-pointer items-center gap-2 text-sm text-ink">
                     <input type="checkbox" className="accent-brand" checked={tierCodes.includes(tier.code)} onChange={() => toggleTier(tier.code)} />

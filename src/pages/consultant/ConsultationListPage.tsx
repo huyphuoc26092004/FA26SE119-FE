@@ -1,3 +1,4 @@
+import { dialogs } from '../../app/notifications';
 import { useEffect, useMemo, useState } from 'react';
 import { useAuthStore } from '../../stores/authStore';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -444,7 +445,7 @@ export default function ConsultationListPage() {
                 <button
                   type="button"
                   disabled={closeMutation.isPending}
-                  onClick={() => window.confirm(c.closeConfirm) && closeMutation.mutate()}
+                  onClick={async () => { if (await dialogs.confirm({ message: c.closeConfirm, tone: 'danger' })) closeMutation.mutate(); }}
                   className="mt-3 border-b border-current pb-px text-[13px] text-danger disabled:opacity-40"
                 >
                   {c.close}

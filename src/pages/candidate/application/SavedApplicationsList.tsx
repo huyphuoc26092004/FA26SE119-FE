@@ -1,3 +1,4 @@
+import { dialogs } from '../../../app/notifications';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown, Search } from 'lucide-react';
 import type { ApplicationDraft } from '../../../types/domain';
@@ -310,9 +311,9 @@ export function SavedApplicationsList({
     onSelectDraft(draft);
   };
 
-  const handleDelete = (id: string, e: React.MouseEvent) => {
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (onDeleteDraft && window.confirm(t('applicationAssistance.deleteConfirm'))) {
+    if (onDeleteDraft && await dialogs.confirm({ message: t('applicationAssistance.deleteConfirm'), tone: 'danger' })) {
       onDeleteDraft(id);
     }
   };

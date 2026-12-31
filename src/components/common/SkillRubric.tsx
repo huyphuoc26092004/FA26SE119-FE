@@ -56,6 +56,33 @@ export const SKILL_LEVELS = [
 
 export type SkillLevelNumber = 0 | 1 | 2 | 3 | 4;
 
+export function SkillLevelPicker({ label, value, onChange, vietnamese = true, includeZero = false }: {
+  label: string;
+  value: SkillLevelNumber | undefined;
+  onChange: (level: SkillLevelNumber) => void;
+  vietnamese?: boolean;
+  includeZero?: boolean;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+      {SKILL_LEVELS.slice(includeZero ? 0 : 1).map((level) => (
+        <button
+          key={level.code}
+          type="button"
+          aria-pressed={value === level.level}
+          title={`${level.code} · ${level.label}: ${vietnamese ? level.desc : level.descEn}`}
+          onClick={() => onChange(level.level)}
+          className={`rounded-full border px-2.5 py-0.5 text-xs tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${
+            value === level.level ? 'border-brand bg-brand text-white' : 'border-ink/15 text-slate-600 hover:border-ink hover:text-ink'
+          }`}
+        >
+          {level.code} {level.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 const ITEM_LEVELS: NonNullable<SkillItem['level']>[] = ['Beginner', 'Intermediate', 'Advanced', 'Expert'];
 
 export const levelFromItem = (level?: SkillItem['level']): SkillLevelNumber =>

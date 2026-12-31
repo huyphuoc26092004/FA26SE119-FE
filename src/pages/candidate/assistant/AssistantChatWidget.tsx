@@ -1,3 +1,4 @@
+import { dialogs } from '../../../app/notifications';
 import { useCandidateAi } from '../../../layouts/CandidateAiTasks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -414,7 +415,7 @@ export function AssistantChatWidget() {
 
   const handleDeleteSession = async (id: string) => {
     if (operationInFlight.current || historyLoading) return;
-    if (!window.confirm(t('assistant.deleteConfirm'))) return;
+    if (!await dialogs.confirm({ message: t('assistant.deleteConfirm'), tone: 'danger' })) return;
     operationInFlight.current = true;
     setSaving(true);
     setActionError('');

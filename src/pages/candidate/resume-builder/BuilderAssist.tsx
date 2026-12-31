@@ -104,16 +104,45 @@ export function AiSuggest({ params, onApply, lang, guest = false }: { params: ()
   const c = copy[lang];
   const { busy: aiBusy } = useCandidateAi();
   const [state, setState] = useState<{ status: 'idle' | 'loading' | 'done' | 'error'; text?: string }>({ status: 'idle' });
+  const [showWritingTip, setShowWritingTip] = useState(false);
+  const { field, current } = params();
+  const hasSource = Boolean(current?.trim());
+  const writingTips = lang === 'vi' ? {
+    experience: 'Hãy ghi công việc bạn trực tiếp làm, công cụ đã dùng và kết quả nếu có.',
+    education: 'Hãy ghi môn học, đồ án hoặc hoạt động học tập liên quan mà bạn đã thực hiện.',
+    project: 'Hãy ghi mục tiêu dự án, phần bạn trực tiếp thực hiện và công nghệ đã dùng.',
+  } : {
+    experience: 'Describe what you did, the tools you used, and any results you can share.',
+    education: 'Describe relevant coursework, academic projects, or activities you completed.',
+    project: 'Describe the project goal, your contribution, and the technologies you used.',
+  };
 
   const run = async () => {
-    if (aiBusy) return;
+    const request = params();
+    if (aiBusy || state.status === 'loading' || !request.current?.trim()) return;
     setState({ status: 'loading' });
     try {
-      setState({ status: 'done', text: await suggestCvText(params(), { guest }) });
+      setState({ status: 'done', text: await suggestCvText(request, { guest }) });
     } catch (error) {
       setState({ status: 'error', text: guest ? guestErrorMessage(error, lang === 'vi') : authErrorMessage(error, c.aiError) });
     }
   };
+
+  if (!hasSource) {
+    if (field === 'experience' || field === 'education' || field === 'project') {
+      return <div className="mt-2">
+        <button type="button" aria-expanded={showWritingTip}
+          onClick={() => setShowWritingTip((visible) => !visible)}
+          className="cursor-pointer border-b border-current pb-px text-sm text-brand">
+          {c.ai}
+        </button>
+        {showWritingTip && <p className="mt-2 text-sm text-slate-500">{writingTips[field]}</p>}
+      </div>;
+    }
+    return <p className="mt-2 text-sm text-slate-500">
+      {lang === 'vi' ? 'Nhập nội dung để AI hỗ trợ viết lại.' : 'Enter some content for AI to rewrite.'}
+    </p>;
+  }
 
   return (
     <div className="mt-2">

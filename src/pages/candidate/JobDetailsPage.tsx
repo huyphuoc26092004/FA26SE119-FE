@@ -1,3 +1,5 @@
+import { toast as notify } from '../../app/notifications';
+import { confirmJobDeadline, upcomingJobDeadline } from '../../utils/jobDeadline';
 import { useMemo, useState } from 'react';
 import { useParams, Link, useLocation } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -63,7 +65,7 @@ const COLLAPSE_AFTER_CHARS = 1400;
 
 export default function JobDetailsPage() {
   const { jobId = '' } = useParams<{ jobId: string }>();
-  const { t } = useTranslation();
+  const { t, isVietnamese } = useTranslation();
   const location = useLocation();
   const queryClient = useQueryClient();
   const isCandidate = location.pathname.startsWith('/candidate');
@@ -74,7 +76,6 @@ export default function JobDetailsPage() {
 
   const [redirectModalOpen, setRedirectModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [contentExpanded, setContentExpanded] = useState(false);
 
@@ -84,10 +85,13 @@ export default function JobDetailsPage() {
   });
 
   const matchingUserId = useAuthStore((state) => state.user?.id);
+  const [confirmedMatch, setConfirmedMatch] = useState('');
+  const matchingContext = JSON.stringify([matchingUserId, jobId, matchingCvId, matchingBasis, job?.validThrough]);
+  const matchNeedsConfirmation = upcomingJobDeadline(job) !== null && confirmedMatch !== matchingContext;
   const { data: semantic } = useQuery({
     queryKey: ['jobSemanticMatch', matchingUserId, jobId, matchingCvId, matchingBasis, 'requirement-evidence-v1'],
     queryFn: () => getJobSemanticMatch(jobId, matchingCvId, matchingBasis),
-    enabled: !!jobId && !!matchingUserId,
+    enabled: !!job && !!matchingUserId && !matchNeedsConfirmation,
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: 60_000,
@@ -116,8 +120,7 @@ export default function JobDetailsPage() {
     onSuccess: (res) => {
       queryClient.setQueryData(['savedJobs'], res.ids);
       refreshJobActivity(queryClient);
-      setToastMessage(res.saved ? t('jobs.savedSuccess') : t('jobs.unsavedSuccess'));
-      setTimeout(() => setToastMessage(null), 3000);
+      notify.success(res.saved ? t('jobs.savedSuccess') : t('jobs.unsavedSuccess'));
     },
   });
 
@@ -194,22 +197,6 @@ export default function JobDetailsPage() {
     >
       {/* Toast */}
 
-      {toastMessage && (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-lg items-start justify-between gap-4 bg-ink px-5 py-3.5 text-sm text-white sm:inset-x-auto sm:right-6 sm:bottom-6"
-        >
-          <p className="leading-6">{toastMessage}</p>
-          <button
-            type="button"
-            onClick={() => setToastMessage(null)}
-            aria-label="Đóng"
-            className="shrink-0 p-1 text-slate-300 transition-colors hover:text-white cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
       {/* Back + quick actions */}
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 text-[13px]">
@@ -303,6 +290,14 @@ export default function JobDetailsPage() {
         ))}
       </dl>
 
+      {matchingUserId && matchNeedsConfirmation && (
+        <div className="my-4 flex flex-wrap items-center gap-3 text-sm">
+          <p>{isVietnamese ? 'JD này còn tối đa 3 ngày trước khi hết hạn.' : 'This job closes within 3 days.'}</p>
+          <button type="button" className={textLink} onClick={async () => {
+            if (await confirmJobDeadline(job, isVietnamese)) setConfirmedMatch(matchingContext);
+          }}>{isVietnamese ? 'Tiếp tục so khớp' : 'Continue matching'}</button>
+        </div>
+      )}
       <RequirementEvidencePanel report={semantic?.evidenceReport} />
       {/* Body: description + match aside */}
       <div className="mt-[clamp(3rem,6vw,4.5rem)] grid gap-x-[clamp(2.5rem,5vw,5rem)] gap-y-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">

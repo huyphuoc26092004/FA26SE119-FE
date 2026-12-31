@@ -1,3 +1,4 @@
+import type { ReviewDraft, ReviewRange } from './applicationReviewRanges';
 import { AI_QUEUE_MUTATION, useCandidateAi } from '../../../layouts/CandidateAiTasks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '../../../stores/authStore';
@@ -7,13 +8,15 @@ import { reviewApplication } from '../../../services/applicationService';
 import type { ApplicationLanguage } from '../../../types/domain';
 import { ApplicationReviewFeedback } from './ApplicationReviewFeedback';
 
-export function ApplicationReviewPanel({ draftId, text, language, vi, disabled }: {
+export function ApplicationReviewPanel({ draftId, draft, onSelectRange, language, vi, disabled }: {
   draftId: string;
-  text: string;
+  draft: ReviewDraft;
+  onSelectRange: (range: ReviewRange) => void;
   language: ApplicationLanguage;
   vi: boolean;
   disabled?: boolean;
 }) {
+  const text = [draft.subject, draft.content].filter(Boolean).join('\n\n');
   const { busy: aiBusy } = useCandidateAi();
   const owner = useAuthStore((state) => state.user?.id);
   const client = useQueryClient();
@@ -67,7 +70,7 @@ export function ApplicationReviewPanel({ draftId, text, language, vi, disabled }
         </p>}
         {result && (
           <div className="mt-4 break-words border-t border-border pt-4">
-            <ApplicationReviewFeedback feedback={result.feedback} vi={language !== 'English'} />
+            <ApplicationReviewFeedback feedback={result.feedback} vi={vi} draft={stale ? undefined : draft} onSelectRange={onSelectRange} />
           </div>
         )}
       </div>

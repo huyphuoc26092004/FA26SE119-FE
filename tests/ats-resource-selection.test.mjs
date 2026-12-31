@@ -1,3 +1,4 @@
+import { notificationModule, deadlineModule } from './notification-test-modules.mjs';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -109,6 +110,9 @@ function mount(source, exportName, props, extraModules) {
     'lucide-react': new Proxy({}, { get: (_, name) => name }), ...extraModules };
   const exports = {};
   runInNewContext(source, { exports, require: (name) => {
+      if (name.endsWith('/app/notifications')) return notificationModule;
+      if (name.endsWith('/utils/jobDeadline')) return deadlineModule;
+
     assert.ok(name in modules, `Unexpected import ${name}`); return modules[name];
   }, console, Date, Map, Set, URLSearchParams, localStorage: { getItem: () => null, setItem() {} },
   document: { addEventListener() {}, removeEventListener() {} }, setTimeout: () => 0, clearTimeout() {} });

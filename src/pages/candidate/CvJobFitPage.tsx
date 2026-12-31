@@ -1,3 +1,5 @@
+import { toast as notify } from '../../app/notifications';
+import { confirmJobDeadline, upcomingJobDeadline } from '../../utils/jobDeadline';
 import { resumeTargetJob } from '../../utils/resumeTargetJob';
 import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTasks';
 import { useState, useMemo, useEffect } from 'react';
@@ -457,7 +459,6 @@ export default function CvJobFitPage() {
   const [pastedJd, setPastedJd] = useState('');
   const jdText = pastedJd.trim();
   const canMatchPasted = jdText.length >= 30 && jdText.length <= 20_000;
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [redirectModalOpen, setRedirectModalOpen] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [jdOpen, setJdOpen] = useState(false);
@@ -546,9 +547,10 @@ export default function CvJobFitPage() {
   const stored = pastedMode ? (sameAttempt ? matchMutation.data : undefined) : storedFits[pairKey];
   const fitResult = stored?.fit;
 
-  const startMatch = () => {
+  const startMatch = async () => {
     if (aiBusy || !selectedCvId || resumesError || matchMutation.isPending
       || (pastedMode ? !canMatchPasted : !selectedJobId || jobsError)) return;
+    if (!pastedMode && upcomingJobDeadline(currentJob) !== null && !await confirmJobDeadline(currentJob, isVietnamese)) return;
     setSelectionError('');
     matchMutation.mutate({ cvId: selectedCvId, jobId: pastedMode ? '' : selectedJobId, pasted: pastedMode ? jdText : undefined });
   };
@@ -617,18 +619,16 @@ export default function CvJobFitPage() {
     mutationFn: () => toggleSavedJob(selectedJobId),
     onSuccess: (res) => {
       refreshJobActivity(queryClient);
-      setToastMessage(res.saved ? c.savedToast : c.unsavedToast);
-      setTimeout(() => setToastMessage(null), 3000);
+      notify.success(res.saved ? c.savedToast : c.unsavedToast);
     },
   });
 
   const handleCopy = (text: string, index: number) => {
     navigator.clipboard?.writeText(text);
     setCopiedIndex(index);
-    setToastMessage(c.copiedToast);
+    notify.success(c.copiedToast);
     setTimeout(() => {
       setCopiedIndex(null);
-      setToastMessage(null);
     }, 2500);
   };
 
@@ -727,22 +727,6 @@ export default function CvJobFitPage() {
 
   return (
     <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
-      {toastMessage && (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-lg items-start justify-between gap-4 bg-ink px-5 py-3.5 text-sm text-white sm:inset-x-auto sm:right-6 sm:bottom-6"
-        >
-          <p className="leading-6">{toastMessage}</p>
-          <button
-            type="button"
-            onClick={() => setToastMessage(null)}
-            aria-label={c.close}
-            className="shrink-0 p-1 text-slate-300 transition-colors hover:text-white cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
       <nav className="flex flex-wrap items-baseline gap-1.5 text-[13px] text-slate-600">
         <Link to="/candidate/resumes" className="border-b border-current pb-px transition-colors hover:text-ink">

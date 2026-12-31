@@ -1,3 +1,4 @@
+import { toast as notify } from '../../app/notifications';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -5,7 +6,6 @@ import { useTranslation } from '../../i18n';
 import { useAuthStore } from '../../stores/authStore';
 import {
   StatRow,
-  Toast,
   UnderlineTabs,
   formatMillions,
   smallPrimary,
@@ -60,10 +60,8 @@ export default function SubscriptionQuotaManagementPage({
   };
 
   // Toast message state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    notify.success(msg);
   };
 
   // Modal states
@@ -226,7 +224,6 @@ export default function SubscriptionQuotaManagementPage({
 
   return (
     <div>
-      <Toast message={toastMessage} />
 
       {/* Header */}
       <header>

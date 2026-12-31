@@ -1,3 +1,4 @@
+import { notifyFailure } from '../../app/notifications';
 import { Suspense, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -10,7 +11,6 @@ import {
 } from '../../services/resumeTemplateAdminService';
 import { TemplateEditor } from './template/TemplateEditor';
 import { getWordTemplate, isPowerPoint, prepareWordTemplate, type PdfEditFormat } from '../../services/resumeWordService';
-import { authErrorMessage } from '../../services/authService';
 import { outlineButton, primaryButton } from '../../components/admin/AdminKit';
 import { lazyDocument } from '../../components/resume/lazyDocument';
 
@@ -59,15 +59,15 @@ export default function ResumeTemplateEditorPage() {
   const wordMode = hasSavedWord || (!id && new URLSearchParams(location.search).get('format') === 'word');
 
   const goBack = (toast?: string) => navigate(backTo, { state: toast ? { toast } : null });
-  const errorText = (err: unknown) => (authErrorMessage(err, "Không lưu được mẫu CV."));
+
 
   const createMutation = useMutation({
     mutationFn: (payload: ResumeTemplateInput) => createAdminResumeTemplate(payload),
-    onError: (err: unknown) => alert('Lỗi tạo mẫu CV: ' + errorText(err)),
+    onError: (error) => notifyFailure(error, 'Không thể tạo mẫu CV. Vui lòng thử lại.'),
   });
   const updateMutation = useMutation({
     mutationFn: (payload: ResumeTemplateInput) => updateAdminResumeTemplate(id!, payload),
-    onError: (err: unknown) => alert('Lỗi cập nhật mẫu CV: ' + errorText(err)),
+    onError: (error) => notifyFailure(error, 'Không thể cập nhật mẫu CV. Vui lòng thử lại.'),
   });
 
   const handleSave = async (payload: ResumeTemplateInput) => {

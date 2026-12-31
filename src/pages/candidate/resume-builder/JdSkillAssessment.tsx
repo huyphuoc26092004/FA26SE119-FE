@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { SkillItem } from '../../../types/domain';
 import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { SKILL_LEVELS, SkillRubricButton, type SkillLevelNumber } from '../../../components/common/SkillRubric';
+import { SKILL_LEVELS, SkillLevelPicker, SkillRubricButton, type SkillLevelNumber } from '../../../components/common/SkillRubric';
 import { useTranslation } from '../../../i18n';
 import { JD_RUBRIC_THRESHOLD, jdLanguageEntries, jdSkillRatings, summarizeJdSkills, type JdReview, type JdLanguage } from './jdSkills';
 
@@ -57,7 +57,7 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
             const value = Object.hasOwn(ratings, name) ? ratings[name] : undefined;
             const target = rubricTargets.get(name);
             return (
-              <div key={name} role="radiogroup" aria-label={name}
+              <div key={name}
                 className="grid items-center gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[minmax(0,1fr)_11rem_auto]">
                 <span className="break-words text-sm font-medium text-ink">
                   {name}
@@ -68,20 +68,8 @@ export function JdSkillAssessment({ required, optional, rubricTargets, languages
                 <span className="text-xs text-slate-500">
                   {target ? tr("JD cần mức ", "JD needs ") + levelText(target) : ""}
                 </span>
-                <div className="flex flex-wrap gap-1">
-                  {SKILL_LEVELS.map(({ level, code, label }) => {
-                    const selected = value === level;
-                    return (
-                      <button key={level} type="button" role="radio" aria-checked={selected} title={code}
-                        onClick={() => setEdits((current) => ({ ...current, [name]: level }))}
-                        className={"min-h-9 whitespace-nowrap rounded-full px-2.5 text-sm transition-colors " + (selected
-                          ? "bg-brand-50 font-semibold text-brand"
-                          : "text-slate-600 hover:bg-ink/5 hover:text-ink")}>
-                        {code} · {label}
-                      </button>
-                    );
-                  })}
-                </div>
+                <SkillLevelPicker label={name} value={value} vietnamese={vi} includeZero
+                  onChange={(level) => setEdits((current) => ({ ...current, [name]: level }))} />
               </div>
             );
           })}

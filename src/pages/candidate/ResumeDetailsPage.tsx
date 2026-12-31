@@ -1,3 +1,4 @@
+import { dialogs, toast } from '../../app/notifications';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -14,7 +15,6 @@ import {
   Phone,
   Trophy,
   User,
-  X,
 } from 'lucide-react';
 import { getResumeById, deleteResume, getResumeTemplates, setDefaultResume } from '../../services/candidateService';
 import { TemplatePlanNotice } from '../../components/resume/TemplatePlanNotice';
@@ -59,11 +59,11 @@ const copy = {
     templateAts: 'Một cột chuẩn ATS',
     savedPdfTemplate: 'PDF dùng mẫu đã lưu trong trình chỉnh sửa CV.',
     savedTemplate: (name: string) => `Mẫu đã chọn · ${name}`,
-    editOnWord: 'Sửa trên Word',
+    editOnWord: 'Sửa trực tiếp trên tài liệu',
     editWithForm: 'Sửa bằng biểu mẫu',
     openingWord: 'Đang mở tài liệu…',
     wordSaved: 'Đã lưu bản Word của CV.',
-    wordPdfNote: 'Đây là bản Word bạn đã chỉnh sửa. Bấm "Tệp chỉnh sửa" để tải đúng bản này. Nút "Tải PDF" tạo PDF từ nội dung trong form; muốn PDF giống hệt bản Word, bấm "Sửa trên Word" rồi chọn "In / Lưu PDF".',
+    wordPdfNote: 'Bấm “Tệp chỉnh sửa” để tải bản tài liệu này. Nút “Tải PDF” tạo PDF từ dữ liệu trong biểu mẫu. Trong trình chỉnh sửa Word, bạn có thể chọn “In / Lưu PDF” để dùng bố cục tài liệu.',
     previewError: 'Không tải được bản xem trước của mẫu. Vui lòng thử lại.',
     overall: 'Điểm ATS tổng thể',
     overallNote: 'Dựa trên đối sánh ngữ nghĩa và tiêu chuẩn bộ lọc ATS tuyển dụng.',
@@ -105,11 +105,11 @@ const copy = {
     templateAts: 'One column, ATS standard',
     savedPdfTemplate: 'PDF uses the template saved in the CV editor.',
     savedTemplate: (name: string) => `Chosen template · ${name}`,
-    editOnWord: 'Edit in Word',
+    editOnWord: 'Edit document directly',
     editWithForm: 'Edit with form',
     openingWord: 'Opening document…',
     wordSaved: 'CV document saved.',
-    wordPdfNote: 'This is the Word file you edited. Use "Editable file" to download exactly this file. "Download PDF" builds the PDF from the form content; for a PDF that matches the Word file, open "Edit in Word" and choose "Print / Save as PDF".',
+    wordPdfNote: 'Use “Editable file” to download this document. “Download PDF” builds the PDF from the form data. In the Word editor, use “Print / Save as PDF” to preserve the document layout.',
     previewError: 'Could not load the template preview. Please try again.',
     overall: 'Overall ATS score',
     overallNote: 'Based on semantic matching and recruiter ATS screening standards.',
@@ -155,9 +155,7 @@ export default function ResumeDetailsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [downloadSuccessToast, setDownloadSuccessToast] = useState(false);
   const [chosenView, setSelectedTemplate] = useState<'saved' | 'two-column' | 'standard-ats' | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const [editingWord, setEditingWord] = useState<Blob>();
@@ -170,7 +168,7 @@ export default function ResumeDetailsPage() {
   });
 
   // BE chặn xác nhận, tải PDF và tệp chỉnh sửa khi mẫu của CV không thuộc gói hiện tại (403).
-  const { data: templates } = useQuery({
+  const { data: templates, isError: templatesFailed } = useQuery({
     queryKey: ['resume-templates'],
     queryFn: getResumeTemplates,
     enabled: !!cv?.templateId,
@@ -211,7 +209,7 @@ export default function ResumeDetailsPage() {
     onSuccess: (word) => setEditingWord(word),
     onError: (error) => setWordNotice({
       tone: 'error',
-      text: authErrorMessage(error, isVietnamese ? 'Không mở được tài liệu Word của CV.' : 'Could not open the CV document.'),
+      text: authErrorMessage(error, isVietnamese ? 'Không mở được tài liệu của CV.' : 'Could not open the CV document.'),
     }),
   });
 
@@ -229,7 +227,7 @@ export default function ResumeDetailsPage() {
   const autoOpened = useRef(false);
   const wantsWord = searchParams.get('edit') === 'word';
   const canEditWord = Boolean(cv?.hasWordDocument) && !lockedTemplate;
-  const templatesReady = !cv?.templateId || !!templates;
+  const templatesReady = !cv?.templateId || !!templates || templatesFailed;
   useEffect(() => {
     if (!wantsWord || autoOpened.current || !cv || !templatesReady) return;
     autoOpened.current = true;
@@ -238,7 +236,7 @@ export default function ResumeDetailsPage() {
       return params;
     }, { replace: true });
     if (canEditWord) openWordMutation.mutate(cv.id);
-    else navigate(`/candidate/resumes/${cv.id}/edit`, { replace: true });
+    else navigate(`/candidate/resumes/${cv.id}/edit?mode=form`, { replace: true });
   }, [wantsWord, cv, templatesReady, canEditWord, openWordMutation, setSearchParams, navigate]);
 
   const downloadMutation = useMutation({
@@ -247,9 +245,8 @@ export default function ResumeDetailsPage() {
       await downloadResumePdf(cv.id, cv.name);
     },
     retry: false,
-    onMutate: () => setDownloadSuccessToast(false),
     onSuccess: () => {
-      setDownloadSuccessToast(true);
+      toast.success(isVietnamese ? 'Đã tải CV dạng PDF.' : 'CV PDF downloaded.');
       queryClient.invalidateQueries({ queryKey: ['resume', resumeId] });
     },
   });
@@ -321,12 +318,12 @@ export default function ResumeDetailsPage() {
               >
                 {openWordMutation.isPending ? c.openingWord : c.editOnWord}
               </button>
-              <Link to={`/candidate/resumes/${cv.id}/edit`} className={`${textLink} text-[15px] text-slate-600`}>
+              <Link to={`/candidate/resumes/${cv.id}/edit?mode=form`} className={`${textLink} text-[15px] text-slate-600`}>
                 {c.editWithForm}
               </Link>
             </>
           ) : (
-            <Link to={`/candidate/resumes/${cv.id}/edit`} className={`${textLink} text-[15px] text-ink`}>
+            <Link to={`/candidate/resumes/${cv.id}/edit?mode=form`} className={`${textLink} text-[15px] text-ink`}>
               {t('resumes.editCv')}
             </Link>
           )}
@@ -375,22 +372,6 @@ export default function ResumeDetailsPage() {
       )}
 
       {/* Download toast */}
-      {downloadSuccessToast && (
-        <div
-          role="status"
-          className="mt-8 flex items-center justify-between gap-4 border-y border-brand-200 py-3 text-sm text-brand"
-        >
-          <p>{c.downloadToast(cv.name)}</p>
-          <button
-            type="button"
-            onClick={() => setDownloadSuccessToast(false)}
-            aria-label={c.closeToast}
-            className="p-1 text-brand transition-colors hover:text-ink cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
       {/* Meta row */}
       <section className="mt-[clamp(2.5rem,5vw,3.5rem)] flex flex-col gap-3 border-y border-t-ink border-b-border py-4 text-sm sm:flex-row sm:items-center sm:justify-between">
@@ -416,7 +397,15 @@ export default function ResumeDetailsPage() {
           </button>
           <button
             type="button"
-            onClick={() => setDeleteModalOpen(true)}
+            onClick={() => void dialogs.confirm({
+              title: t('resumes.deleteConfirmTitle'), tone: 'danger',
+              message: t('resumes.deleteConfirmDesc'),
+              confirmLabel: t('resumes.deleteCv'), cancelLabel: t('resumes.cancel'),
+              onConfirm: async () => {
+                await deleteMutation.mutateAsync();
+                toast.success(isVietnamese ? 'Đã xóa CV.' : 'CV deleted.');
+              },
+            })}
             className={`${textLink} text-danger hover:text-ink`}
           >
             {t('resumes.deleteCv')}
@@ -1231,42 +1220,6 @@ export default function ResumeDetailsPage() {
       </div>
 
       {/* Delete confirmation */}
-      {deleteModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-cv-title"
-        >
-          <div className="w-full max-w-md border border-border bg-canvas p-[clamp(1.5rem,4vw,2rem)]">
-            <h3
-              id="delete-cv-title"
-              className="border-b border-ink pb-3 text-[1.375rem] font-normal tracking-[-0.01em] text-ink"
-            >
-              {t('resumes.deleteConfirmTitle')}
-            </h3>
-            <p className="mt-4 text-sm leading-6 text-slate-600">{t('resumes.deleteConfirmDesc')}</p>
-            <div className="mt-7 flex flex-wrap items-center justify-end gap-x-6 gap-y-3">
-              <button
-                type="button"
-                onClick={() => setDeleteModalOpen(false)}
-                disabled={deleteMutation.isPending}
-                className={`${textLink} text-ink disabled:opacity-50`}
-              >
-                {t('resumes.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => deleteMutation.mutate()}
-                disabled={deleteMutation.isPending}
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-danger px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-800 disabled:opacity-50 cursor-pointer"
-              >
-                {deleteMutation.isPending ? c.deleting : t('resumes.deleteCv')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

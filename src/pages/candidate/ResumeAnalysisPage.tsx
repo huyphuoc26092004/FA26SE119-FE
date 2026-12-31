@@ -1,8 +1,9 @@
+import { notifyFailure, toast as notify } from '../../app/notifications';
 import { AI_QUEUE_MUTATION, useCandidateAi } from '../../layouts/CandidateAiTasks';
 import { useState, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import {
   getResumes,
   getResumeAnalysis,
@@ -179,7 +180,6 @@ export default function ResumeAnalysisPage() {
   const [rewriterCopied, setRewriterCopied] = useState(false);
 
   // Notification toast
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Target role selector in keywords tab
   const [targetRole, setTargetRole] = useState('Frontend Engineer');
@@ -216,13 +216,14 @@ export default function ResumeAnalysisPage() {
   const reanalyzeMutation = useMutation({
     mutationKey: AI_QUEUE_MUTATION,
     mutationFn: () => reanalyzeResume(effectiveResumeId),
-    onSuccess: (newAnalysis) => {
+    onMutate: () => notify.loading('Đang phân tích lại CV…'),
+    onSuccess: (newAnalysis, _, progress) => {
       queryClient.setQueryData(['resumeAnalysis', effectiveResumeId], newAnalysis);
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
       queryClient.invalidateQueries({ queryKey: ['resume', effectiveResumeId] });
-      setToastMessage('Đã phân tích lại CV với AI thành công! Điểm số và dữ liệu đã được cập nhật.');
-      setTimeout(() => setToastMessage(null), 4000);
+      notify.update(progress, 'Đã phân tích lại CV và cập nhật điểm.', 'success');
     },
+    onError: (error, _, progress) => notifyFailure(error, 'Không phân tích lại được CV.', progress),
   });
 
   // Filtered suggestions
@@ -264,13 +265,11 @@ export default function ResumeAnalysisPage() {
 
   const handleCopySuggestion = (text: string) => {
     navigator.clipboard?.writeText(text);
-    setToastMessage('Đã sao chép nội dung đề xuất vào bộ nhớ tạm!');
-    setTimeout(() => setToastMessage(null), 3000);
+    notify.success('Đã sao chép nội dung đề xuất vào bộ nhớ tạm!');
   };
 
   const handleExportPdf = () => {
-    setToastMessage('Đang chuẩn bị tệp báo cáo phân tích ATS PDF… Tệp sẽ tải về máy của bạn ngay!');
-    setTimeout(() => setToastMessage(null), 4000);
+    notify.info('Đang chuẩn bị tệp báo cáo phân tích ATS PDF… Tệp sẽ tải về máy của bạn ngay!');
   };
 
   if (resumesPending) return <Loading />;
@@ -318,22 +317,6 @@ export default function ResumeAnalysisPage() {
   return (
     <div className="w-full max-w-[min(100%,84rem)] pb-[clamp(2rem,5vw,4rem)]">
       {/* Toast */}
-      {toastMessage && (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-lg items-start justify-between gap-4 bg-ink px-5 py-3.5 text-sm text-white sm:inset-x-auto sm:right-6 sm:bottom-6"
-        >
-          <p className="leading-6">{toastMessage}</p>
-          <button
-            type="button"
-            onClick={() => setToastMessage(null)}
-            aria-label={c.closeToast}
-            className="shrink-0 p-1 text-slate-300 transition-colors hover:text-white cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
       <Link
         to={`/candidate/resumes/${effectiveResumeId}`}

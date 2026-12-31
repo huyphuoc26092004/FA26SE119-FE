@@ -1,3 +1,5 @@
+import { toast as notify } from '../../app/notifications';
+import { dialogs } from '../../app/notifications';
 import { useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,7 +14,6 @@ import {
   PriorityText,
   SectionHead,
   SubHead,
-  Toast,
   formatDateTime,
   pad2,
   primaryButton,
@@ -214,13 +215,11 @@ export default function ConsultationDetailsPage() {
     refetchInterval: (query) => bookingPollInterval(query.state.data) });
   const booking = bookings.data?.find(item => item.thread_id === id);
 
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [showResumeModal, setShowResumeModal] = useState(false);
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    notify.success(msg);
   };
 
   const {
@@ -285,7 +284,6 @@ export default function ConsultationDetailsPage() {
 
   return (
     <div className="pb-[clamp(3rem,6vw,5rem)]">
-      <Toast message={toastMessage} />
 
       {/* Back + meta */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
@@ -329,9 +327,13 @@ export default function ConsultationDetailsPage() {
         {!isBookedSession && status === 'PENDING' && (
           <button
             type="button"
-            onClick={() =>
-              statusMutation.mutate({ status: 'SCHEDULED', note: 'Chuyên gia đã duyệt lịch tư vấn.' })
-            }
+            onClick={async () => {
+              if (await dialogs.confirm(isVietnamese
+                ? 'Bạn có muốn đồng ý và xác nhận lịch tư vấn này?'
+                : 'Accept and confirm this consultation?')) {
+                statusMutation.mutate({ status: 'SCHEDULED', note: 'Chuyên gia đã duyệt lịch tư vấn.' });
+              }
+            }}
             disabled={statusMutation.isPending}
             className={primaryButton}
           >
@@ -372,8 +374,8 @@ export default function ConsultationDetailsPage() {
         {!isBookedSession && isOpen && (
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm(c.cancelConfirm)) {
+            onClick={async () => {
+              if (await dialogs.confirm({ message: c.cancelConfirm, tone: 'danger' })) {
                 statusMutation.mutate({ status: 'CANCELLED', note: 'Chuyên gia đã hủy lịch tư vấn.' });
               }
             }}

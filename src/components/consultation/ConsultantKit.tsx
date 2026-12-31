@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { ConsultationPriority, ConsultationStatus } from '../../types/consultation';
 import { tagClass } from '../ui/Tag';
 
@@ -233,19 +233,6 @@ export function ThinBar({
           aria-hidden
         />
       )}
-    </div>
-  );
-}
-
-export function Toast({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <div
-      role="status"
-      className="fixed bottom-6 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full bg-ink px-5 py-3 text-sm text-white sm:left-auto sm:right-6 sm:translate-x-0"
-    >
-      <Check size={15} className="shrink-0 text-mint" />
-      <span>{message}</span>
     </div>
   );
 }

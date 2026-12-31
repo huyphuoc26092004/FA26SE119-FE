@@ -1,3 +1,4 @@
+import { dialogs, notifyFailure, toast } from '../../app/notifications';
 import React, { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -20,7 +21,6 @@ import {
   resumeSePayCheckout,
   submitSePayForm,
 } from '../../services/subscriptionService';
-import { authErrorMessage } from '../../services/authService';
 import { PaymentCheckoutModal } from './subscription/PaymentCheckoutModal';
 import { InvoiceReceiptModal } from './subscription/InvoiceReceiptModal';
 import { TokenQuotaRulesModal } from './subscription/TokenQuotaRulesModal';
@@ -215,7 +215,6 @@ export const SubscriptionPage: React.FC = () => {
   });
   const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
   const [packs, setPacks] = useState<Awaited<ReturnType<typeof getTopupPacks>>>([]);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const queryClient = useQueryClient();
 
   const [selectedPlanForCheckout, setSelectedPlanForCheckout] = useState<SubscriptionPlan | null>(null);
@@ -242,7 +241,7 @@ export const SubscriptionPage: React.FC = () => {
       setPacks(topups);
       void queryClient.invalidateQueries({ queryKey: ['userSubscription'] });
     } catch (err) {
-      setNotice({ tone: 'error', text: authErrorMessage(err, 'Không tải được thông tin gói.') });
+      notifyFailure(err, 'Không tải được thông tin gói.');
     }
   };
 
@@ -251,13 +250,13 @@ export const SubscriptionPage: React.FC = () => {
   }, []);
 
   const handleCancelSubscription = async () => {
-    if (!userSubscription.subscriptionId || !window.confirm(c.cancelConfirm)) return;
+    if (!userSubscription.subscriptionId || !await dialogs.confirm({ message: c.cancelConfirm, tone: 'danger' })) return;
     try {
       await cancelSubscription(userSubscription.subscriptionId);
-      setNotice({ tone: 'ok', text: c.cancelledPlan });
+      toast.success(c.cancelledPlan);
       void refreshData();
     } catch (err) {
-      setNotice({ tone: 'error', text: authErrorMessage(err, 'Không hủy được gói.') });
+      notifyFailure(err, 'Không hủy được gói.');
     }
   };
 
@@ -265,18 +264,18 @@ export const SubscriptionPage: React.FC = () => {
     try {
       submitSePayForm(await resumeSePayCheckout(txn.id, plans));
     } catch (err) {
-      setNotice({ tone: 'error', text: authErrorMessage(err, 'Không mở lại được cổng thanh toán.') });
+      notifyFailure(err, 'Không mở lại được cổng thanh toán.');
     }
   };
 
   const handleReport = async (txn: PaymentTransaction) => {
-    const description = window.prompt(c.reportPrompt);
+    const description = await dialogs.input(c.reportPrompt);
     if (!description?.trim()) return;
     try {
       await reportPaymentIssue(txn.id, `${c.reportSubject} ${txn.orderCode}`, description.trim());
-      setNotice({ tone: 'ok', text: c.reportSent });
+      toast.success(c.reportSent);
     } catch (err) {
-      setNotice({ tone: 'error', text: authErrorMessage(err, 'Không gửi được báo lỗi.') });
+      notifyFailure(err, 'Không gửi được báo lỗi.');
     }
   };
 
@@ -292,7 +291,7 @@ export const SubscriptionPage: React.FC = () => {
     try {
       submitSePayForm(await purchaseTokenTopup(pack.id));
     } catch (err) {
-      setNotice({ tone: 'error', text: authErrorMessage(err, 'Chưa nạp được token.') });
+      notifyFailure(err, 'Chưa nạp được token.');
     } finally {
       setIsToppingUp(false);
     }
@@ -392,11 +391,6 @@ export const SubscriptionPage: React.FC = () => {
       <div className="mb-8 empty:hidden">
         <PaymentReturnNotice onSettled={() => void refreshData()} />
       </div>
-      {notice && (
-        <p role="status" className={`mb-8 border-l-2 py-1 pl-4 text-[15px] ${notice.tone === 'ok' ? 'border-brand text-brand' : 'border-danger text-danger'}`}>
-          {notice.text}
-        </p>
-      )}
       {/* ─── Plans ─── */}
       <Headline
         eyebrow={c.eyebrow}

@@ -1,3 +1,4 @@
+import { toast as notify, notifyFailure, dialogs } from '../../app/notifications';
 import { useState, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +8,6 @@ import {
   InfoRow,
   Modal,
   RowMenu,
-  Toast,
   UnderlineTabs,
   brandLink,
   dangerButton,
@@ -69,7 +69,6 @@ const copy = {
     toastUnlock: (n: string) => `Đã mở khoá tài khoản "${n}".`,
     toastRole: (n: string, r: string, p: number) => `Đã chuyển "${n}" sang ${r} với ${p} quyền.`,
     toastDelete: 'Đã xoá tài khoản.',
-    toastReset: (p: string) => `Đặt lại mật khẩu: ${p}.`,
     toastExport: 'Đã xuất danh sách người dùng CSV.',
     errCreate: 'Lỗi khi tạo người dùng.',
     errUpdate: 'Lỗi khi cập nhật.',
@@ -176,7 +175,6 @@ const copy = {
     toastUnlock: (n: string) => `Activated "${n}".`,
     toastRole: (n: string, r: string, p: number) => `Moved "${n}" to ${r} with ${p} permissions.`,
     toastDelete: 'Deleted the account.',
-    toastReset: (p: string) => `Password reset: ${p}.`,
     toastExport: 'Exported users to CSV.',
     errCreate: 'Could not create the user.',
     errUpdate: 'Could not update.',
@@ -301,15 +299,12 @@ export default function UserManagementPage() {
   const [userToRole, setUserToRole] = useState<AdminManagedUser | null>(null);
   const [newAssignedRole, setNewAssignedRole] = useState<UserRole>('CANDIDATE');
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
-  const [userToDelete, setUserToDelete] = useState<AdminManagedUser | null>(null);
   const [quickInspectUser, setQuickInspectUser] = useState<AdminManagedUser | null>(null);
 
   // Toast notification
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    notify.success(msg);
   };
 
   // Create form state
@@ -365,7 +360,7 @@ export default function UserManagementPage() {
       showToast(c.toastCreate(newUser.name));
     },
     onError: (err: Error) => {
-      showToast(err.message || c.errCreate);
+      notifyFailure(err, c.errCreate);
     },
   });
 
@@ -378,7 +373,7 @@ export default function UserManagementPage() {
       showToast(c.toastUpdate(updated.name));
     },
     onError: (err: Error) => {
-      showToast(err.message || c.errUpdate);
+      notifyFailure(err, c.errUpdate);
     },
   });
 
@@ -393,7 +388,7 @@ export default function UserManagementPage() {
       showToast(res.status === 'SUSPENDED' ? c.toastLock(res.name) : c.toastUnlock(res.name));
     },
     onError: (err: Error) => {
-      showToast(err.message || c.errLock);
+      notifyFailure(err, c.errLock);
     },
   });
 
@@ -407,7 +402,7 @@ export default function UserManagementPage() {
       showToast(c.toastRole(res.name, ROLE_LABEL[lang][res.role], res.permissions.length));
     },
     onError: (err: Error) => {
-      showToast(err.message || c.errRole);
+      notifyFailure(err, c.errRole);
     },
   });
 
@@ -416,18 +411,20 @@ export default function UserManagementPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-managed-users'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
-      setUserToDelete(null);
       showToast(c.toastDelete);
     },
     onError: (err: Error) => {
-      showToast(err.message || c.errDelete);
+      notifyFailure(err, c.errDelete);
     },
   });
 
   const resetPasswordMutation = useMutation({
     mutationFn: (id: string) => resetUserPassword(id),
     onSuccess: (pwd) => {
-      showToast(c.toastReset(pwd));
+      void dialogs.notice({
+        title: isVietnamese ? 'Mật khẩu tạm thời' : 'Temporary password',
+        message: pwd,
+      });
     },
   });
 
@@ -545,7 +542,6 @@ export default function UserManagementPage() {
 
   return (
     <div>
-      <Toast message={toastMessage} />
 
       {/* Header */}
       <header>
@@ -691,7 +687,11 @@ export default function UserManagementPage() {
                       label: c.menu.del,
                       tone: 'danger',
                       hidden: u.email === 'admin@example.com',
-                      onClick: () => setUserToDelete(u),
+                      onClick: () => void dialogs.confirm({
+                        message: c.deleteModal.text(u.name, u.email), tone: 'danger',
+                        title: c.deleteModal.title, confirmLabel: c.deleteModal.confirm, cancelLabel: c.deleteModal.cancel,
+                        onConfirm: async () => { await deleteMutation.mutateAsync(u.id); },
+                      }),
                     },
                   ]}
                 />
@@ -851,7 +851,11 @@ export default function UserManagementPage() {
             <>
               <button
                 type="button"
-                onClick={() => resetPasswordMutation.mutate(userToEdit.id)}
+                onClick={async () => {
+                  if (await dialogs.confirm({ tone: 'danger', message: isVietnamese
+                    ? 'Bạn có muốn đặt lại mật khẩu cho tài khoản này?'
+                    : 'Reset the password for this account?' })) resetPasswordMutation.mutate(userToEdit.id);
+                }}
                 disabled={resetPasswordMutation.isPending}
                 className={`${textLink} mr-auto text-slate-600`}
               >
@@ -1110,31 +1114,6 @@ export default function UserManagementPage() {
       )}
 
       {/* MODAL 6: DELETE CONFIRMATION */}
-      {userToDelete && (
-        <Modal
-          title={c.deleteModal.title}
-          eyebrow={userToDelete.name}
-          onClose={() => setUserToDelete(null)}
-          width="max-w-lg"
-          footer={
-            <>
-              <button type="button" onClick={() => setUserToDelete(null)} className={outlineButton}>
-                {c.deleteModal.cancel}
-              </button>
-              <button
-                type="button"
-                onClick={() => deleteMutation.mutate(userToDelete.id)}
-                disabled={deleteMutation.isPending}
-                className={dangerButton}
-              >
-                {deleteMutation.isPending ? c.deleteModal.deleting : c.deleteModal.confirm}
-              </button>
-            </>
-          }
-        >
-          <p className="text-[15px] leading-7 text-slate-700">{c.deleteModal.text(userToDelete.name, userToDelete.email)}</p>
-        </Modal>
-      )}
     </div>
   );
 }

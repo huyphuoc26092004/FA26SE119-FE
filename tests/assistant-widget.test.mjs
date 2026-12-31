@@ -1,3 +1,4 @@
+import { notificationModule } from './notification-test-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -102,7 +103,9 @@ function mountWidget(overrides = {}) {
     './assistantChatBus': { subscribeAssistantChat: () => () => undefined },
   };
   runInNewContext(compiled, {
-    exports, require: (name) => { assert.ok(name in modules, `unexpected import: ${name}`); return modules[name]; },
+    exports, require: (name) => {
+      if (name.endsWith('/app/notifications')) return notificationModule;
+       assert.ok(name in modules, `unexpected import: ${name}`); return modules[name]; },
     crypto: { randomUUID }, window: { addEventListener() {}, removeEventListener() {}, confirm: () => true },
     Date, Map, Set, console,
   });

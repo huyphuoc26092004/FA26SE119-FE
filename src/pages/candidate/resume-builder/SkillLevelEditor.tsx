@@ -1,6 +1,6 @@
 import { Plus, Sparkles } from 'lucide-react';
 import type { SkillItem } from '../../../types/domain';
-import { SKILL_LEVELS, SkillRubricButton, itemFromLevel, levelFromItem, type SkillLevelNumber } from '../../../components/common/SkillRubric';
+import { SkillLevelPicker, SkillRubricButton, itemFromLevel, levelFromItem, type SkillLevelNumber } from '../../../components/common/SkillRubric';
 import { sameSkill } from '../../../utils/skillTools';
 
 /**
@@ -76,26 +76,8 @@ export function SkillLevelEditor({ skills, detailed, onChange }: {
           return (
             <li key={skill} className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-sm text-ink">{skill}</span>
-              <div role="radiogroup" aria-label={`Mức ${skill}`} className="flex flex-wrap gap-1">
-                {SKILL_LEVELS.filter((l) => l.level > 0).map((l) => {
-                  const on = current === l.level;
-                  return (
-                    <button
-                      key={l.code}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      title={`${l.code} · ${l.label}: ${l.desc}`}
-                      onClick={() => setLevel(skill, on ? 0 : (l.level as SkillLevelNumber))}
-                      className={`rounded-full border px-2.5 py-0.5 text-xs tabular-nums transition-colors ${
-                        on ? 'border-brand bg-brand text-white' : 'border-ink/15 text-slate-600 hover:border-ink hover:text-ink'
-                      }`}
-                    >
-                      {l.code} <span className="hidden sm:inline">{l.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <SkillLevelPicker label={skill} value={current}
+                onChange={(level) => setLevel(skill, current === level ? 0 : level)} />
             </li>
           );
         })}

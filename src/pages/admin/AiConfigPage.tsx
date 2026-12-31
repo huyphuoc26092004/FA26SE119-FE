@@ -1,3 +1,4 @@
+import { toast as notify } from '../../app/notifications';
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +8,6 @@ import {
   Modal,
   Note,
   SectionHead,
-  Toast,
   UnderlineTabs,
   boxInput,
   brandLink,
@@ -86,10 +86,8 @@ export default function AiConfigPage() {
   const navigate = useNavigate();
   const tab: Tab = location.pathname.endsWith('/prompts') ? 'prompts' : 'models';
   const queryClient = useQueryClient();
-  const [toast, setToast] = useState<string | null>(null);
   const showToast = (message: string) => {
-    setToast(message);
-    setTimeout(() => setToast(null), 3000);
+    notify.success(message);
   };
   const configsQuery = useQuery({
     queryKey: ['admin', 'ai-configs'],
@@ -483,7 +481,6 @@ export default function AiConfigPage() {
           )}
         </Modal>
       )}
-      <Toast message={toast} />
     </div>
   );
 }
