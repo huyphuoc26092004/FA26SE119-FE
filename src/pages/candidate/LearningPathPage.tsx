@@ -1,3 +1,5 @@
+import { RoadmapSkillGroups } from './learning-path/RoadmapSkillGroups';
+import { confirmJobDeadline } from '../../utils/jobDeadline';
 import { AI_QUEUE_MUTATION, useCandidateAi, useRegisterAiTask } from '../../layouts/CandidateAiTasks';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -14,7 +16,7 @@ import { getJobById, getJobs } from '../../services/candidateService';
 import { JOB_ACTIVITY_QUERY_KEY, getJobActivity } from '../../services/jobActivityService';
 import { Loading } from '../../components/ui';
 import { useTranslation } from '../../i18n';
-import { FeatureList, LearningPathStart, RecentPaths, SkillChips } from './learning-path/LearningPathStart';
+import { FeatureList, LearningPathStart, RecentPaths } from './learning-path/LearningPathStart';
 import { LearningPathView } from './learning-path/LearningPathView';
 import { DeadlineFit } from '../../components/jobs/DeadlineFit';
 import { ErrorLine, RoadmapBuildError, skillPathCopy } from './SkillAssessmentPage';
@@ -131,13 +133,18 @@ export default function LearningPathPage() {
   });
 
   // Bấm "Tạo lộ trình học" ở Khám phá việc làm: tạo ngay một lần nếu việc này chưa có lộ trình.
+  const requestBuildPath = async () => {
+    if (job && await confirmJobDeadline(job, isVietnamese)) buildPath.mutate();
+  };
   const autoBuilt = useRef('');
   useEffect(() => {
-    if (!autoBuild || !jobId || !pathQuery.isSuccess || pathQuery.data || ai.busy) return;
+    if (!autoBuild || !jobId || !job || !pathQuery.isSuccess || pathQuery.data || ai.busy) return;
     if (autoBuilt.current === jobId) return;
     autoBuilt.current = jobId;
-    buildPath.mutate();
-  }, [autoBuild, jobId, pathQuery.isSuccess, pathQuery.data, ai.busy, buildPath]);
+    void confirmJobDeadline(job, isVietnamese).then((confirmed) => {
+      if (confirmed && autoBuilt.current === jobId) buildPath.mutate();
+    });
+  }, [autoBuild, jobId, job, pathQuery.isSuccess, pathQuery.data, ai.busy, buildPath, isVietnamese]);
 
   const clearJob = () => {
     const next = new URLSearchParams(searchParams);
@@ -242,7 +249,11 @@ export default function LearningPathPage() {
                 {job && (
                   <p className="mt-1 text-[15px] text-slate-600">{[job.company, job.location].filter(Boolean).join(' · ')}</p>
                 )}
-                {job && <SkillChips skills={job.skills} max={12} />}
+                {job && <RoadmapSkillGroups
+                  vi={isVietnamese}
+                  required={job.requiredSkills}
+                  improvements={path?.missing.filter((skill) => skill.status === 'NEEDS_PRACTICE')}
+                />}
               </div>
             </div>
           </section>
@@ -254,7 +265,7 @@ export default function LearningPathPage() {
                 <span className="min-w-0">{c.pathTitle}</span>
               </h2>
               {jobId && path && !buildingPath && (
-                <button type="button" onClick={() => buildPath.mutate()} disabled={ai.busy} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-brand hover:text-ink`}>
+                <button type="button" onClick={requestBuildPath} disabled={ai.busy} className={`${textLink} shrink-0 whitespace-nowrap text-[13px] text-brand hover:text-ink`}>
                   {c.rebuild}
                 </button>
               )}
@@ -279,7 +290,7 @@ export default function LearningPathPage() {
                   <p className="text-[15px] font-medium text-ink">{c.noPath}</p>
                   <p className="mt-1 text-[13px] leading-5 text-slate-600">{c.noPathNote}</p>
                 </div>
-                <button type="button" onClick={() => jobId ? buildPath.mutate() : setSearchParams({ source: 'pasted' })} disabled={ai.busy} className={`${primaryButton} shrink-0 whitespace-nowrap`}>
+                <button type="button" onClick={() => jobId ? requestBuildPath() : setSearchParams({ source: 'pasted' })} disabled={ai.busy} className={`${primaryButton} shrink-0 whitespace-nowrap`}>
                   {c.create}
                   <ArrowRight size={15} aria-hidden="true" />
                 </button>

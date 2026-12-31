@@ -1,3 +1,4 @@
+import { toast as notify, notifyFailure } from '../../app/notifications';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,7 +9,6 @@ import {
   Note,
   RadioRow,
   SectionHead,
-  Toast,
   UnderlineTabs,
   boxInput,
   brandLink,
@@ -51,10 +51,8 @@ export default function AnnouncementsPage() {
   };
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<Partial<Announcement> | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const showToast = (m: string) => {
-    setToast(m);
-    setTimeout(() => setToast(null), 3000);
+    notify.success(m);
   };
   const query = useQuery({ queryKey: ['admin', 'announcements'], queryFn: getAdminAnnouncements });
   const list = query.data ?? [];
@@ -70,7 +68,7 @@ export default function AnnouncementsPage() {
       queryClient.invalidateQueries({ queryKey: ['admin', 'announcements'] });
       showToast(kind === 'publish' ? 'Đã phát hành, người nhận sẽ thấy trong hộp thư' : 'Đã lưu trữ thông báo');
     },
-    onError: (e) => showToast(errorText(e)),
+    onError: (e) => notifyFailure(e),
   });
 
   return (
@@ -145,7 +143,6 @@ export default function AnnouncementsPage() {
           }}
         />
       )}
-      <Toast message={toast} />
     </div>
   );
 }

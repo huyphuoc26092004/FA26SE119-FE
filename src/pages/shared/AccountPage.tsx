@@ -1,3 +1,4 @@
+import { toast as notify } from '../../app/notifications';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,7 +10,6 @@ import {
   Modal,
   Note,
   SectionHead,
-  Toast,
   brandLink,
   dangerButton,
   dangerLink,
@@ -40,10 +40,8 @@ export default function AccountPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const logout = useAuthStore((s) => s.logout);
-  const [toast, setToast] = useState<string | null>(null);
   const showToast = (message: string) => {
-    setToast(message);
-    setTimeout(() => setToast(null), 3000);
+    notify.success(message);
   };
 
   const accountQuery = useQuery({ queryKey: ['me'], queryFn: getAccount });
@@ -303,7 +301,6 @@ export default function AccountPage() {
           {removeAccount.isError && <p className="mt-3 text-sm text-danger">{errorText(removeAccount.error)}</p>}
         </Modal>
       )}
-      <Toast message={toast} />
     </div>
   );
 }

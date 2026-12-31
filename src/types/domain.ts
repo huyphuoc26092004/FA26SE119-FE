@@ -48,7 +48,11 @@ export interface CandidateProfile {
   softSkills?: string[];
   completion: number;
 }
-export interface WorkExperience {
+export interface ListItemFields {
+  listValues?: Record<string, string>;
+}
+
+export interface WorkExperience extends ListItemFields {
   id: string;
   role: string;
   company: string;
@@ -60,7 +64,7 @@ export interface WorkExperience {
   highlights?: string[];
 }
 
-export interface EducationItem {
+export interface EducationItem extends ListItemFields {
   id: string;
   school: string;
   degree: string;
@@ -72,7 +76,7 @@ export interface EducationItem {
   highlights?: string[];
 }
 
-export interface ProjectItem {
+export interface ProjectItem extends ListItemFields {
   id: string;
   name: string;
   role?: string;
@@ -81,7 +85,7 @@ export interface ProjectItem {
   description: string;
 }
 
-export interface CertificationItem {
+export interface CertificationItem extends ListItemFields {
   id: string;
   name: string;
   issuer: string;
@@ -89,7 +93,7 @@ export interface CertificationItem {
   link?: string;
 }
 
-export interface LanguageItem {
+export interface LanguageItem extends ListItemFields {
   id: string;
   name: string;
   level: string;
@@ -170,6 +174,7 @@ export interface Resume {
   experience?: WorkExperience[];
   education?: EducationItem[];
   skills?: string[];
+  skillListValues?: Record<string, Record<string, string>>;
   detailedSkills?: SkillItem[];
   softSkills?: string[];
   projects?: ProjectItem[];

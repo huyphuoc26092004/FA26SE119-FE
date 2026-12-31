@@ -1,3 +1,5 @@
+import { decodeListColumns, encodeListColumns, type ListColumn } from './customListFields';
+
 export const templateFields = [
   ['Thông tin cá nhân', 'Personal information', [
     ['fullName', 'Họ và tên', 'Full name', 'Ví dụ: Nguyễn Minh Anh', 'Example: Alex Nguyen'],
@@ -43,7 +45,56 @@ export const fields = templateFields.flatMap<readonly [string, string, string, s
 export const boundFields = (text: string) => Array.from(text.matchAll(/\{\{([^}]+)}}/g), (match) => match[1].trim());
 export const indexedFieldPattern = /^(experience|education)(\d*)([A-Z].+)$/;
 
+export const listFieldDetails = {
+  skills: [['skill', 'Tên kỹ năng theo dòng', 'Skill name by line'], ['skillLevel', 'Trình độ', 'Proficiency']],
+  experiences: templateFields[2][2],
+  education: templateFields[3][2],
+  projects: [['projectsName', 'Tên dự án', 'Project name'], ['projectsRole', 'Vai trò dự án', 'Project role'], ['projectsDescription', 'Mô tả dự án', 'Project description']],
+  certifications: [['certificationsName', 'Tên chứng chỉ', 'Certificate name'], ['certificationsIssuer', 'Đơn vị cấp', 'Issuer'], ['certificationsDate', 'Ngày cấp', 'Issue date']],
+  languages: [['languagesName', 'Tên ngoại ngữ', 'Language name'], ['languagesLevel', 'Trình độ ngoại ngữ', 'Language proficiency']],
+} as const;
+
+export function listFieldOptions(field: string): readonly (readonly [string, string, string, ...string[]])[] {
+  return Object.hasOwn(listFieldDetails, field) ? listFieldDetails[field as keyof typeof listFieldDetails] : [];
+}
+
+export function detailListGroup(field: string) {
+  return (['projects', 'certifications', 'languages'] as const).find((group) =>
+    listFieldOptions(group).some(([key]) => key === field),
+  );
+}
+
+export type ConfigurableList = keyof typeof listFieldDetails;
+
+export function listColumns(field: string | undefined) {
+  const match = /^(skills|experiences|education|projects|certifications|languages)(?:List([1-9]\d{0,2})|Order([1-8]{1,8})|Spec([a-f0-9TNDCXYZ]+))?$/.exec(field ?? '');
+  if (!match) return;
+  const group = match[1] as ConfigurableList;
+  const count = listFieldOptions(group).length;
+  if (match[4]) {
+    const columns = decodeListColumns(match[4], count);
+    return columns && { group, columns };
+  }
+  if (match[3]) {
+    const indexes = [...match[3]].map((digit) => Number(digit) - 1);
+    if (indexes.some((index) => index >= count) || new Set(indexes).size !== indexes.length) return;
+    return { group, columns: indexes as ListColumn[] };
+  }
+  const defaults = group === 'experiences' ? 59 : group === 'education' ? 71 : group === 'skills' ? 1 : (1 << count) - 1;
+  const mask = match[2] ? Number(match[2]) : defaults;
+  if (mask >= 1 << count) return;
+  const indexes = Array.from({ length: count }, (_, index) => index).filter((index) => mask & (1 << index));
+  return { group, columns: indexes as ListColumn[] };
+}
+
+export function listColumnsField(group: ConfigurableList, columns: ListColumn[]) {
+  return columns.every((column) => typeof column === 'number')
+    ? `${group}Order${columns.map((index) => index + 1).join('')}`
+    : `${group}Spec${encodeListColumns(columns)}`;
+}
+
 export function powerPointFieldLabel(name: string, vi: boolean) {
+  name = listColumns(name)?.group ?? name;
   if (name === 'socialLinks') return vi ? 'Liên kết mạng xã hội' : 'Social links';
   if (name.startsWith('custom:')) return name.slice(7);
   const skill = /^skill(\d+)$/.exec(name);
@@ -56,7 +107,8 @@ export function powerPointFieldLabel(name: string, vi: boolean) {
   if (name === 'givenName') return vi ? 'Tên (gồm tên đệm)' : 'Given name (including middle names)';
   const indexed = indexedFieldPattern.exec(name);
   const key = indexed ? indexed[1] + indexed[3] : name;
-  const label = fields.find(([id]) => id === key)?.[vi ? 1 : 2] ?? name;
+  const group = detailListGroup(key);
+  const label = (group ? listFieldOptions(group) : fields).find(([id]) => id === key)?.[vi ? 1 : 2] ?? name;
   if (!indexed?.[2]) return label;
   const section = indexed[1] === 'experience' ? (vi ? 'Kinh nghiệm' : 'Experience') : (vi ? 'Học vấn' : 'Education');
   return `${label} · ${section} ${indexed[2]}`;

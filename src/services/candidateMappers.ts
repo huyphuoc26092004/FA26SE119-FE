@@ -350,6 +350,14 @@ const dateRange = (start?: string, end?: string, isCurrent?: boolean) => {
 };
 
 const rowId = (row: ApiRow, prefix: string, index: number) => str(row.id) || `${prefix}-${index}`;
+const listValues = (value: unknown) => Object.fromEntries(
+  Object.entries(obj(value)).filter((entry): entry is [string, string] =>
+    /^[0-9a-f]{8}$/.test(entry[0]) && typeof entry[1] === 'string'),
+);
+const rowListValues = (value: unknown) => {
+  const values = listValues(value);
+  return Object.keys(values).length ? { listValues: values } : {};
+};
 
 /** CV đầy đủ (GET /resumes/{id}) hoặc dòng danh sách (GET /resumes) thành `Resume`. */
 export function toResume(row: ApiRow): Resume {
@@ -396,6 +404,7 @@ export function toResume(row: ApiRow): Resume {
         isCurrent: Boolean(e.is_current),
         description: str(e.description),
         highlights: texts(e.highlights),
+        ...rowListValues(e.list_values),
       }),
     ),
     education: rows(data.education).map(
@@ -409,6 +418,7 @@ export function toResume(row: ApiRow): Resume {
         gpa: optStr(e.gpa),
         description: optStr(e.description),
         highlights: texts(e.highlights),
+        ...rowListValues(e.list_values),
       }),
     ),
     projects: rows(data.projects).map(
@@ -419,6 +429,7 @@ export function toResume(row: ApiRow): Resume {
         techStack: texts(p.technologies),
         link: optStr(p.project_url),
         description: str(p.description),
+        ...rowListValues(p.list_values),
       }),
     ),
     certifications: rows(data.certifications).map(
@@ -428,9 +439,14 @@ export function toResume(row: ApiRow): Resume {
         issuer: str(c.issuer),
         date: displayDate(c.display_date, c.issue_date),
         link: optStr(c.credential_url),
+        ...rowListValues(c.list_values),
       }),
     ),
     skills: consolidatedNames(skills.map((s) => str(s.name))),
+    ...(skills.some((s) => s.list_values) && {
+      skillListValues: Object.fromEntries(skills.filter((s) => s.list_values)
+        .map((s) => [consolidatedSkillName(str(s.name)), listValues(s.list_values)])),
+    }),
     detailedSkills: Array.isArray(fe.detailedSkills) ? consolidatedLevels(fe.detailedSkills as SkillItem[]) : undefined,
     softSkills: Array.isArray(fe.softSkills) ? texts(fe.softSkills) : undefined,
     languages: Array.isArray(fe.languages) ? (fe.languages as Resume['languages']) : undefined,
@@ -490,6 +506,7 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
       const range = dateRange(e.startDate, e.endDate, e.isCurrent);
       return {
         company_name: e.company || undefined,
+        list_values: e.listValues,
         job_title: e.role || undefined,
         location: e.location || undefined,
         start_date: range.start_date,
@@ -505,6 +522,7 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
       const range = dateRange(e.startDate, e.endDate);
       return {
         school_name: e.school || undefined,
+        list_values: e.listValues,
         degree: e.degree || undefined,
         major: e.field || undefined,
         gpa: e.gpa || undefined,
@@ -517,6 +535,7 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
       };
     }),
     projects: (cv.projects ?? []).map((p) => ({
+      list_values: p.listValues,
       project_name: p.name || undefined,
       role: p.role || undefined,
       description: p.description || undefined,
@@ -524,13 +543,16 @@ export function toStructuredData(cv: Partial<Resume>): ApiRow {
       project_url: p.link || undefined,
     })),
     certifications: (cv.certifications ?? []).map((c) => ({
+      list_values: c.listValues,
       name: c.name,
       issuer: c.issuer || undefined,
       issue_date: toIsoDate(c.date),
       display_date: c.date || undefined,
       credential_url: c.link || undefined,
     })),
-    skills: consolidatedNames(cv.skills ?? []).map((name) => ({ name, proficiency_level: levelOf(name) })),
+    skills: consolidatedNames(cv.skills ?? []).map((name) => ({
+      name, proficiency_level: levelOf(name), list_values: cv.skillListValues?.[name],
+    })),
   };
 }
 

@@ -1,3 +1,4 @@
+import { toast as notify } from '../../app/notifications';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +12,6 @@ import {
   SegmentLinks,
   StatRow,
   ThinBar,
-  Toast,
   UnderlineTabs,
   brandLink,
   formatMillions,
@@ -440,7 +440,6 @@ export default function AdminDashboardPage() {
 
   const [timeRange, setTimeRange] = useState<TimeRange>('7d');
   const [activeTab, setActiveTab] = useState<DetailTab>('system');
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // User table search & filter state
   const [userSearch, setUserSearch] = useState('');
@@ -453,8 +452,7 @@ export default function AdminDashboardPage() {
   // Maintenance Confirmation Modal
 
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    notify.success(msg);
   };
 
   const {
@@ -660,7 +658,6 @@ export default function AdminDashboardPage() {
 
   return (
     <div>
-      <Toast message={toastMessage} />
 
       {/* Header */}
       <header>

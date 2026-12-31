@@ -1,4 +1,4 @@
-import { forwardRef, useState } from 'react';
+import { forwardRef, useState, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Copy, Download, ListOrdered, Mail, PenLine, Printer, Wand2 } from 'lucide-react';
 import type { ApplicationContentType, ApplicationLanguage } from '../../../types/domain';
@@ -9,6 +9,7 @@ interface ApplicationEditorProps {
   contentType: ApplicationContentType;
   language: ApplicationLanguage;
   subject: string;
+  subjectRef?: Ref<HTMLInputElement>;
   content: string;
   onChangeSubject: (subject: string) => void;
   onChangeContent: (content: string) => void;
@@ -141,6 +142,7 @@ export const ApplicationEditor = forwardRef<HTMLTextAreaElement, ApplicationEdit
     contentType,
     language,
     subject,
+    subjectRef,
     content,
     onChangeSubject,
     onChangeContent,
@@ -265,6 +267,7 @@ export const ApplicationEditor = forwardRef<HTMLTextAreaElement, ApplicationEdit
               </label>
               <input
                 id="app-subject"
+                ref={subjectRef}
                 type="text"
                 value={subject}
                 maxLength={300}

@@ -1,3 +1,7 @@
+import { RoadmapSkillGroups } from './learning-path/RoadmapSkillGroups';
+import { assessmentJobTitle } from '../../utils/assessmentJobTitle';
+import { dialogs } from '../../app/notifications';
+import { confirmJobDeadline } from '../../utils/jobDeadline';
 import { useEffect, useState, type ReactNode } from 'react';
 import { AI_QUEUE_MUTATION, useCandidateAi, useRegisterAiTask } from '../../layouts/CandidateAiTasks';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -459,11 +463,11 @@ export function AssessmentResult({ session, c, vi, reviewOpen }: { session: JdAs
                   </span>}
                   {s.previousProfileLevel != null && s.profileStatus === 'KEPT_HIGHER' && (
                     <button type="button" disabled={confirmLevel.isPending} className="text-brand underline"
-                      onClick={() => {
+                      onClick={async () => {
                         const message = vi
                           ? `Đổi mức ${s.skill} trong hồ sơ từ L${s.previousProfileLevel} xuống L${s.assessedLevel}?`
                           : `Lower ${s.skill} on your profile from L${s.previousProfileLevel} to L${s.assessedLevel}?`;
-                        if (window.confirm(message)) confirmLevel.mutate(s.skill);
+                        if (await dialogs.confirm(message)) confirmLevel.mutate(s.skill);
                       }}>{vi ? 'Dùng mức từ bài test' : 'Use assessed level'}</button>
                   )}
                 </span>
@@ -799,9 +803,12 @@ export default function SkillAssessmentPage() {
   const jdLevels = new Map(proficiencyRows.map((skill) => [normSkill(skill.skill_name), skill.required_level]));
   const jdLevelLabel = (name: string) => {
     const level = jdLevels.get(normSkill(name));
-    return level == null
+    const levelLabel = level == null
       ? (isVietnamese ? 'Chưa xác định mức JD' : 'JD level unavailable')
       : `${isVietnamese ? 'Mức JD' : 'JD level'} · L${level}`;
+    const option = deepOptions.find((skill) => normSkill(skill.skill_name) === normSkill(name));
+    const requirement = requirementLabel(option);
+    return requirement ? `${requirement} · ${levelLabel}` : levelLabel;
   };
   const analyzedSkillNames = new Set(proficiencyRows.map((skill) => normSkill(skill.skill_name)));
   const unassessedJobSkills = !pastedMode && job
@@ -814,6 +821,7 @@ export default function SkillAssessmentPage() {
     ? ['learningPath', 'pasted-session', selectedSessionId, savedRoadmapId]
     : ['learningPath', ...contextKey, cvId];
   const [budgetChoice, setBudgetChoice] = useState<{ target: string; config: AssessmentConfiguration; mode?: string }>();
+  const [deepChoice, setDeepChoice] = useState<{ target: string; skills: string[] }>();
   const budgetTarget = pastedMode ? pastedJd.trim() : jobId;
   const chosenBudget = budgetChoice?.target === budgetTarget ? budgetChoice.config : undefined;
   const budgetQuery = useQuery({
@@ -825,12 +833,28 @@ export default function SkillAssessmentPage() {
   const budget = budgetQuery.data;
   const foundationLabel = isVietnamese ? 'Kiến thức nền' : 'Foundation';
   const practicalLabel = isVietnamese ? 'Vận dụng' : 'Practical';
-  const configuration = chosenBudget ?? (budget ? {
+  const isDeep = deepChoice?.target === budgetTarget;
+  const deepOptions = budget?.deep_skill_options ?? [];
+  const requirementLabel = (skill?: (typeof deepOptions)[number]) => {
+    if (skill?.priority == null) return undefined;
+    if (skill.priority <= 2) return isVietnamese ? 'Bắt buộc' : 'Required';
+    if (skill.mandatory_alternative) return isVietnamese ? 'Lựa chọn thay thế cho yêu cầu bắt buộc' : 'Alternative for a required criterion';
+    if (skill.priority === 3) return isVietnamese ? 'Ưu tiên' : 'Preferred';
+    return undefined;
+  };
+  const selectedDeep = deepOptions.filter((skill) => deepChoice?.skills.includes(skill.skill_name));
+  const deepTotal = selectedDeep.reduce((sum, skill) => sum + skill.question_count, 0);
+  const deepFoundation = selectedDeep.reduce((sum, skill) => sum + skill.foundation_count, 0);
+  const configuration = isDeep ? {
+    questionCount: deepTotal,
+    foundationQuestionCount: deepFoundation,
+    deepSkills: selectedDeep.map((skill) => skill.skill_name),
+  } : chosenBudget ?? (budget ? {
     questionCount: budget.configured_question_count,
     foundationQuestionCount: budget.configured_foundation_count,
   } : undefined);
   const budgetWarnings: string[] = [];
-  if (budget && configuration) {
+  if (budget && configuration && !isDeep) {
     if (budget.warnings.includes('INDEPENDENT_COVERAGE_LIMITED')) {
       budgetWarnings.push(isVietnamese
         ? `Chưa đủ câu để hỏi trực tiếp từng kỹ năng. Đề có ${configuration.questionCount} câu, cần ít nhất ${budget.minimum_coverage_question_count} câu.`
@@ -838,8 +862,8 @@ export default function SkillAssessmentPage() {
     }
     if (budget.warnings.includes('PROFICIENCY_EVIDENCE_LIMITED')) {
       budgetWarnings.push(isVietnamese
-        ? `Đề có ${configuration.questionCount} câu, ít hơn mức chuyên sâu đề xuất là ${budget.deep_assessment_question_count} câu. Một số kỹ năng có thể đã được hỏi nhưng vẫn chưa đủ bằng chứng để xác nhận trình độ.`
-        : `The test has ${configuration.questionCount} questions, below the in-depth recommendation of ${budget.deep_assessment_question_count}. Some skills may be tested without enough evidence to confirm proficiency.`);
+        ? 'Bài này có thể chưa đủ câu để xác định trình độ ở một số kỹ năng. Bạn có thể chọn Đánh giá chuyên sâu để kiểm tra kỹ hơn những kỹ năng cần xác định trình độ.'
+        : 'This test may have too few questions to determine your level in some skills. Choose In-depth assessment to evaluate those skills more closely.');
     }
     if (budget.warnings.includes('PART_BUDGET_LIMITED')) {
       const parts = [
@@ -932,7 +956,8 @@ export default function SkillAssessmentPage() {
     onSuccess: registerAiTask,
   });
   // Bấm tạo lộ trình ở bước nào cũng chuyển sang trang Lộ trình học để theo dõi tiến trình.
-  const requestBuildPath = () => {
+  const requestBuildPath = async () => {
+    if (!pastedMode && (!job || !await confirmJobDeadline(job, isVietnamese))) return;
     buildPath.mutate();
     if (step !== 'learning-path') navigate(hrefFor('learning-path'));
   };
@@ -986,7 +1011,7 @@ export default function SkillAssessmentPage() {
   const hasSkills = jdSkills.length > 0;
   const targetTitle = pastedMode
     ? (session?.jobTitle || fc.pastedJd)
-    : job?.title ?? session?.jobTitle ?? '';
+    : assessmentJobTitle(job?.title ?? session?.jobTitle ?? '');
 
   // Bước 01 → 02: với JD dán thì chạy phân tích kỹ năng JD rồi sang trang kết quả.
   const canGoResult = pastedMode ? (pastedValid || !!selectedSessionId) && !analyzing && !busyAi : !!jobId;
@@ -995,17 +1020,19 @@ export default function SkillAssessmentPage() {
     navigate(hrefFor('result', { cvId: cvId || 'none' }));
   };
 
-  const requestTest = () => {
-    if (!budget || !configuration) return;
+  const requestTest = async (goToSetup = false) => {
+    if (!budget || !configuration || (isDeep && (deepTotal === 0 || deepTotal > 20))) return;
     if (budgetWarnings.length > 0) {
       const confirmation = isVietnamese ? 'Bạn có muốn tiếp tục tạo bài?' : 'Generate the assessment anyway?';
-      if (!window.confirm([...budgetWarnings.map((warning) => `• ${warning}`), confirmation].join('\n\n'))) return;
+      if (!await dialogs.confirm([...budgetWarnings.map((warning) => `• ${warning}`), confirmation].join('\n\n'))) return;
     }
+    if (!pastedMode && (!job || !await confirmJobDeadline(job, isVietnamese))) return;
     startTest.mutate();
+    if (goToSetup) navigate(hrefFor('result'));
   };
 
   const startButton = (label: string) => (
-    <button type="button" onClick={requestTest} disabled={!testReady || busyAi || !budget} className={`${primaryButton} shrink-0`}>
+    <button type="button" onClick={() => requestTest()} disabled={!testReady || busyAi || !budget || (isDeep && (deepTotal === 0 || deepTotal > 20))} className={`${primaryButton} shrink-0`}>
       {label}
       <ArrowRight size={15} aria-hidden="true" />
     </button>
@@ -1099,7 +1126,7 @@ export default function SkillAssessmentPage() {
                 {jobsQuery.isPending ? (
                   <p className="flex h-11 items-center border-b border-slate-400 text-sm text-slate-500">…</p>
                 ) : (
-                  <JobPicker jobs={jobsQuery.data ?? []} selectedId={jobId} activity={activity} onSelect={selectJob} c={pickerCopy} label={c.jobLabel} />
+                  <JobPicker jobs={(jobsQuery.data ?? []).map((item) => ({ ...item, title: assessmentJobTitle(item.title) }))} selectedId={jobId} activity={activity} onSelect={selectJob} c={pickerCopy} label={c.jobLabel} />
                 )}
               </div>
             </div>
@@ -1330,24 +1357,63 @@ export default function SkillAssessmentPage() {
                         ].map(({ mode, name, description, total, foundation }) => {
                           const questionCount = Math.max(2, Math.min(80, total));
                           const foundationQuestionCount = Math.min(foundation, questionCount - 1);
-                          const isSelected = (chosenBudget ? budgetChoice?.mode : 'standard') === mode;
+                          const isSelected = (isDeep ? 'deep' : chosenBudget ? budgetChoice?.mode : 'standard') === mode;
                           return (
                             <button key={name} type="button" aria-pressed={isSelected}
                               className={`rounded-md border p-3 text-left hover:border-brand ${isSelected ? 'border-brand' : 'border-border'}`}
-                              onClick={() => setBudgetChoice({
-                                target: budgetTarget, mode, config: { questionCount, foundationQuestionCount },
-                              })}>
+                              onClick={() => {
+                                if (mode === 'deep') {
+                                  if (!isDeep) {
+                                    setDeepChoice({ target: budgetTarget, skills: [] });
+                                    setBudgetChoice(undefined);
+                                  }
+                                } else {
+                                  setDeepChoice(undefined);
+                                  setBudgetChoice({ target: budgetTarget, mode, config: { questionCount, foundationQuestionCount } });
+                                }
+                              }}>
                               <span className="block font-medium text-ink">{name}</span>
                               <span className="mt-1 block text-slate-600">{description}</span>
                               <span className="mt-2 block text-xs text-slate-600">
-                                {questionCount} {isVietnamese ? 'câu' : 'questions'} · {foundationQuestionCount} {foundationLabel} /{' '}
-                                {questionCount - foundationQuestionCount} {practicalLabel}
+                                {mode === 'deep' ? (isVietnamese ? 'Tối đa 20 câu mỗi lượt' : 'Up to 20 questions per round') : <>{questionCount} {isVietnamese ? 'câu' : 'questions'} · {foundationQuestionCount} {foundationLabel} /{' '}
+                                {questionCount - foundationQuestionCount} {practicalLabel}</>}
                               </span>
                             </button>
                           );
                         })}
                       </div>
                     </fieldset>
+                    {isDeep && (
+                      <fieldset className="rounded-lg border border-border px-3 pb-3">
+                        <legend className="px-1 font-medium">{isVietnamese ? 'Chọn kỹ năng cho lượt này' : 'Choose skills for this round'}</legend>
+                        <p className="mb-2 text-slate-600">
+                          {isVietnamese
+                            ? 'Nếu tổng vượt 20 câu, bỏ bớt kỹ năng và chọn nhóm còn lại ở lượt sau.'
+                            : 'If the total exceeds 20 questions, remove some skills and select them in a later round.'}
+                        </p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {deepOptions.map((skill) => (
+                            <label key={skill.skill_name} className="flex items-center gap-2">
+                              <input type="checkbox" checked={deepChoice.skills.includes(skill.skill_name)}
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  setDeepChoice({
+                                    target: budgetTarget,
+                                    skills: checked ? [...deepChoice.skills, skill.skill_name]
+                                      : deepChoice.skills.filter((name) => name !== skill.skill_name),
+                                  });
+                                }} />
+                              <span>{skill.skill_name}{requirementLabel(skill) && <> · <strong>{requirementLabel(skill)}</strong></>} · {skill.required_level == null
+                                ? (isVietnamese ? 'JD chưa có mức' : 'JD level unspecified')
+                                : 'L' + skill.required_level} · {skill.question_count} {isVietnamese ? 'câu' : 'questions'}</span>
+                            </label>
+                          ))}
+                        </div>
+                        {deepTotal > 20 && <p role="status" className="mt-2 text-danger">
+                          {isVietnamese ? 'Nhóm này vượt giới hạn 20 câu mỗi lượt.' : 'This selection exceeds 20 questions per round.'}
+                        </p>}
+                      </fieldset>
+                    )}
                     {budgetWarnings.length > 0 && (
                       <ul role="status" className="list-disc space-y-1 pl-5 text-slate-600">
                         {budgetWarnings.map((warning) => <li key={warning}>{warning}</li>)}
@@ -1361,7 +1427,7 @@ export default function SkillAssessmentPage() {
                   <span>{lc.testNote}</span>
                 </p>
                 {completedTest && (
-                  <button type="button" onClick={requestTest} disabled={!testReady || busyAi || !budget} className={`${textLink} mt-1 text-[13px] text-ink`}>
+                  <button type="button" onClick={() => requestTest()} disabled={!testReady || busyAi || !budget || (isDeep && (deepTotal === 0 || deepTotal > 20))} className={`${textLink} mt-1 text-[13px] text-ink`}>
                     {c.newTest}
                   </button>
                 )}
@@ -1378,7 +1444,7 @@ export default function SkillAssessmentPage() {
           {!pastedMode && job && (
             <>
               <p className={asideHead}>{c.jobTitle}</p>
-              <p className="pt-3 text-[15px] font-medium text-ink">{job.title}</p>
+              <p className="pt-3 text-[15px] font-medium text-ink">{assessmentJobTitle(job.title)}</p>
               <p className="mt-0.5 text-[13px] text-slate-600">{[job.company, job.location].filter(Boolean).join(' · ')}</p>
               <Link to={`/candidate/jobs/${job.id}`} className={`${textLink} mt-3 text-[13px] text-ink`}>{c.viewJob}</Link>
               <Link
@@ -1428,7 +1494,7 @@ export default function SkillAssessmentPage() {
             <button type="button" onClick={() => setReviewOpen((o) => !o)} aria-expanded={reviewOpen} className={`${textLink} text-[13px] text-brand hover:text-ink`}>
               {reviewOpen ? c.hideReview : c.review}
             </button>
-            <button type="button" onClick={() => { requestTest(); navigate(hrefFor('result')); }} disabled={!testReady || busyAi || !budget} className={`${textLink} text-[13px] text-ink`}>
+            <button type="button" onClick={() => requestTest(true)} disabled={!testReady || busyAi || !budget || (isDeep && (deepTotal === 0 || deepTotal > 20))} className={`${textLink} text-[13px] text-ink`}>
               {c.newTest}
             </button>
           </div>
@@ -1436,18 +1502,7 @@ export default function SkillAssessmentPage() {
         </div>
         <aside className={asideCls}>
           <p className={asideHead}>{fc.pathWillHave}</p>
-          {weakSkills.length > 0 ? (
-            <ul>
-              {[...weakSkills].sort((a, b) => a.score - b.score).map((s) => (
-                <li key={s.skill} className="flex justify-between gap-4 border-b border-border py-2.5 text-[14px]">
-                  <span className="min-w-0 truncate text-ink">{s.skill}</span>
-                  <span className="shrink-0 tabular-nums text-danger">{s.score}%</span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="py-3 text-[13px] leading-6 text-slate-600">{fc.pathAllPassShort}</p>
-          )}
+          <RoadmapSkillGroups vi={isVietnamese} required={job?.requiredSkills} improvements={completedTest ? weakSkills : undefined} />
           <p className="mt-2 text-[12px] leading-5 text-slate-500">{c.pathNote}</p>
           <div className="mt-5 flex flex-col items-start gap-3">
             {path && !pathBeforeTest && !path.outdated ? (
@@ -1485,10 +1540,10 @@ export default function SkillAssessmentPage() {
             <Working text={c.pathCreating} />
           ) : !path ? (
             <div className="flex flex-col gap-4 border-y border-border py-5 sm:flex-row sm:items-center sm:justify-between">
-              <div className="max-w-[44rem]">
+              <div className="min-w-0 max-w-[44rem] flex-1">
+              <RoadmapSkillGroups vi={isVietnamese} required={job?.requiredSkills} improvements={completedTest ? weakSkills : undefined} />
                 <p className="text-[15px] leading-7 text-ink">
-                  {completedTest ? (weakSkills.length ? c.pathWeak(weakSkills.map((s) => s.skill).join(', ')) : (testedEvidence.length ? (isVietnamese ? 'Chưa ghi nhận kỹ năng dưới chuẩn dựa trên bằng chứng đủ.' : 'No below-target skill was established by sufficient evidence.') : c.pathAllPass)) : cvId ? c.pathNeedsTest : c.pathLocked}
-                  {' '}{c.pathNote}
+                  {completedTest ? c.pathNote : cvId ? c.pathNeedsTest : c.pathLocked}
                 </p>
                 {canBuildPath && <p className="mt-1 text-[13px] text-slate-500">
                   {isVietnamese ? 'Tạo lộ trình cần gói AI trả phí hoặc đủ token đã mua.' : 'Creating a path requires a paid AI plan or enough purchased tokens.'}

@@ -1,3 +1,4 @@
+import { notificationModule } from './notification-test-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -38,6 +39,8 @@ function evaluate(path, modules = {}, globals = {}) {
   const exports = {};
   runInNewContext(compiled, {
     exports, require: (name) => {
+      if (name.endsWith('/app/notifications')) return notificationModule;
+
       assert.ok(name in modules, `Unexpected import: ${name}`);
       return modules[name];
     }, Date, Map, Set, console, setTimeout: () => 0, clearTimeout() {}, ...globals,

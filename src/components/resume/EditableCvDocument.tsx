@@ -1,4 +1,5 @@
-import { Suspense, useId, useRef, useState } from 'react';
+import { dialogs } from '../../app/notifications';
+import { Suspense, useId, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Modal, outlineButton, primaryButton } from '../admin/AdminKit';
 import { useTranslation } from '../../i18n';
@@ -7,7 +8,9 @@ import {
   type PowerPointField, type PowerPointFrameChange, type PowerPointInsertion, type PowerPointText,
 } from '../../services/resumeWordService';
 
-import { boundFields, fields, indexedFieldPattern, powerPointFieldLabel, templateFields } from './powerPointFields';
+import { boundFields, detailListGroup, fields, indexedFieldPattern, listColumns, powerPointFieldLabel, templateFields } from './powerPointFields';
+import { ListFieldSelect } from './ListFieldSelect';
+import { ListColumnsEditor } from './ListColumnsEditor';
 import { PowerPointFieldsForm } from '../../pages/candidate/resume-builder/PowerPointFieldsForm';
 import { constrainFrame, PowerPointFrameHandle } from './PowerPointFrameHandle';
 import { PowerPointBindingReview, replaceBindingFragment } from './PowerPointBindingReview';
@@ -30,8 +33,9 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
   const [layoutDraft, setLayoutDraft] = useState<{ document: Blob; revision: number }>();
   const [draft, setDraft] = useState<PowerPointText>();
   const [target, setTarget] = useState<{ paragraph: number; run: number }>();
-  const selection = useRef({ start: 0, end: 0 });
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [field, setField] = useState('fullName');
+  const [listDetail, setListDetail] = useState('');
   const [entryNumber, setEntryNumber] = useState(1);
   const [scope, setScope] = useState<'part' | 'line'>('part');
   const [custom, setCustom] = useState('');
@@ -65,10 +69,22 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
     ...newFrames.filter((frame) => frame.slide === slide),
   ];
   const selectedFrame = slideFrames.find((frame) => frame.id === selectedFrameId);
-  const indexedField = indexedFieldPattern.exec(field);
-  const fieldKey = field === 'custom' ? `custom:${custom.trim()}`
-    : indexedField ? `${indexedField[1]}${entryNumber}${indexedField[3]}` : field;
-  const validField = field !== 'custom' || /^[\p{L}\p{N} _-]{1,60}$/u.test(custom.trim());
+  const listBindings = target ? (slides?.[slide]?.[target.paragraph] ?? []).flatMap((text, run) =>
+    [...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].flatMap((match) => {
+      return listColumns(match[1]) ? [{ field: match[1], run, from: match.index, to: match.index + match[0].length }] : [];
+    }),
+  ) : [];
+  const runBindings = listBindings.filter(({ run }) => run === target?.run);
+  const cursorBinding = runBindings.find(({ from, to }) => from <= selection.start && selection.end <= to);
+  const textBinding = cursorBinding
+    ?? (runBindings.length === 1 ? runBindings[0] : listBindings.length === 1 ? listBindings[0] : undefined);
+  const configuredList = selectedFrame?.field ?? textBinding?.field;
+  const selectedField = listDetail || field;
+  const indexedField = indexedFieldPattern.exec(selectedField);
+  const fieldKey = selectedField === 'custom' ? `custom:${custom.trim()}`
+    : selectedField === 'skill' ? `skill${entryNumber}`
+      : indexedField ? `${indexedField[1]}${entryNumber}${indexedField[3]}` : selectedField;
+  const validField = selectedField !== 'custom' || /^[\p{L}\p{N} _-]{1,60}$/u.test(custom.trim());
   const labelForField = (name: string) => name ? powerPointFieldLabel(name, vi) : (vi ? 'Khung chưa gắn' : 'Unbound frame');
   const formFields = Array.from(new Set([
     ...(slides ?? []).flatMap((page, number) => page.flatMap((row, paragraph) =>
@@ -77,7 +93,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
     ...frameChanges.map((entry) => entry.field).filter(Boolean),
   ]));
   const hasFullName = formFields.includes('fullName');
-  const fieldHint = fields.find(([key]) => key === field)?.[vi ? 3 : 4];
+  const fieldHint = fields.find(([key]) => key === selectedField)?.[vi ? 3 : 4];
   const selectedParagraph = selectedFrame
     ? (selectedFrame.paragraph ?? ((slides?.[slide]?.length ?? 0)
       + newFrames.filter((frame) => frame.slide === slide).findIndex((frame) => frame.id === selectedFrame.id)))
@@ -127,9 +143,9 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
     setDraft(next);
   };
 
-  const close = () => {
+  const close = async () => {
     if (save.isPending || insert.isPending) return;
-    if ((!layoutDraft && !draft && !frameChanges.length) || window.confirm(vi ? 'Đóng và bỏ các chỉnh sửa chưa lưu?' : 'Discard unsaved edits?')) onClose();
+    if ((!layoutDraft && !draft && !frameChanges.length) || await dialogs.confirm(vi ? 'Đóng và bỏ các chỉnh sửa chưa lưu?' : 'Discard unsaved edits?')) onClose();
   };
 
   const updateFrame = (frame: EditorFrame) => {
@@ -142,10 +158,20 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
     setSelectedFrameId(frame.id);
     setTarget(undefined);
     if (!frame.field) return;
+    setListDetail('');
     const indexed = indexedFieldPattern.exec(frame.field);
+    const skill = /^skill(\d+)$/.exec(frame.field);
+    const listGroup = detailListGroup(frame.field);
     if (frame.field.startsWith('custom:')) {
       setField('custom');
       setCustom(frame.field.slice(7));
+    } else if (skill) {
+      setField('skills');
+      setListDetail('skill');
+      setEntryNumber(Number(skill[1]));
+    } else if (listGroup) {
+      setField(listGroup);
+      setListDetail(frame.field);
     } else if (indexed) {
       setField(indexed[1] + indexed[3]);
       setEntryNumber(Number(indexed[2]) || 1);
@@ -175,7 +201,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
     setDraft(slides.map((page, index) => index === slide
       ? page.map((runs, paragraph) => paragraph === target.paragraph ? nextRow : runs)
       : page));
-    selection.current = { start: 0, end: 0 };
+    setSelection({ start: 0, end: 0 });
   };
 
   const addFrame = (x: number, y: number) => {
@@ -210,7 +236,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
     }
     if (!target || !slides || !validField) return;
     const value = slides[slide][target.paragraph][target.run];
-    const { start, end } = selection.current;
+    const { start, end } = selection;
     const token = `{{${fieldKey}}}`;
     if (scope === 'line') {
       setDraft(slides.map((page, index) => index === slide ? page.map((row, paragraph) =>
@@ -220,7 +246,17 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
     } else {
       changeText(target.paragraph, target.run, start !== end ? value.slice(0, start) + token + value.slice(end) : token);
     }
-    selection.current = { start: 0, end: 0 };
+    setSelection({ start: 0, end: 0 });
+  };
+
+  const saveListColumns = (next: string) => {
+    if (selectedFrame) {
+      updateFrame({ ...selectedFrame, field: next });
+    } else if (target && slides && textBinding) {
+      const { run, from, to } = textBinding;
+      const text = slides[slide][target.paragraph][run];
+      changeText(target.paragraph, run, text.slice(0, from) + `{{${next}}}` + text.slice(to));
+    }
   };
 
   return (
@@ -271,7 +307,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
             setTarget({ paragraph: item.paragraph, run: 0 });
             setSelectedFrameId(undefined);
             setSearch('');
-            selection.current = { start: 0, end: 0 };
+            setSelection({ start: 0, end: 0 });
           }}
           onApply={(item) => {
             const row = slides[item.slide]?.[item.paragraph];
@@ -283,7 +319,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
             setTarget({ paragraph: item.paragraph, run: 0 });
             setSelectedFrameId(undefined);
             setSearch('');
-            selection.current = { start: 0, end: 0 };
+            setSelection({ start: 0, end: 0 });
             return true;
           }} />}
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_19rem]">
@@ -307,7 +343,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
                     aria-pressed={active} onClick={() => {
                       setTarget({ paragraph: region.paragraph, run: 0 });
                       setSelectedFrameId(undefined);
-                      selection.current = { start: 0, end: 0 };
+                      setSelection({ start: 0, end: 0 });
                     }}
                     className={`absolute min-h-1 overflow-hidden rounded-sm border text-left text-[10px] focus-visible:outline focus-visible:outline-brand ${mergeAnchor?.slide === slide && mergeAnchor.paragraph === region.paragraph
                       ? 'outline outline-brand' : ''} ${active
@@ -331,25 +367,33 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
           <aside className="grid gap-4">
             {template && <section className="grid gap-3 rounded-xl border border-border bg-white p-4">
               <h3 className="text-sm font-medium">{vi ? 'Trường dữ liệu CV' : 'CV data fields'}</h3>
+              {configuredList && listColumns(configuredList) ? (
+                <ListColumnsEditor key={`${slide}:${selectedFrame?.id ?? target?.paragraph}:${textBinding?.from}:${configuredList}`}
+                  field={configuredList} vi={vi} disabled={save.isPending || insert.isPending} apply={saveListColumns} />
+              ) : <>
               <select aria-label={vi ? 'Trường CV' : 'CV field'} className="w-full rounded-md border border-border p-2 text-sm" value={field} onChange={(event) => {
                 setField(event.target.value);
+                setListDetail('');
+                setEntryNumber(1);
               }}>
                 {templateFields.map(([vietnamese, english, entries]) => <optgroup key={english} label={vi ? vietnamese : english}>
                   {entries.map(([name, viLabel, enLabel]) => <option key={name} value={name}>{vi ? viLabel : enLabel}</option>)}
                 </optgroup>)}
                 <option value="custom">{vi ? 'Trường tự đặt tên' : 'Custom field'}</option>
               </select>
-              {indexedField && <label className="grid gap-1 text-xs font-medium text-slate-600">
-                {indexedField[1] === 'experience' ? (vi ? 'Mục kinh nghiệm' : 'Experience entry') : (vi ? 'Mục học vấn' : 'Education entry')}
+              <ListFieldSelect group={field} value={listDetail} vi={vi} className="w-full rounded-md border border-border p-2 text-sm"
+                onChange={(value) => { setListDetail(value); setEntryNumber(1); }} />
+              {(indexedField || selectedField === 'skill') && <label className="grid gap-1 text-xs font-medium text-slate-600">
+                {selectedField === 'skill' ? (vi ? 'Dòng kỹ năng' : 'Skill line') : (vi ? 'Mục số' : 'Entry number')}
                 <select value={entryNumber} onChange={(event) => {
                   setEntryNumber(Number(event.target.value));
                 }} className="rounded-md border border-border bg-white p-2 text-sm font-normal text-ink">
-                  {Array.from({ length: 10 }, (_, index) => <option key={index} value={index + 1}>{vi ? 'Mục' : 'Entry'} {index + 1}</option>)}
+                  {Array.from({ length: selectedField === 'skill' ? 20 : 10 }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}
                 </select>
                 <span className="font-normal">{vi ? 'Theo thứ tự các mục trong CV.' : 'Uses the order of entries in the CV.'}</span>
               </label>}
               {fieldHint && <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">{fieldHint}</p>}
-              {field === 'custom' && <>
+              {selectedField === 'custom' && <>
                 <input aria-label={vi ? 'Tên trường' : 'Field name'} value={custom} maxLength={60}
                   placeholder={vi ? 'Ví dụ: Mã chứng chỉ' : 'Example: Certificate ID'}
                   className="rounded-md border border-border p-2 text-sm" onChange={(event) => {
@@ -406,7 +450,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
                     ? (vi ? 'Không chèn được dòng tại vị trí này. Thử chọn khung khác hoặc dùng Cùng hàng.' : 'Could not insert a row here. Choose a different frame or use Same line.')
                     : (vi ? 'Không chèn được vào dòng đã chọn.' : 'Could not insert into the selected line.')}
                 </p>}
-              </div>
+              </div></>}
               {!hasFullName && <p className="text-xs text-slate-600">{vi ? 'Mẫu CV cần có trường Họ và tên.' : 'The template needs a Full name field.'}</p>}
               {!!slideFrames.length && <div className="grid max-h-36 gap-1 overflow-y-auto border-t border-border pt-2">
                 {slideFrames.map((frame) => (
@@ -441,7 +485,7 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
                   onChange={(event) => {
                     setTarget(event.target.value === '' ? undefined : { paragraph: Number(event.target.value), run: 0 });
                     setSelectedFrameId(undefined);
-                    selection.current = { start: 0, end: 0 };
+                    setSelection({ start: 0, end: 0 });
                   }}>
                   <option value="">{vi ? 'Chọn đoạn trên slide' : 'Select a paragraph'}</option>
                   {slides[slide].map((row, index) => {
@@ -476,10 +520,10 @@ function PowerPointEditor({ word, title, template, onClose, onSave }: Props) {
                     placeholder={customLabel}
                     onFocus={(event) => {
                       setTarget({ paragraph: target.paragraph, run });
-                      selection.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
+                      setSelection({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd });
                     }}
                     onSelect={(event) => {
-                      selection.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
+                      setSelection({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd });
                     }}
                     onChange={(event) => changeText(target.paragraph, run, event.target.value)} />
                 </label>;

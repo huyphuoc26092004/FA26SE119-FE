@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { toast as notify, notifyFailure } from '../../app/notifications';
+import { dialogs } from '../../app/notifications';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ChevronDown, X } from 'lucide-react';
+import { ArrowRight, ChevronDown } from 'lucide-react';
 import { useTranslation } from '../../i18n';
 import { getCandidateProfile, getJobById, getResumes, getJobs } from '../../services/candidateService';
 import {
@@ -10,7 +12,6 @@ import {
   saveApplicationDraft,
 } from '../../services/applicationService';
 import { ApplicationReviewPanel } from './application/ApplicationReviewPanel';
-import { authErrorMessage } from '../../services/authService';
 import type {
   ApplicationDraft,
   ApplicationLanguage,
@@ -274,7 +275,6 @@ export default function ApplicationAssistancePage() {
     );
   });
   const [isSaving, setIsSaving] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
   const { data: linkedJob } = useQuery({
     queryKey: ['application-linked-job', state.jobId],
     queryFn: () => getJobById(state.jobId!),
@@ -286,9 +286,8 @@ export default function ApplicationAssistancePage() {
     return linkedJob && !catalog.some((job) => job.id === linkedJob.id) ? [...catalog, linkedJob] : catalog;
   }, [rawJobs, linkedJob]);
 
-  const showToast = useCallback((message: string, ms = 3000) => {
-    setToast(message);
-    window.setTimeout(() => setToast((current) => (current === message ? null : current)), ms);
+  const showToast = useCallback((message: string) => {
+    notify.success(message);
   }, []);
 
   useEffect(() => {
@@ -337,6 +336,8 @@ export default function ApplicationAssistancePage() {
   );
 
   const draft = state.drafts.application_email;
+  const emailSubject = useRef<HTMLInputElement>(null);
+  const emailBody = useRef<HTMLTextAreaElement>(null);
   const hasDrafts = Boolean(draft);
   const hasUnsaved = Boolean(draft && !draft.isSaved && (draft.content.trim() || draft.subject?.trim()));
   const isCustomJob = state.jobId === 'custom';
@@ -364,8 +365,8 @@ export default function ApplicationAssistancePage() {
       };
     });
 
-  const startNew = () => {
-    if (hasUnsaved && !window.confirm(c.confirmNew)) return;
+  const startNew = async () => {
+    if (hasUnsaved && !await dialogs.confirm(c.confirmNew)) return;
     const jobId = state.jobId || jobs[0]?.id || 'custom';
     const custom = jobId === 'custom';
     const email = createOwnApplicationEmail({
@@ -394,15 +395,15 @@ export default function ApplicationAssistancePage() {
       setState((prev) => ({ ...prev, drafts: { ...prev.drafts, application_email: saved } }));
       void refetchDrafts();
       showToast(c.savedToast);
-    } catch (err) {
-      showToast(authErrorMessage(err, c.saveFail), 4000);
+    } catch (error) {
+      notifyFailure(error, c.saveFail);
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleOpenSaved = (saved: ApplicationDraft) => {
-    if (hasUnsaved && !window.confirm(c.confirmNew)) return;
+  const handleOpenSaved = async (saved: ApplicationDraft) => {
+    if (hasUnsaved && !await dialogs.confirm(c.confirmNew)) return;
     const custom = saved.jobId === 'custom' || saved.jobId?.startsWith('custom-');
     setState((prev) => ({
       ...prev,
@@ -423,22 +424,6 @@ export default function ApplicationAssistancePage() {
 
   return (
     <div className="w-full max-w-[min(100%,90rem)] pb-[clamp(2rem,5vw,4rem)]">
-      {toast && (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-lg items-start justify-between gap-4 bg-ink px-5 py-3.5 text-sm text-white sm:inset-x-auto sm:right-6 sm:bottom-6"
-        >
-          <p className="leading-6">{toast}</p>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            aria-label={c.close}
-            className="shrink-0 p-1 text-slate-300 transition-colors hover:text-white cursor-pointer"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
       <header>
         <p className="text-[13px] text-brand">{c.eyebrow}</p>
@@ -516,8 +501,8 @@ export default function ApplicationAssistancePage() {
                 <LineSelect
                   id="app-job"
                   value={state.jobId ?? ''}
-                  onChange={(v) => {
-                    if (hasUnsaved && !window.confirm(c.confirmNew)) return;
+                  onChange={async (v) => {
+                    if (hasUnsaved && !await dialogs.confirm(c.confirmNew)) return;
                     setState((p) => ({ ...p, jobId: v, drafts: {} }));
                   }}
                 >
@@ -680,6 +665,8 @@ export default function ApplicationAssistancePage() {
             ) : (
               <>
                 <ApplicationEditor
+                  ref={emailBody}
+                  subjectRef={emailSubject}
                   contentType="application_email"
                   language={state.language}
                   subject={draft.subject ?? ''}
@@ -705,7 +692,12 @@ export default function ApplicationAssistancePage() {
                 <ApplicationReviewPanel
                   key={draft.id}
                   draftId={draft.id}
-                  text={[draft.subject, draft.content].filter(Boolean).join('\n\n')}
+                  draft={{ subject: draft.subject ?? '', content: draft.content }}
+                  onSelectRange={({ field, start, end }) => {
+                    const control = field === 'subject' ? emailSubject.current : emailBody.current;
+                    control?.focus();
+                    control?.setSelectionRange(start, end);
+                  }}
                   language={state.language}
                   vi={isVietnamese}
                 />

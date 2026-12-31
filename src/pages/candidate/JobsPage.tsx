@@ -1,3 +1,4 @@
+import { toast as notify } from '../../app/notifications';
 import { useEffect, useState, useMemo, type CSSProperties, type MouseEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -121,7 +122,6 @@ export default function JobsPage() {
 
   // External Application Redirect Modal State
   const [redirectJob, setRedirectJob] = useState<Job | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Queries
   const {
@@ -239,8 +239,7 @@ export default function JobsPage() {
     onSuccess: (res) => {
       queryClient.setQueryData(['savedJobs'], res.ids);
       refreshJobActivity(queryClient);
-      setToastMessage(res.saved ? t('jobs.savedSuccess') : t('jobs.unsavedSuccess'));
-      setTimeout(() => setToastMessage(null), 3000);
+      notify.success(res.saved ? t('jobs.savedSuccess') : t('jobs.unsavedSuccess'));
     },
   });
 
@@ -286,18 +285,6 @@ export default function JobsPage() {
         }
       >
         {/* Toast Notification */}
-        {toastMessage && (
-          <div className="fixed right-5 top-5 z-50 flex max-w-lg items-center gap-4 rounded-full bg-ink py-3 pl-6 pr-4 text-white shadow-sm animate-fade-in">
-            <p className="text-sm">{toastMessage}</p>
-            <button
-              onClick={() => setToastMessage(null)}
-              className="shrink-0 rounded-full p-1 text-white/60 transition hover:text-white cursor-pointer"
-              aria-label="Đóng"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
 
         {/* Page Header */}
         <header className="mb-8 border-b border-ink/15 pb-8">
@@ -530,7 +517,7 @@ export default function JobsPage() {
                 <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
                   {recommendationSourceNote} chưa có kỹ năng nào khớp với các việc làm, nên điểm phù hợp lúc này chỉ dựa vào tên vị trí và còn rất thấp.{' '}
                   {selectedResumeId
-                    ? <Link to={`/candidate/resumes/${selectedResumeId}/edit`} className="underline">Thêm kỹ năng vào CV</Link>
+                    ? <Link to={`/candidate/resumes/${selectedResumeId}/edit?mode=form`} className="underline">Thêm kỹ năng vào CV</Link>
                     : <Link to="/candidate/profile/edit" className="underline">Thêm kỹ năng vào hồ sơ</Link>}
                   {' '}để nhận đề xuất chính xác hơn.
                 </div>

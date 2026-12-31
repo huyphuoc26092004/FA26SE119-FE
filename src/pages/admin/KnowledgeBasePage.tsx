@@ -1,9 +1,10 @@
+import { toast as notify, notifyFailure } from '../../app/notifications';
 import { useState } from 'react';
 import { authErrorMessage } from '../../services/authService';
 import { LearningResourcesTab } from './LearningResourcesTab';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Note, Toast } from '../../components/admin/AdminKit';
+import { Note } from '../../components/admin/AdminKit';
 import {
   FilterField,
   OpsEmpty,
@@ -42,10 +43,8 @@ export default function KnowledgeBasePage({ staff = false }: { staff?: boolean }
   const [params, setParams] = useSearchParams();
   const tab: Tab = !staff && params.get('tab') === 'resources' ? 'resources' : 'courses';
   const queryClient = useQueryClient();
-  const [toast, setToast] = useState<string | null>(null);
   const showToast = (m: string) => {
-    setToast(m);
-    setTimeout(() => setToast(null), 3000);
+    notify.success(m);
   };
 
   const coursesQuery = useQuery({ queryKey: ['admin', 'rag-courses', staff], queryFn: () => getRagCourses(staff) });
@@ -58,7 +57,7 @@ export default function KnowledgeBasePage({ staff = false }: { staff?: boolean }
       queryClient.invalidateQueries({ queryKey: ['admin', 'rag-courses'] });
       showToast(done);
     },
-    onError: (e) => showToast(errorText(e)),
+    onError: (e) => notifyFailure(e),
   });
 
   return (
@@ -187,7 +186,6 @@ export default function KnowledgeBasePage({ staff = false }: { staff?: boolean }
         </>
       )}
 
-      <Toast message={toast} />
     </div>
   );
 }

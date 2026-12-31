@@ -1,7 +1,8 @@
+import { toast as notify } from '../../app/notifications';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { EmptyRow, Headline, Note, StatRow, Toast, UnderlineTabs } from '../../components/admin/AdminKit';
+import { EmptyRow, Headline, Note, StatRow, UnderlineTabs } from '../../components/admin/AdminKit';
 import { crawlErrorMessage, getCrawlRuns, getCrawlSettings } from '../../services/jobCrawlService';
 import { CrawlRunTab } from './jobs/CrawlRunTab';
 import { CrawlScheduleTab } from './jobs/CrawlScheduleTab';
@@ -34,10 +35,8 @@ export default function JobCrawlManagementPage({ staff = false }: { staff?: bool
   const setTab = (next: Tab) => setSearchParams(next === 'run' ? {} : { tab: next }, { replace: true });
 
   const [openRunId, setOpenRunId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   const showToast = (message: string) => {
-    setToast(message);
-    setTimeout(() => setToast(null), 3500);
+    notify.success(message);
   };
 
   const settingsQuery = useQuery({ queryKey: ['admin', 'crawl-settings'], queryFn: getCrawlSettings });
@@ -124,7 +123,6 @@ export default function JobCrawlManagementPage({ staff = false }: { staff?: bool
       </div>
 
       {openRunId && <CrawlRunModal runId={openRunId} onClose={() => setOpenRunId(null)} />}
-      <Toast message={toast} />
     </div>
   );
 }

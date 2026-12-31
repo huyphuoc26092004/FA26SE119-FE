@@ -1,4 +1,5 @@
 import type { PowerPointBindingSuggestion } from '../../services/resumeWordService';
+import { detailListGroup, listColumns } from './powerPointFields';
 
 const shortFields: Record<string, string> = {
   fullName: 'N', position: 'R', email: 'E', phone: 'P', address: 'A',
@@ -18,6 +19,8 @@ const wordDetails = {
 };
 
 export function wordFieldToken(field: string): string | undefined {
+  const columns = listColumns(field);
+  if (detailListGroup(field) || (columns && columns.group !== field)) return `{{${field}}}`;
   if (/^custom:[\p{L}\p{M}\p{N} _-]{1,60}$/u.test(field)) return `{{${field}}}`;
   const skill = /^skill([1-9]|1\d|20)$/.exec(field);
   if (skill) return `{{k${skill[1]}}}`;

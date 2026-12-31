@@ -1,3 +1,5 @@
+import { toast as notify, notifyFailure } from '../../app/notifications';
+import { dialogs } from '../../app/notifications';
 import { templateLanguageLabel, templateLocale, templateSupportsLanguage } from '../../types/resumeTemplate';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -5,7 +7,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { LayoutGrid, List, Plus, Search } from 'lucide-react';
 import {
   UnderlineTabs,
-  Toast,
   primaryButton,
   textLink,
   underlineInput,
@@ -45,10 +46,8 @@ export default function ResumeTemplateManagementPage() {
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
 
   // Toast state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
+    notify.success(msg);
   };
 
   const navigate = useNavigate();
@@ -97,7 +96,7 @@ export default function ResumeTemplateManagementPage() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin-resume-templates'] }),
     onSuccess: (n) => showToast(`Đã thêm ${n} mẫu CV theo ngành.`),
-    onError: (err: unknown) => showToast('Chưa thêm được bộ mẫu: ' + (err instanceof Error ? err.message : String(err))),
+    onError: (err: unknown) => notifyFailure(err, 'Chưa thêm được bộ mẫu.'),
   });
 
   const statusMutation = useMutation({
@@ -128,7 +127,7 @@ export default function ResumeTemplateManagementPage() {
       void queryClient.invalidateQueries({ queryKey: ['resume-templates'] });
       showToast(`Đã xóa mẫu CV “${item.name}”.`);
     },
-    onError: (error) => showToast(error instanceof Error ? error.message : 'Không thể xóa mẫu CV.'),
+    onError: (error) => notifyFailure(error, 'Không thể xóa mẫu CV.'),
   });
 
 
@@ -212,8 +211,8 @@ export default function ResumeTemplateManagementPage() {
     { label: item.is_active ? 'Tạm tắt mẫu' : 'Bật mẫu', onClick: () => statusMutation.mutate({ id: item.id, active: !item.is_active }) },
     { label: 'Nhân bản', onClick: () => duplicateMutation.mutate(item.id) },
     { label: 'Tải tệp HTML', onClick: () => exportResumeTemplateHtml(item) },
-    { label: 'Xóa mẫu', onClick: () => {
-      if (!deleteMutation.isPending && window.confirm(`Xóa vĩnh viễn mẫu CV “${item.name}”?`)) {
+    { label: 'Xóa mẫu', onClick: async () => {
+      if (!deleteMutation.isPending && await dialogs.confirm({ message: `Xóa vĩnh viễn mẫu CV “${item.name}”?`, tone: 'danger' })) {
         deleteMutation.mutate(item);
       }
     } },
@@ -226,7 +225,6 @@ export default function ResumeTemplateManagementPage() {
 
   return (
     <div className="pb-16">
-      <Toast message={toastMessage} />
 
       {/* Header */}
       <header className="flex flex-col gap-6 2xl:flex-row 2xl:items-end 2xl:justify-between">

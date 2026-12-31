@@ -87,7 +87,7 @@ const SYNONYMS: Record<string, string[]> = {
   'Làm việc nhóm': ['lam viec nhom', 'teamwork', 'team work'],
   'Giải quyết vấn đề': ['giai quyet van de', 'problem solving', 'problem-solving'],
   'Quản lý thời gian': ['quan ly thoi gian', 'time management'],
-  'Lãnh đạo': ['lanh dao', 'leadership'],
+  Leadership: ['lanh dao'],
 };
 
 const LOOKUP = new Map<string, string>();

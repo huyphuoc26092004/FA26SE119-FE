@@ -1,3 +1,4 @@
+import { dialogs } from '../../../app/notifications';
 import { useState } from 'react';
 import {
   Plus,
@@ -65,9 +66,9 @@ export function AssistantSidebar({
     setEditingId(null);
   };
 
-  const handleDelete = (id: string, e: React.MouseEvent) => {
+  const handleDelete = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (window.confirm(t('assistant.deleteConfirm'))) {
+    if (await dialogs.confirm({ message: t('assistant.deleteConfirm'), tone: 'danger' })) {
       onDeleteSession(id);
     }
   };

@@ -323,7 +323,7 @@ export default function UploadResumePage() {
 
   onSuccess: (saved) => {
     queryClient.invalidateQueries({ queryKey: ['resumes'] });
-    navigate(afterSave === 'template' ? `/candidate/resumes/${saved.id}/edit` : `/candidate/resumes/${saved.id}`);
+    navigate(afterSave === 'template' ? `/candidate/resumes/${saved.id}/edit?mode=form` : `/candidate/resumes/${saved.id}`);
   },
 });
 
@@ -851,7 +851,7 @@ export default function UploadResumePage() {
                               skills: extractedData.skills,
                               title: exp.role,
                               subtitle: exp.company,
-                              current: [exp.description, ...(exp.highlights ?? [])].filter(Boolean).join('\n'),
+                              current: exp.description,
                             })}
                           />
                         </Field>

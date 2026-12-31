@@ -9,7 +9,7 @@ import { ErrorState, Loading } from '../../components/ui';
 import { LocationAutocomplete } from '../../components/common/LocationAutocomplete';
 import { ACCOUNT_PATH } from '../../services/cvIdentity';
 import { useTranslation } from '../../i18n';
-import { SKILL_LEVELS, SkillRubricButton, levelFromItem, levelInfo } from '../../components/common/SkillRubric';
+import { SKILL_LEVELS, SkillLevelPicker, SkillRubricButton, itemFromLevel, levelFromItem, levelInfo } from '../../components/common/SkillRubric';
 
 interface ProfilePageProps {
   isEditMode?: boolean;
@@ -1295,29 +1295,15 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                       return (
                         <li
                           key={skillName}
-                          className="flex items-center justify-between gap-4 border-b border-border py-2"
+                          className="flex flex-col gap-2 border-b border-border py-2 sm:flex-row sm:items-center sm:justify-between"
                         >
                           <span className="min-w-0 text-[15px] font-medium text-ink">{skillName}</span>
                           <span className="flex shrink-0 items-center gap-3">
-                            <span className="relative">
-                              <select
-                                value={level}
-                                onChange={(e) => handleChangeSkillLevel(skillName, e.target.value as SkillLevelName)}
-                                aria-label={`${t('profile.skillLevelLabel')}: ${skillName}`}
-                                className="appearance-none bg-transparent py-1 pl-2 pr-6 text-right text-[13px] text-brand outline-none cursor-pointer focus-visible:underline"
-                              >
-                                {SKILL_LEVELS.slice(1).map(({ label }) => (
-                                  <option key={label} value={label}>
-                                    {formatLevelName(label)}
-                                  </option>
-                                ))}
-                              </select>
-                              <ChevronDown
-                                size={13}
-                                aria-hidden="true"
-                                className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 text-slate-400"
-                              />
-                            </span>
+                            <SkillLevelPicker label={skillName} value={levelFromItem(level)} vietnamese={language === "vi"}
+                              onChange={(next) => {
+                                const selected = itemFromLevel(next);
+                                if (selected) handleChangeSkillLevel(skillName, selected);
+                              }} />
                             <button
                               type="button"
                               onClick={() => handleRemoveSkill(skillName)}
@@ -1333,7 +1319,7 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                     })}
                   </ul>
                 )}
-                <div className="mt-5 grid grid-cols-[1fr_auto] items-end gap-x-4 gap-y-3 sm:grid-cols-[1fr_9.5rem_auto]">
+                <div className="mt-5 grid grid-cols-[1fr_auto] items-end gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
                   <input
                     id="pf-new-skill"
                     aria-label={c.addSkillPlaceholder}
@@ -1346,20 +1332,13 @@ export default function ProfilePage({ isEditMode = false }: ProfilePageProps) {
                       }
                     }}
                     placeholder={c.addSkillPlaceholder}
-                    className={`${lineControl} col-span-2 sm:col-span-1`}
+                    className={`${lineControl} col-span-2 lg:col-span-1`}
                   />
-                  <LineSelect
-                    value={newSkillLevel}
-                    onChange={(value) => setNewSkillLevel(value as SkillLevelName)}
-                    aria-label={t('profile.skillLevelLabel')}
-                    aria-describedby="pf-skill-level-note"
-                  >
-                    {SKILL_LEVELS.slice(1).map(({ label }) => (
-                      <option key={label} value={label}>
-                        {formatLevelName(label)}
-                      </option>
-                    ))}
-                  </LineSelect>
+                  <SkillLevelPicker label={t("profile.skillLevelLabel")} value={levelFromItem(newSkillLevel)}
+                    vietnamese={language === "vi"} onChange={(next) => {
+                      const selected = itemFromLevel(next);
+                      if (selected) setNewSkillLevel(selected);
+                    }} />
                   <button type="button" onClick={() => handleAddSkill()} className={addButton}>
                     {c.add}
                   </button>

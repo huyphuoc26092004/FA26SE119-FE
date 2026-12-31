@@ -1,3 +1,4 @@
+import { notifyFailure, notificationLanguageIsVietnamese } from '../app/notifications';
 import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '../stores/authStore';
 import { authErrorMessage } from './authService';
@@ -32,6 +33,15 @@ let refreshing: { sessionKey: string; promise: Promise<string | null> } | null =
 apiClient.interceptors.response.use(
   (response) => response,
   async (error: unknown) => {
+    if (axios.isAxiosError(error) && !axios.isCancel(error)) {
+      const status = error.response?.status;
+      if (!status || status >= 500 || status === 403 || status === 409 || status === 429) {
+        const vi = notificationLanguageIsVietnamese();
+        notifyFailure(error, !status
+          ? (vi ? 'Không kết nối được với máy chủ. Vui lòng thử lại.' : 'Could not connect to the server. Please try again.')
+          : undefined);
+      }
+    }
     // Pages show `error.message`; use the backend's ProblemDetail text instead of "Request failed…".
     if (axios.isAxiosError(error) && error.response && error.response.status !== 401) {
       error.message = authErrorMessage(error, error.message);

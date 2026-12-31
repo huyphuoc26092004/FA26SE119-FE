@@ -1,7 +1,8 @@
+import { dialogs, notifyFailure, useNotificationStore } from '../../../app/notifications';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, Clock, Loader2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Clock, Flag, Loader2, X } from 'lucide-react';
 import {
   getJdAssessment,
   saveJdAssessmentAnswer,
@@ -28,6 +29,9 @@ const copy = {
     navigator: 'Danh sách câu hỏi',
     legendDone: 'Đã trả lời',
     legendTodo: 'Chưa trả lời',
+    flag: 'Gắn cờ xem lại',
+    unflag: 'Bỏ cờ',
+    flagged: 'Đã gắn cờ',
     confirmTitle: 'Nộp bài?',
     confirmAll: 'Bạn đã trả lời tất cả câu hỏi. Sau khi nộp sẽ không sửa được nữa.',
     confirmMissing: (n: number) => `Bạn còn ${n} câu chưa trả lời. Câu bỏ trống được tính là sai.`,
@@ -51,6 +55,9 @@ const copy = {
     navigator: 'Questions',
     legendDone: 'Answered',
     legendTodo: 'Not answered',
+    flag: 'Flag for review',
+    unflag: 'Remove flag',
+    flagged: 'Flagged for review',
     confirmTitle: 'Submit the test?',
     confirmAll: 'Every question is answered. You cannot change answers after submitting.',
     confirmMissing: (n: number) => `${n} questions are still unanswered. Blank answers count as wrong.`,
@@ -110,35 +117,35 @@ function TopBar({ session, t, timer }: { session?: JdAssessment; t: TestCopy; ti
   );
 }
 
-function ConfirmSubmit({ missing, t, c, submitting, onCancel, onConfirm }: { missing: number; t: TestCopy; c: Copy; submitting: boolean; onCancel: () => void; onConfirm: () => void }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !submitting && onCancel();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel, submitting]);
-  return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-ink/30 p-4 sm:items-center" onClick={() => !submitting && onCancel()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="submit-title" className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h2 id="submit-title" className="text-xl font-normal text-ink">{t.confirmTitle}</h2>
-        <p className={`mt-2 text-[15px] leading-7 ${missing ? 'text-danger' : 'text-slate-700'}`}>{missing ? t.confirmMissing(missing) : t.confirmAll}</p>
-        <div className="mt-6 flex flex-wrap justify-end gap-3">
-          <button type="button" onClick={onCancel} disabled={submitting} className={outlineButton}>
-            {t.keepGoing}
-          </button>
-          <button type="button" onClick={onConfirm} disabled={submitting} className={actionButton} autoFocus>
-            {submitting && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
-            {submitting ? c.submitting : c.submit}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+const flaggedQuestionsKey = (sessionId: string) => 'assessment:flagged-questions:' + sessionId;
+
+function readFlaggedQuestions(session: JdAssessment) {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(flaggedQuestionsKey(session.id)) ?? '[]');
+    if (Array.isArray(stored)) {
+      const known = new Set(session.questions.map(({ id }) => id));
+      return new Set<string>(stored.filter((id): id is string => typeof id === 'string' && known.has(id)));
+    }
+  } catch {
+    // Flags can still be tracked in memory when storage is unavailable.
+  }
+  return new Set<string>();
 }
 
-function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { session: JdAssessment; c: Copy; t: TestCopy; onSubmit: () => void; submitting: boolean; submitError: unknown }) {
+function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { session: JdAssessment; c: Copy; t: TestCopy; onSubmit: () => Promise<void>; submitting: boolean; submitError: unknown }) {
   const [index, setIndex] = useState(() => Math.max(0, session.questions.findIndex((q) => !session.answers[q.id])));
   const [answers, setAnswers] = useState<Record<string, string>>(session.answers);
-  const [confirming, setConfirming] = useState(false);
+  const [flagged, setFlagged] = useState(() => readFlaggedQuestions(session));
+  useEffect(() => {
+    try {
+      if (flagged.size) sessionStorage.setItem(flaggedQuestionsKey(session.id), JSON.stringify([...flagged]));
+      else sessionStorage.removeItem(flaggedQuestionsKey(session.id));
+    } catch {
+      // Flags stay available in memory for this view.
+    }
+  }, [flagged, session.id]);
+  const submitConfirmation = useRef<AbortController | null>(null);
+  useEffect(() => () => submitConfirmation.current?.abort(), []);
   const [now, setNow] = useState(Date.now);
   const didAutoSubmit = useRef(false);
   const deadline = Date.parse(session.expiresAt);
@@ -175,14 +182,32 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
   useEffect(() => {
     if (!expired || saving || submitting || didAutoSubmit.current) return;
     didAutoSubmit.current = true;
-    setConfirming(false);
-    onSubmit();
+    submitConfirmation.current?.abort();
+    void onSubmit().catch(notifyFailure);
   }, [expired, saving, submitting, onSubmit]);
 
   const questions = session.questions;
   const current = questions[index];
   const answered = questions.filter((q) => answers[q.id]).length;
   const last = index === questions.length - 1;
+  const requestSubmit = async () => {
+    if (expired || submitting || saving || submitConfirmation.current) return;
+    const controller = new AbortController();
+    submitConfirmation.current = controller;
+    const missing = questions.length - answered;
+    try {
+      await dialogs.confirm({
+        title: t.confirmTitle,
+        message: missing ? t.confirmMissing(missing) : t.confirmAll,
+        confirmLabel: c.submit,
+        cancelLabel: t.keepGoing,
+        signal: controller.signal,
+        onConfirm: onSubmit,
+      });
+    } finally {
+      submitConfirmation.current = null;
+    }
+  };
 
   const choose = useCallback(
     (optionId: string) => {
@@ -202,7 +227,7 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (confirming || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (useNotificationStore.getState().dialog || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       if (e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
       else if (e.key === 'ArrowRight') setIndex((i) => Math.min(questions.length - 1, i + 1));
@@ -216,9 +241,18 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [confirming, current, questions.length, choose]);
+  }, [current, questions.length, choose]);
 
   if (!current) return null;
+  const isFlagged = flagged.has(current.id);
+  const toggleFlag = () => {
+    if (locked) return;
+    setFlagged((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(current.id)) next.add(current.id);
+      return next;
+    });
+  };
   const progress = Math.round((answered / questions.length) * 100);
 
   return (
@@ -234,6 +268,19 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
             <span className="tabular-nums text-ink">{c.question(index + 1, questions.length)}</span>
             {current.topic && <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-[12px] text-brand">{current.topic}</span>}
           </p>
+          <button
+            type="button"
+            aria-pressed={isFlagged}
+            aria-label={t.flag}
+            disabled={locked}
+            onClick={toggleFlag}
+            className={`mt-3 inline-flex min-h-9 items-center gap-2 rounded-md border px-3 text-sm disabled:opacity-50 ${
+              isFlagged ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-border text-slate-600 hover:border-amber-500'
+            }`}
+          >
+            <Flag size={15} aria-hidden="true" fill={isFlagged ? 'currentColor' : 'none'} />
+            {isFlagged ? t.unflag : t.flag}
+          </button>
           <h1 className="mt-4 max-w-[46rem] text-[clamp(1.25rem,2.1vw,1.75rem)] font-normal leading-[1.5] tracking-[-0.01em] text-ink">{current.text}</h1>
 
           {current.multipleAnswers && <p className="mt-3 text-sm text-slate-600">{t.selectAll}</p>}
@@ -289,9 +336,9 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
                 key={q.id}
                 type="button"
                 onClick={() => setIndex(i)}
-                aria-label={`${c.question(i + 1, questions.length)}${answers[q.id] ? ` · ${t.legendDone}` : ''}`}
+                aria-label={[c.question(i + 1, questions.length), answers[q.id] ? t.legendDone : t.legendTodo, flagged.has(q.id) ? t.flagged : ''].filter(Boolean).join(' · ')}
                 aria-current={i === index ? 'step' : undefined}
-                className={`h-10 rounded-lg border text-[13px] tabular-nums transition-colors cursor-pointer ${
+                className={`relative h-10 rounded-lg border text-[13px] tabular-nums transition-colors cursor-pointer ${
                   i === index
                     ? 'border-ink bg-ink text-white'
                     : answers[q.id]
@@ -300,14 +347,16 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
                 }`}
               >
                 {i + 1}
+                {flagged.has(q.id) && <Flag size={12} fill="currentColor" className={`absolute right-0.5 top-0.5 ${i === index ? 'text-amber-300' : 'text-amber-700'}`} aria-hidden="true" />}
               </button>
             ))}
           </div>
-          <div className="mt-4 flex gap-4 text-[12px] text-slate-500">
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-[12px] text-slate-500">
             <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm border border-brand bg-brand-50" />{t.legendDone}</span>
             <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm border border-border bg-surface" />{t.legendTodo}</span>
+            <span className="inline-flex items-center gap-1.5"><Flag size={12} fill="currentColor" className="text-amber-700" aria-hidden="true" />{t.flagged}</span>
           </div>
-          <button type="button" onClick={() => setConfirming(true)} disabled={locked || saving} className={`${actionButton} mt-6 hidden w-full lg:inline-flex`}>
+          <button type="button" onClick={requestSubmit} disabled={locked || saving} className={`${actionButton} mt-6 hidden w-full lg:inline-flex`}>
             {submitting && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
             {submitting ? c.submitting : c.submit}
           </button>
@@ -322,7 +371,7 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
           </button>
           <p className="text-[13px] tabular-nums text-slate-600">{index + 1} / {questions.length}</p>
           {last ? (
-            <button type="button" onClick={() => setConfirming(true)} disabled={locked || saving} className={actionButton}>
+            <button type="button" onClick={requestSubmit} disabled={locked || saving} className={actionButton}>
               {submitting && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
               {submitting ? c.submitting : c.submit}
             </button>
@@ -335,16 +384,6 @@ function TestRunner({ session, c, t, onSubmit, submitting, submitError }: { sess
         </div>
       </footer>
 
-      {confirming && (
-        <ConfirmSubmit
-          missing={questions.length - answered}
-          t={t}
-          c={c}
-          submitting={submitting}
-          onCancel={() => setConfirming(false)}
-          onConfirm={onSubmit}
-        />
-      )}
     </>
   );
 }
@@ -373,8 +412,8 @@ export default function SkillTestPage() {
       navigate(assessmentHref(data, 'test-result'), { replace: true });
     },
   });
-  const { mutate: submitMutate } = submit;
-  const onSubmit = useCallback(() => submitMutate(), [submitMutate]);
+  const { mutateAsync: submitMutate } = submit;
+  const onSubmit = useCallback(async () => { await submitMutate(); }, [submitMutate]);
 
   const session = query.data;
   return (

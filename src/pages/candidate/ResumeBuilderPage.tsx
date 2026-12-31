@@ -1,3 +1,5 @@
+import { useUnsavedNavigation } from '../../utils/useUnsavedNavigation';
+import { dialogs } from '../../app/notifications';
 import { Suspense, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, Plus, X } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -43,7 +45,10 @@ import { ResumePhotoField } from './resume-builder/ResumePhotoField';
 import { SkillLevelEditor, SkillSuggestions } from './resume-builder/SkillLevelEditor';
 import { getDocumentTemplateFields, openResumeWord, previewPowerPoint, previewResumeWord, readResumeWordFields, saveResumeWord, type PdfEditFormat } from '../../services/resumeWordService';
 import { PowerPointFieldsForm } from './resume-builder/PowerPointFieldsForm';
+import { CustomListInput } from './resume-builder/CustomListInput';
+import { columnKey, type ListColumn } from '../../components/resume/customListFields';
 import { groupTemplateFields, importedHtmlTemplateFields } from './resume-builder/templateFormFields';
+import { listColumns } from '../../components/resume/powerPointFields';
 import { readJdReview, type JdReview } from './resume-builder/jdSkills';
 import { dedupeSkills, extractSkills, sameSkill } from '../../utils/skillTools';
 import { lazyDocument } from '../../components/resume/lazyDocument';
@@ -314,8 +319,8 @@ const filled = (v?: string) => Boolean(v && v.trim());
 
 /** Bỏ các mục người dùng thêm nhưng để trống trước khi gửi lên backend. */
 function cleanCv(cv: Partial<Resume>, keepIndexedRows = false): Partial<Resume> {
-  const experienceHasContent = (e: WorkExperience) => [e.role, e.company, e.location, e.startDate, e.endDate, e.description, ...(e.highlights ?? [])].some(filled);
-  const educationHasContent = (e: EducationItem) => [e.school, e.degree, e.field, e.startDate, e.endDate, e.gpa, e.description, ...(e.highlights ?? [])].some(filled);
+  const experienceHasContent = (e: WorkExperience) => [e.role, e.company, e.location, e.startDate, e.endDate, e.description, ...(e.highlights ?? []), ...Object.values(e.listValues ?? {})].some(filled);
+  const educationHasContent = (e: EducationItem) => [e.school, e.degree, e.field, e.startDate, e.endDate, e.gpa, e.description, ...(e.highlights ?? []), ...Object.values(e.listValues ?? {})].some(filled);
   function cleanRows<T>(rows: T[] | undefined, hasContent: (row: T) => boolean) {
     if (!rows || !keepIndexedRows) return rows?.filter(hasContent);
     let end = rows.length;
@@ -328,10 +333,10 @@ function cleanCv(cv: Partial<Resume>, keepIndexedRows = false): Partial<Resume> 
     phone: cv.phone?.trim(),
     experience: cleanRows(cv.experience, experienceHasContent),
     education: cleanRows(cv.education, educationHasContent),
-    projects: cv.projects?.filter((p) => filled(p.name) || filled(p.description)),
+    projects: cv.projects?.filter((p) => [p.name, p.role, p.description, ...Object.values(p.listValues ?? {})].some(filled)),
     certifications: cv.certifications?.filter((x) => filled(x.name)),
     awards: cv.awards?.filter((x) => filled(x.title)),
-    languages: cv.languages?.filter((x) => filled(x.name)),
+    languages: cv.languages?.filter((x) => [x.name, x.level, ...Object.values(x.listValues ?? {})].some(filled)),
     skills: cv.skills?.map((s) => s.trim()).filter(Boolean),
   };
 }
@@ -390,7 +395,7 @@ function awardYearError(value: string | undefined, lang: 'vi' | 'en') {
   return dateError(value, lang);
 }
 
-function validateCv(cv: Partial<Resume>, lang: 'vi' | 'en', lockIdentity: boolean, steps: readonly WizardStep[]) {
+function validateCv(cv: Partial<Resume>, lang: 'vi' | 'en', lockIdentity: boolean, steps: readonly WizardStep[], boundFields?: string[]) {
   const contact = lockIdentity ? undefined : emailError(cv.email, lang) || phoneError(cv.phone, lang);
   if (contact) return { step: 'personal' as const, message: contact };
 
@@ -404,6 +409,13 @@ function validateCv(cv: Partial<Resume>, lang: 'vi' | 'en', lockIdentity: boolea
     }
   }
 
+  if (boundFields?.some((field) => field === 'certificationsIssuer' || field === 'certificationsDate'
+    || listColumns(field)?.group === 'certifications')
+    && cv.certifications?.some((item) => !filled(item.name)
+      && [item.issuer, item.date, ...Object.values(item.listValues ?? {})].some(filled))) {
+    const message = lang === 'vi' ? 'Nhập tên để lưu chứng chỉ.' : 'Enter a name to save the certificate.';
+    return { step: 'finish' as const, message };
+  }
   for (const item of [...(cv.certifications ?? []), ...(cv.awards ?? [])]) {
     const message = 'year' in item
       ? awardYearError(item.year, lang)
@@ -746,12 +758,9 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
     } : current);
   }, [targetJobQuery.data]);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const allowLeave = useUnsavedNavigation(dirty, isVietnamese
+    ? 'CV có thay đổi chưa lưu. Bạn có muốn rời trang và bỏ các thay đổi?'
+    : 'Your CV has unsaved changes. Leave this page and discard the changes?');
 
   const templates = useMemo(() => (guest ? (templatesQuery.data ?? []).slice(0, 1) : templatesQuery.data ?? []), [templatesQuery.data, guest]);
   const template: CvTemplate | undefined = templates.find((t) => t.id === templateId)
@@ -860,6 +869,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const update = (patch: Partial<Resume>) => {
     setCv((prev) => ({ ...prev, ...patch }));
+    allowLeave.current = false;
     setDirty(true);
     setNotice(null);
   };
@@ -919,7 +929,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const toggle = (id: string) => setOpenItem((prev) => (prev === id ? null : id));
 
-  const issue = validateCv(cv, cvLang, lockIdentity, steps);
+  const issue = validateCv(cv, cvLang, lockIdentity, steps, boundFields);
   const issueStep = issue ? steps.indexOf(issue.step) : steps.length;
   const isForwardBlocked = (index: number) => index > step && index > issueStep;
 
@@ -937,7 +947,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
 
   const wordTemplate = template.hasWordDocument && (!isEdit || templateId === template.id || resumeQuery.data?.templateId === template.id);
   const wordKey = wordTemplate ? template.id : "original";
-  const canOpenWord = !guest && !lockedTemplate && (wordTemplate || resumeQuery.data?.hasWordDocument || resumeQuery.data?.source === "UPLOAD");
+  const canOpenWord = isEdit && !guest && !lockedTemplate && (wordTemplate || resumeQuery.data?.hasWordDocument);
   const uploadedPdf = resumeQuery.data?.source === "UPLOAD" && resumeQuery.data.originalDocumentFormat === "pdf";
   const openWord = async (fillAgain = false, format?: PdfEditFormat) => {
     setNotice(null);
@@ -954,7 +964,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
   };
 
   const reviewWordFields = async () => {
-    if (!resumeId || !window.confirm(cvLang === "vi" ? "Đọc lại các mục CV từ tài liệu đã lưu? Hãy kiểm tra kết quả trước khi lưu CV." : "Read fields from the saved document? Review the results before saving the CV.")) return;
+    if (!resumeId || !await dialogs.confirm(cvLang === "vi" ? "Đọc lại các mục CV từ tài liệu đã lưu? Hãy kiểm tra kết quả trước khi lưu CV." : "Read fields from the saved document? Review the results before saving the CV.")) return;
     setLoadingWord(true);
     try {
       const data = await readResumeWordFields(resumeId);
@@ -963,6 +973,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
         detailedSkills: data.detailedSkills, experience: data.experience, education: data.education,
         projects: data.projects, certifications: data.certifications, languages: data.languages,
       }));
+      allowLeave.current = false;
       setDirty(true);
     } catch (error) {
       setNotice({ tone: "error", text: authErrorMessage(error, c.loadError) });
@@ -1015,11 +1026,13 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
           setWordDraft(undefined);
         } catch (error) {
           if (!isEdit) {
+            allowLeave.current = true;
             navigate("/candidate/resumes/" + saved.id + "/edit" + generationLink, { replace: true, state: { pendingWord: documentDraft } });
           }
           throw error;
         }
       }
+      allowLeave.current = true;
       setDirty(false);
       queryClient.invalidateQueries({ queryKey: ['resumes'] });
       queryClient.setQueryData(['resume', saved.id], saved);
@@ -1032,7 +1045,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
       } else if (asDraft) {
         setCv((prev) => ({ ...prev, name }));
         setNotice({ tone: 'ok', text: c.saved });
-        if (!isEdit) navigate(`/candidate/resumes/${saved.id}/edit`, { replace: true });
+        if (!isEdit) navigate(`/candidate/resumes/${saved.id}/edit?mode=form`, { replace: true });
       } else {
         if (backTo) queryClient.invalidateQueries({ queryKey: ['cvJobFit'] });
         navigate(backTo ?? `/candidate/resumes/${saved.id}`);
@@ -1061,7 +1074,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
       experience.add();
     }
   };
-  const skillList = (
+  const skillNamesInput = (
     <>
       <p className="text-[13px] text-slate-500">{f.skills}</p>
       <div className="mt-1">
@@ -1117,11 +1130,18 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
       )}
       <SkillSuggestions suggestions={skillSuggestions}
         onAdd={(added) => updateSkills(dedupeSkills([...(cv.skills ?? []), ...added]))} />
-      <SkillLevelEditor skills={cv.skills ?? []} detailed={cv.detailedSkills}
-        onChange={(detailedSkills) => update({ detailedSkills })} />
     </>
   );
-  const templateStepFields = stepFields.filter((field) => field !== 'skills');
+  const skillLevelsInput = <SkillLevelEditor skills={cv.skills ?? []} detailed={cv.detailedSkills}
+    onChange={(detailedSkills) => update({ detailedSkills })} />;
+  const skillList = <>{skillNamesInput}{skillLevelsInput}</>;
+  const skillColumns = [...new Map(stepFields.flatMap((field): ListColumn[] => {
+    const list = listColumns(field);
+    if (field === 'skills') return [0, 1];
+    return list?.group === 'skills' ? list.columns : [];
+  }).map((column) => [columnKey(column), column] as const)).values()];
+  if (skillColumns.length && !skillColumns.includes(0)) skillColumns.unshift(0);
+  const templateStepFields = stepFields.filter((field) => listColumns(field)?.group !== 'skills');
 
   const renderStep = (key: StepKey = stepKey): ReactNode => {
     switch (key) {
@@ -1242,7 +1262,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                         skills: cv.skills,
                         title: e.role,
                         subtitle: [e.company, e.location].filter(Boolean).join(', '),
-                        current: [e.description, ...(e.highlights ?? [])].filter(Boolean).join('\n'),
+                        current: e.description,
                       })}
                     />
                   </div>
@@ -1285,7 +1305,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                         language: cvLang,
                         title: e.school,
                         subtitle: [e.degree, e.field].filter(Boolean).join(' · '),
-                        current: [e.description, ...(e.highlights ?? [])].filter(Boolean).join('\n'),
+                        current: e.description,
                       })}
                     />
                   </div>
@@ -1501,6 +1521,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
               setWordDraft(undefined);
             } else {
               setWordDraft({ bytes, key: wordKey });
+              allowLeave.current = false;
               setDirty(true);
               setNotice({ tone: "ok", text: cvLang === "vi" ? "Đã giữ tài liệu trong bản nháp. Lưu CV để lưu lên hệ thống." : "Document changes are staged. Save the CV to store them." });
             }
@@ -1618,7 +1639,17 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
             <div ref={stepFormRef} className="mt-8 space-y-6">
               {!groupedFields || stepKey === 'personal' ? renderStep() : (
                 <>
-                  {stepFields.includes('skills') && <div>{skillList}</div>}
+                  {skillColumns.map((column) => typeof column === 'number'
+                    ? <div key={column}>{column === 0 ? skillNamesInput : skillLevelsInput}</div>
+                    : <div key={column.id} className="grid gap-3">
+                        {(cv.skills ?? []).map((name) => <fieldset key={name}>
+                          <legend className="text-sm font-medium">{name}</legend>
+                          <CustomListInput field={column} vi={cvLang === 'vi'} value={cv.skillListValues?.[name]?.[column.id] ?? ''}
+                            onChange={(value) => update({ skillListValues: { ...cv.skillListValues,
+                              [name]: { ...cv.skillListValues?.[name], [column.id]: value },
+                            } })} />
+                        </fieldset>)}
+                      </div>)}
                   {templateStepFields.length > 0 && <PowerPointFieldsForm fields={templateStepFields} cv={cv} templateId={template.id}
                     vi={cvLang === 'vi'} lockIdentity={lockIdentity} assist={{ resumeId }} update={update} />}
                   {stepKey === 'finish' && needsDocumentFields &&
@@ -1711,6 +1742,7 @@ export function ResumeBuilder({ guest }: { guest?: GuestBuilderOptions } = {}) {
                     }
                     setLockedChoiceId(undefined);
                     setTemplateChoice({ routeId: routeTemplateId, id: selected.id });
+                    allowLeave.current = false;
                     setDirty(true);
                   }}
                   aria-label={c.changeTemplate}

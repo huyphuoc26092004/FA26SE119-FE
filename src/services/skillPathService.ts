@@ -1,3 +1,4 @@
+import { assessmentJobTitle } from '../utils/assessmentJobTitle';
 import type { AssessmentQuestion, LearningResource } from '../types/assessment';
 import { apiClient } from './apiClient';
 import { toQuestion, toResource } from './candidateService';
@@ -44,6 +45,7 @@ export interface SkillEvidence {
 export interface AssessmentConfiguration {
   questionCount: number;
   foundationQuestionCount: number;
+  deepSkills?: string[];
 }
 
 interface AssessmentBudget {
@@ -56,6 +58,14 @@ interface AssessmentBudget {
   recommended_practical_count: number;
   deep_assessment_question_count: number;
   deep_foundation_count: number;
+  deep_skill_options?: {
+    skill_name: string;
+    required_level: number | null;
+    priority?: number;
+    mandatory_alternative?: boolean;
+    question_count: number;
+    foundation_count: number;
+  }[];
   configured_question_count: number;
   configured_foundation_count: number;
   warnings: string[];
@@ -172,7 +182,7 @@ function toAssessment(session: ApiRow): JdAssessment {
     timeLimitSeconds: num(session.time_limit_seconds, questions.length * 90),
     expiresAt: str(session.expires_at),
     submittedAt: optStr(session.submitted_at),
-    jobTitle: str(session.target_job_title),
+    jobTitle: assessmentJobTitle(str(session.target_job_title)),
     jobId: str(session.market_job_id),
     resumeId: str(session.resume_id),
   };
@@ -390,7 +400,7 @@ export async function listJdAssessments(): Promise<JdAssessmentSummary[]> {
         id: str(s.id),
         jobId: str(s.market_job_id),
         resumeId: str(s.resume_id),
-        jobTitle: str(s.target_job_title),
+        jobTitle: assessmentJobTitle(str(s.target_job_title)),
         status: completed ? 'completed' : 'in_progress',
         score: completed && total ? Math.round((correct / total) * 100) : undefined,
         createdAt: str(s.created_at),
@@ -425,7 +435,7 @@ export async function listAssessmentHistory(): Promise<AssessmentHistoryItem[]> 
         id: str(s.id),
         jobId,
         resumeId: str(s.resume_id),
-        jobTitle: str(s.target_job_title) || '—',
+        jobTitle: assessmentJobTitle(str(s.target_job_title)) || '—',
         status: completed ? ('completed' as const) : ('in_progress' as const),
         score: completed && total ? Math.round((correct / total) * 100) : undefined,
         createdAt: str(s.created_at),

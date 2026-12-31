@@ -1,3 +1,4 @@
+import { notificationModule } from './notification-test-modules.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -44,6 +45,8 @@ function renderPage({ status = 'Ready', pending = false, error = null, downloade
   };
   const exports = {};
   runInNewContext(compiled, { exports, require: (name) => {
+      if (name.endsWith('/app/notifications')) return notificationModule;
+
     assert.ok(name in modules, `Unexpected import ${name}`);
     return modules[name];
   }, navigator: {}, window: {}, setTimeout });
@@ -102,7 +105,8 @@ test('server download errors are displayed and successful download alone invalid
   const successful = renderPage();
   successful.mutation.onMutate();
   successful.mutation.onSuccess();
-  assert.deepEqual(successful.states, [[2, false], [2, true]]);
+  assert.ok(notificationModule.useNotificationStore.getState().toasts.some((entry) => entry.tone === 'success'));
+  notificationModule.clearNotifications();
   assert.equal(successful.calls[0][0], 'invalidate');
   assert.equal(successful.calls[0][1].queryKey[1], 'cv-owned');
 });

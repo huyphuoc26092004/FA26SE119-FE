@@ -1,3 +1,5 @@
+import { toast as notify } from '../../app/notifications';
+import { confirmJobDeadline, upcomingJobDeadline } from '../../utils/jobDeadline';
 import { useState } from 'react';
 import { useParams, Link} from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -31,12 +33,11 @@ import { AiRecommendationFeedbackWidget } from '../../components/feedback/AiReco
 
 export default function JobMatchPage() {
   const { jobId = '' } = useParams<{ jobId: string }>();
-  const { t } = useTranslation();
+  const { t, isVietnamese } = useTranslation();
   const queryClient = useQueryClient();
 
   const [selectedResumeId, setSelectedResumeId] = useState<string>('');
   const [redirectModalOpen, setRedirectModalOpen] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Load job details
   const { data: job, isPending: isJobPending, isError: isJobError } = useQuery({
@@ -61,6 +62,10 @@ export default function JobMatchPage() {
   // Determine effective CV ID
   const effectiveResumeId = selectedResumeId || (resumes && resumes[0] ? resumes[0].id : '');
 
+  const [confirmedMatch, setConfirmedMatch] = useState('');
+  const matchingContext = JSON.stringify([jobId, job?.validThrough]);
+  const matchNeedsConfirmation = upcomingJobDeadline(job) !== null && confirmedMatch !== matchingContext;
+
   // Load semantic match
   const {
     data: matchData,
@@ -69,7 +74,7 @@ export default function JobMatchPage() {
   } = useQuery({
     queryKey: ['jobSemanticMatch', jobId, effectiveResumeId],
     queryFn: () => getJobSemanticMatch(jobId, effectiveResumeId),
-    enabled: !!jobId,
+    enabled: !!job && !matchNeedsConfirmation,
   });
 
   // Record external application mutation
@@ -78,8 +83,7 @@ export default function JobMatchPage() {
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['appliedJobs'] });
       setRedirectModalOpen(false);
-      setToastMessage(t('jobs.appliedSuccess'));
-      setTimeout(() => setToastMessage(null), 4500);
+      notify.success(t('jobs.appliedSuccess'));
 
       // Open external URL in new tab
       const externalUrl = result.targetUrl || job?.externalSource?.sourceUrl || 'https://itviec.com';
@@ -87,7 +91,20 @@ export default function JobMatchPage() {
     },
   });
 
-  if (isJobPending || isMatchPending) return <Loading />;
+  if (matchNeedsConfirmation) {
+    return (
+      <Card>
+        <p>{isVietnamese ? 'JD này còn tối đa 3 ngày trước khi hết hạn.' : 'This job closes within 3 days.'}</p>
+        <div className="mt-4 flex items-center gap-4">
+          <Button onClick={async () => {
+            if (await confirmJobDeadline(job, isVietnamese)) setConfirmedMatch(matchingContext);
+          }}>{isVietnamese ? 'Tiếp tục so khớp' : 'Continue matching'}</Button>
+          <Link to="/candidate/jobs">{isVietnamese ? 'Quay lại' : 'Go back'}</Link>
+        </div>
+      </Card>
+    );
+  }
+  if (isJobPending || (job && isMatchPending)) return <Loading />;
   if (isJobError || isMatchError || !job || !matchData) return <ErrorState />;
 
   const externalSource = job.externalSource || {
@@ -127,20 +144,6 @@ export default function JobMatchPage() {
   return (
     <>
       {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 flex items-center justify-between gap-3 rounded-2xl bg-slate-900 text-white px-5 py-3.5 shadow-sm border border-slate-700 animate-fade-in max-w-lg">
-          <div className="flex items-center gap-3">
-            <CheckCircle2 size={20} className="text-emerald-400 shrink-0" />
-            <p className="text-xs font-medium leading-relaxed">{toastMessage}</p>
-          </div>
-          <button
-            onClick={() => setToastMessage(null)}
-            className="text-slate-400 hover:text-white p-1 shrink-0"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
 
       {/* Breadcrumb Navigation */}
       <div className="mb-4 flex items-center gap-2 text-xs text-slate-500">

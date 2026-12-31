@@ -1,3 +1,4 @@
+import { confirmJobDeadline } from '../../utils/jobDeadline';
 import { templateLanguageLabel, templateLocale, templateSupportsLanguage } from '../../types/resumeTemplate';
 import { useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, Briefcase, File, Folder, Image, Palette, ShieldCheck, Star, X } from 'lucide-react';
@@ -213,11 +214,12 @@ function ResumeTemplateCatalog() {
   );
   const matchCount = shown.filter((s) => s.score > 0).length;
 
-  const open = (template: CvTemplate) => {
+  const open = async (template: CvTemplate) => {
     if (!template.canUse) {
       setLockedId(template.id);
       return;
     }
+    if ((jobId && !job) || !await confirmJobDeadline(job, isVietnamese)) return;
     navigate(`/candidate/resumes/create/${template.id}${job ? `?jobId=${encodeURIComponent(job.id)}` : ''}`);
   };
 

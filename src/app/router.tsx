@@ -40,6 +40,7 @@ import ResumeBuilderPage from '../pages/candidate/ResumeBuilderPage';
 import AiResumeGenerationPage from '../pages/candidate/AiResumeGenerationPage';
 import UploadResumePage from '../pages/candidate/UploadResumePage';
 import ResumeDetailsPage from '../pages/candidate/ResumeDetailsPage';
+import ResumeEditPage from '../pages/candidate/ResumeEditPage';
 import ResumeAnalysisPage from '../pages/candidate/ResumeAnalysisPage';
 import JobsPage from '../pages/candidate/JobsPage';
 import JobDetailsPage from '../pages/candidate/JobDetailsPage';
@@ -156,7 +157,7 @@ export const router = createBrowserRouter([
               { path: 'resumes/ai-builder', element: <AiResumeGenerationPage /> },
               { path: 'resumes/analysis', element: <ResumeAnalysisPage /> },
               { path: 'resumes/:resumeId', element: <ResumeDetailsPage /> },
-              { path: 'resumes/:resumeId/edit', element: <ResumeBuilderPage /> },
+              { path: 'resumes/:resumeId/edit', element: <ResumeEditPage /> },
               { path: 'resumes/:resumeId/analysis', element: <ResumeAnalysisPage /> },
               { path: 'jobs', element: <JobsPage /> },
               { path: 'jobs/:jobId', element: <JobDetailsPage /> },

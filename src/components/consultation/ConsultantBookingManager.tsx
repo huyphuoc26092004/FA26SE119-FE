@@ -1,3 +1,4 @@
+import { dialogs, notifyFailure, toast } from '../../app/notifications';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,16 +50,44 @@ export function bookingDisplayStatus(booking: ConsultationBooking, now: number):
 
 
 function useConsultantBookingAction(booking: ConsultationBooking) {
+  const { isVietnamese } = useTranslation();
   const client = useQueryClient();
-  return useMutation({
+  const mutation = useMutation({
     mutationFn: (action: 'accept' | 'decline' | 'complete') => bookingAction(booking.id, action),
-    onSuccess: () => {
+    onSuccess: (_, action) => {
+      const messages = {
+        accept: ['Đã xác nhận lịch tư vấn.', 'Consultation confirmed.'],
+        decline: ['Đã từ chối lịch tư vấn.', 'Consultation declined.'],
+        complete: ['Đã hoàn tất buổi tư vấn.', 'Consultation completed.'],
+      };
+      toast.success(messages[action][isVietnamese ? 0 : 1]);
       void client.invalidateQueries({ queryKey: ['consultation-bookings'] });
       void client.invalidateQueries({ queryKey: ['consultant-inbox'] });
       void client.invalidateQueries({ queryKey: ['consultation-detail', booking.thread_id] });
       void client.invalidateQueries({ queryKey: ['consultant-thread', booking.thread_id] });
     },
+    onError: (error) => notifyFailure(error),
   });
+
+  const requestDecision = async (action: 'accept' | 'decline') => {
+    if (mutation.isPending || booking.status !== 'PENDING' || Date.now() >= Date.parse(booking.starts_at)) return;
+    const message = action === 'accept'
+      ? (isVietnamese ? 'Bạn có muốn đồng ý và xác nhận lịch tư vấn này?' : 'Accept and confirm this consultation?')
+      : (isVietnamese ? 'Bạn có muốn từ chối lịch tư vấn này?' : 'Decline this consultation?');
+    await dialogs.confirm({
+      message,
+      tone: action === 'decline' ? 'danger' : 'info',
+      onConfirm: async () => {
+        if (Date.now() >= Date.parse(booking.starts_at)) {
+          toast.warning(isVietnamese ? 'Khung giờ tư vấn đã bắt đầu.' : 'The consultation slot has started.');
+          return;
+        }
+        await mutation.mutateAsync(action);
+      },
+    });
+  };
+
+  return { mutation, requestDecision };
 }
 
 export function ConsultantBookingCard({ booking, showLinks = true }: {
@@ -67,7 +96,7 @@ export function ConsultantBookingCard({ booking, showLinks = true }: {
 }) {
   const { isVietnamese: vi } = useTranslation();
   const now = useBookingClock();
-  const mutation = useConsultantBookingAction(booking);
+  const { mutation, requestDecision } = useConsultantBookingAction(booking);
   const format = (date: string) => new Date(date).toLocaleString(vi ? 'vi-VN' : 'en-GB');
   const ended = now >= new Date(booking.ends_at).getTime();
   const started = now >= new Date(booking.starts_at).getTime();
@@ -100,8 +129,8 @@ export function ConsultantBookingCard({ booking, showLinks = true }: {
       <div className="mt-4 flex flex-wrap gap-2">
         {booking.status === 'PENDING' && (
           <>
-            <button type="button" className={button} disabled={mutation.isPending || started} onClick={() => mutation.mutate('accept')}>{vi ? 'Tiếp nhận và xác nhận lịch' : 'Accept and confirm time'}</button>
-            <button type="button" className={secondary} disabled={mutation.isPending || started} onClick={() => mutation.mutate('decline')}>{vi ? 'Từ chối' : 'Decline'}</button>
+            <button type="button" className={button} disabled={mutation.isPending || started} onClick={() => requestDecision('accept')}>{vi ? 'Tiếp nhận và xác nhận lịch' : 'Accept and confirm time'}</button>
+            <button type="button" className={secondary} disabled={mutation.isPending || started} onClick={() => requestDecision('decline')}>{vi ? 'Từ chối' : 'Decline'}</button>
           </>
         )}
         {booking.status === 'ACCEPTED' && <button type="button" className={button} disabled={mutation.isPending || !ended} onClick={() => mutation.mutate('complete')}>{vi ? 'Hoàn tất tư vấn' : 'Complete consultation'}</button>}
@@ -140,7 +169,7 @@ export function ConsultantBookingRow({ booking, showLinks = true }: {
 }) {
   const { isVietnamese: vi } = useTranslation();
   const now = useBookingClock();
-  const mutation = useConsultantBookingAction(booking);
+  const { mutation, requestDecision } = useConsultantBookingAction(booking);
   const locale = vi ? 'vi-VN' : 'en-GB';
   const starts = new Date(booking.starts_at);
   const ends = new Date(booking.ends_at);
@@ -210,10 +239,10 @@ export function ConsultantBookingRow({ booking, showLinks = true }: {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             {isPending && (
               <>
-                <button type="button" className={smallPrimary} disabled={mutation.isPending || started} onClick={() => mutation.mutate('accept')}>
+                <button type="button" className={smallPrimary} disabled={mutation.isPending || started} onClick={() => requestDecision('accept')}>
                   {vi ? 'Tiếp nhận và xác nhận lịch' : 'Accept and confirm time'}
                 </button>
-                <button type="button" className={`${textLink} text-[13px] text-slate-600 hover:text-danger`} disabled={mutation.isPending || started} onClick={() => mutation.mutate('decline')}>
+                <button type="button" className={`${textLink} text-[13px] text-slate-600 hover:text-danger`} disabled={mutation.isPending || started} onClick={() => requestDecision('decline')}>
                   {vi ? 'Từ chối' : 'Decline'}
                 </button>
               </>
