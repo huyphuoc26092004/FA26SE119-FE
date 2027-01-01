@@ -2,9 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/api_client.dart';
 import '../../core/i18n.dart';
+import '../../core/json.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
@@ -164,8 +166,8 @@ class _Advice extends ConsumerWidget {
     if (threadId.isEmpty) return const SizedBox.shrink();
     final value = ref.watch(adviceProvider(threadId));
     final missing = value.hasError && ApiException.from(value.error!).status == 404;
-    final waiting = Section(title: tr('Báo cáo tư vấn', 'Consultation report'), children: [
-      BodyText(tr('Tư vấn viên chưa gửi báo cáo. Bạn sẽ thấy ở đây khi có.', 'The consultant has not sent the report yet. It appears here.'), color: AppColors.muted),
+    final waiting = Section(title: tr('Báo cáo tư vấn nghề nghiệp', 'Career consultation report'), children: [
+      BodyText(tr('Chưa có báo cáo tư vấn được công bố.', 'No career consultation report has been published.'), color: AppColors.muted),
     ]);
     if (missing) return waiting;
     return AsyncView(
@@ -175,13 +177,36 @@ class _Advice extends ConsumerWidget {
       data: (a) => !a.published
           ? waiting
           : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              SectionTitle(tr('Báo cáo tư vấn', 'Consultation report')),
-              BodyText(formatDateTime(a.publishedAt), size: 13, color: AppColors.muted),
+              SectionTitle(tr('Báo cáo tư vấn nghề nghiệp', 'Career consultation report')),
+              if (a.consultantName case final name?)
+                BodyText('${tr('Tư vấn viên', 'Consultant')} · $name', size: 13, color: AppColors.muted),
+              for (final (label, value) in [
+                (tr('Ngày tư vấn', 'Session date'), a.consultationAt),
+                (tr('Công bố', 'Published'), a.publishedAt),
+                (tr('Cập nhật', 'Updated'), a.updatedAt),
+              ])
+                if (value != null) BodyText('$label · ${formatDateTime(value)}', size: 13, color: AppColors.muted),
               for (final s in a.sections) ...[
                 const SizedBox(height: 12),
                 Section(title: s.title, children: [
                   if (s.summary != null) BodyText(s.summary!),
                   for (final (label, items) in s.groups) ...[const SizedBox(height: 10), FieldLabel(label), BulletList(items)],
+                ]),
+              ],
+              if (a.jobs.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Section(title: tr('Công việc đề xuất', 'Recommended jobs'), children: [
+                  for (final job in a.jobs)
+                    if (str(job, ['id']) case final id?)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(str(job, ['title']) ?? tr('Xem công việc', 'View job')),
+                        subtitle: switch (str(job, ['company'])) {
+                          final company? => Text(company),
+                          null => null,
+                        },
+                        onTap: () => context.push('/jobs/${Uri.encodeComponent(id)}'),
+                      ),
                 ]),
               ],
             ]),

@@ -271,7 +271,8 @@ export default function ConsultationDetailsPage() {
   const status: ConsultationStatus = booking ? bookingDisplayStatus(booking, now) : request.status;
   const isOpen = status !== 'CANCELLED' && status !== 'COMPLETED';
   const isBookedSession = !!booking || request.requestType === 'SESSION_BOOKING';
-  const canWriteReport = booking ? ['ACCEPTED', 'COMPLETED'].includes(booking.status) && !booking.credit_refunded : !isBookedSession && isOpen;
+  const canWriteNotes = booking ? ['ACCEPTED', 'COMPLETED'].includes(booking.status) && !booking.credit_refunded : !isBookedSession && isOpen;
+  const canWriteReport = booking ? booking.status === 'COMPLETED' && !booking.credit_refunded : !isBookedSession && status === 'COMPLETED';
   const live = status === 'SCHEDULED' || status === 'IN_PROGRESS';
   const scheduledLabel = formatDateTime(booking?.starts_at ?? request.meeting.scheduledAt, locale);
   const line2 =
@@ -453,8 +454,7 @@ export default function ConsultationDetailsPage() {
           {booking && <ConsultationPreparation booking={booking} />}
 
           <ConsultationReportEditor key={request.id} consultationId={request.id}
-            candidateName={request.candidate.name} candidateRole={booking?.target_role ?? request.candidate.targetRole}
-            resumeId={isBookedSession ? booking?.resume_id ?? undefined : request.candidate.attachedResumeId} writable={canWriteReport} />
+            writable={canWriteReport} notesWritable={canWriteNotes} skills={request.candidate.topSkills} />
 
           {/* 04 Messages */}
           {!isBookedSession && <section>

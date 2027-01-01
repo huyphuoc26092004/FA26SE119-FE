@@ -1524,16 +1524,105 @@ class ConsultationMessage {
   final DateTime? sentAt;
 }
 
-/// The consultant's written report (GET /consultations/{threadId}/advice),
-/// flattened into titled sections; empty parts are left out.
+/// Published career report and legacy advice displayed in the same reader.
 class ConsultationAdvice {
   ConsultationAdvice.fromJson(Json j)
       : published = j['status'] == 'PUBLISHED',
-        publishedAt = date(j, ['publishedAt', 'updatedAt']),
-        sections = _sections(asMap(j['advice']));
+        publishedAt = date(j, ['publishedAt']),
+        consultationAt = date(j, ['consultationAt']),
+        updatedAt = date(j, ['updatedAt']),
+        consultantName = str(j, ['consultantName']) ?? str(asMap(j['legacyAdvice'] ?? j['advice']), ['consultantName']),
+        jobs = j['status'] == 'PUBLISHED' ? maps(asMap(j['content']), ['jobs']) : const [],
+        sections = j['status'] != 'PUBLISHED'
+            ? const []
+            : j['content'] is Map
+                ? _careerSections(asMap(j['content']))
+                : _sections(asMap(j['legacyAdvice'] ?? j['advice']));
   final bool published;
-  final DateTime? publishedAt;
+  final DateTime? publishedAt, consultationAt, updatedAt;
+  final String? consultantName;
   final List<AdviceSection> sections;
+  final List<Json> jobs;
+
+  static List<AdviceSection> _careerSections(Json content) {
+    const labels = {
+      'APPLY_NOW': 'Nên ứng tuyển ngay',
+      'PREPARE': 'Cần chuẩn bị thêm',
+      'FUTURE': 'Định hướng tương lai',
+      'INSUFFICIENT_DATA': 'Chưa đủ dữ kiện',
+      'BELOW_TARGET': 'Chưa đạt yêu cầu',
+      'HIGH': 'Cao',
+      'MEDIUM': 'Trung bình',
+      'LOW': 'Thấp',
+      'UNKNOWN': 'Chưa đủ dữ kiện',
+      'MONTH': 'Theo tháng',
+      'YEAR': 'Theo năm',
+      'HOUR': 'Theo giờ',
+      'GROSS': 'Gross',
+      'NET': 'Net',
+    };
+    List<(String, List<String>)> fields(Json data, Map<String, String> names) => [
+      for (final MapEntry(key: key, value: label) in names.entries)
+        if (str(data, [key]) case final value?)
+          (label, [const {'level', 'assessment', 'priority'}.contains(key) ? labels[value] ?? value : value]),
+    ];
+    AdviceSection? section(String key, String title, Map<String, String> names) {
+      final groups = fields(asMap(content[key]), names);
+      return groups.isEmpty ? null : AdviceSection(title, null, groups);
+    }
+
+    final positions = <AdviceSection>[];
+    for (final position in maps(content, ['positions'])) {
+      final salary = asMap(position['salary']);
+      final currency = str(salary, ['currency']) ?? 'VND';
+      final fit = number(position, ['fitPercent']);
+      positions.add(AdviceSection(str(position, ['title']) ?? 'Vị trí phù hợp', null, [
+        ...fields(position, {
+          'level': 'Cấp độ phù hợp', 'fit': 'Mức độ phù hợp', 'reason': 'Lý do đề xuất',
+          'matchedSkills': 'Kỹ năng đáp ứng', 'missingSkills': 'Kỹ năng cần bổ sung', 'priority': 'Ưu tiên ứng tuyển',
+        }),
+        if (fit != null && fit >= 0 && fit <= 100) ('Tỷ lệ phù hợp', ['${trimNumber(fit)}%']),
+        if (salary.isNotEmpty) ('Mức lương kỳ vọng (tham khảo)', [
+          for (final (key, label) in [('min', 'Tối thiểu'), ('max', 'Tối đa'), ('target', 'Khi thương lượng')])
+            if (number(salary, [key]) case final amount?) '$label: ${money(amount, currency)}',
+          if (str(salary, ['period']) case final period?) labels[period] ?? period,
+          if (str(salary, ['type']) case final type?) labels[type] ?? type,
+          ?str(salary, ['location']), ?str(salary, ['basis']),
+        ]),
+      ]));
+    }
+    return [
+      ?section('overview', 'Tổng quan năng lực', {
+        'summary': 'Nhận xét', 'level': 'Cấp độ chuyên môn', 'strengths': 'Điểm mạnh',
+        'improvements': 'Điểm cần cải thiện', 'readiness': 'Mức độ sẵn sàng',
+      }),
+      ...positions,
+      for (final skill in maps(content, ['skillGaps']))
+        AdviceSection(str(skill, ['name']) ?? 'Khoảng cách kỹ năng', null, fields(skill, {
+          'current': 'Mức hiện tại', 'target': 'Mức cần đạt', 'assessment': 'Kết quả đánh giá',
+          'priority': 'Ưu tiên cải thiện', 'notes': 'Nhận xét', 'method': 'Phương pháp cải thiện',
+        })),
+      ?section('application', 'Lời khuyên ứng tuyển', {
+        'strategy': 'Chiến lược', 'priorityRoles': 'Vị trí ưu tiên', 'companyTypes': 'Loại hình công ty',
+        'keywords': 'Từ khóa', 'negotiation': 'Thương lượng lương', 'risks': 'Lưu ý và rủi ro',
+      }),
+      for (final phase in maps(content, ['roadmap']))
+        AdviceSection(str(phase, ['name']) ?? 'Lộ trình phát triển', null, fields(phase, {
+          'duration': 'Thời gian', 'goal': 'Mục tiêu', 'skills': 'Kỹ năng cần phát triển',
+          'actions': 'Công việc cần làm', 'outcome': 'Kết quả kỳ vọng', 'resources': 'Tài liệu',
+        })),
+      ?section('cv', 'Đề xuất cải thiện CV', {
+        'additions': 'Nội dung bổ sung', 'revisions': 'Nội dung chỉnh sửa', 'skills': 'Kỹ năng cần làm nổi bật',
+        'experience': 'Kinh nghiệm và dự án', 'avoid': 'Điểm cần tránh',
+      }),
+      ?section('interview', 'Chuẩn bị phỏng vấn', {
+        'knowledge': 'Kiến thức chuyên môn', 'topics': 'Chủ đề', 'softSkills': 'Kỹ năng mềm', 'tips': 'Lời khuyên',
+      }),
+      ?section('conclusion', 'Kết luận của tư vấn viên', {
+        'summary': 'Tổng kết', 'direction': 'Định hướng', 'nextSteps': 'Hành động tiếp theo', 'message': 'Lời nhắn',
+      }),
+    ];
+  }
 
   static List<AdviceSection> _sections(Json a) {
     final cv = asMap(a['cvAdvice']), career = asMap(a['careerAdvice']), salary = asMap(a['salaryAdvice']);

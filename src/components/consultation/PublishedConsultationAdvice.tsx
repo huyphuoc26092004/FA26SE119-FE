@@ -1,30 +1,46 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getConsultationAdviceReport } from '../../services/consultationReportService';
+import { careerReportKey, getCareerReport } from '../../services/careerReportService';
+import { normalizeConsultationAdvice } from '../../services/consultationReportService';
 import ConsultationAdviceBuilder from './ConsultationAdviceBuilder';
+import CareerReportView from './CareerReportView';
 import { useTranslation } from '../../i18n';
 
-/** `bare`: chỉ hiện nội dung phiếu (đã mở sẵn), nút bật/tắt do trang cha đặt. */
 export default function PublishedConsultationAdvice({ consultationId, candidateName = '', candidateRole = '', bare = false }: {
   consultationId: string; candidateName?: string; candidateRole?: string; bare?: boolean;
 }) {
   const [toggled, setOpen] = useState(false);
   const open = bare || toggled;
   const { isVietnamese: vi } = useTranslation();
-  const report = useQuery({ queryKey: ['candidate-consultation-report', consultationId], queryFn: () => getConsultationAdviceReport(consultationId), enabled: open, staleTime: 0 });
-  const application = report.data?.advice.applicationAdvice;
+  const report = useQuery({
+    queryKey: careerReportKey(consultationId, 'candidate'),
+    queryFn: () => getCareerReport(consultationId),
+    enabled: open,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const published = !report.isFetching && report.isSuccess && report.data.status === 'PUBLISHED' ? report.data : undefined;
+  const legacy = published?.legacyAdvice ? normalizeConsultationAdvice(published.legacyAdvice) : undefined;
   const body = open && <div className={bare ? 'space-y-5' : 'mt-5 space-y-5'}>
-      {report.isPending && <p className="text-sm text-slate-500">{vi ? 'Đang tải phiếu tư vấn…' : 'Loading report…'}</p>}{report.error && <p role="alert" className="text-sm text-danger">{report.error.message}</p>}
-      {report.data?.status !== 'PUBLISHED' && report.isSuccess && <p className="text-sm text-slate-500">{vi ? 'Tư vấn viên chưa gửi phiếu tư vấn.' : 'Your consultant has not published a report yet.'}</p>}
-      {report.data?.status === 'PUBLISHED' && <>
-        <p className="text-xs text-slate-500">{vi ? 'Cập nhật' : 'Updated'}: {new Date(report.data.updatedAt || report.data.publishedAt || '').toLocaleString(vi ? 'vi-VN' : 'en-GB')}</p>
-        <section className="space-y-3"><h3 className="font-medium">{vi ? 'Lời khuyên ứng tuyển' : 'Application advice'}</h3><p className="whitespace-pre-wrap text-sm leading-6">{application?.summary}</p>{([['coverLetterTips', 'Thư ứng tuyển'], ['emailTips', 'Email ứng tuyển'], ['applicationChecklist', 'Việc cần làm']] as const).map(([key, title]) => application?.[key].length ? <div key={key}><h4 className="text-sm font-medium">{title}</h4><ul className="mt-2 list-disc space-y-1 pl-5 text-sm">{application[key].map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null)}</section>
-        <ConsultationAdviceBuilder key={report.data.version} initialAdvice={report.data.advice} candidateName={candidateName} candidateRole={candidateRole} readOnly />
-      </>}
-    </div>;
+    {report.isFetching && <p role="status" className="text-sm text-slate-500">{vi ? 'Đang tải báo cáo tư vấn…' : 'Loading report…'}</p>}
+    {report.error && <p role="alert" className="text-sm text-danger">{report.error.message}</p>}
+    {!report.isFetching && report.isSuccess && !published && <p className="text-sm text-slate-500">
+      {vi ? 'Chưa có báo cáo tư vấn được công bố.' : 'No career consultation report has been published.'}
+    </p>}
+    {published && <CareerReportView report={published} />}
+    {legacy && <div className="space-y-4">
+      {legacy.applicationAdvice?.summary && <section className="space-y-2">
+        <h3 className="font-medium">Lời khuyên ứng tuyển</h3>
+        <p className="whitespace-pre-wrap text-sm">{legacy.applicationAdvice.summary}</p>
+        {[...legacy.applicationAdvice.coverLetterTips, ...legacy.applicationAdvice.emailTips, ...legacy.applicationAdvice.applicationChecklist]
+          .map((item, index) => <p key={index} className="whitespace-pre-wrap text-sm">{item}</p>)}
+      </section>}
+      <ConsultationAdviceBuilder key={published?.version} initialAdvice={legacy} candidateName={candidateName} candidateRole={candidateRole} readOnly />
+    </div>}
+  </div>;
   if (bare) return body || null;
   return <details className="mt-5 rounded-xl border border-border p-4" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer text-sm font-medium text-brand">{vi ? 'Xem phiếu tư vấn của tư vấn viên' : 'View consultant advice report'}</summary>
+    <summary className="cursor-pointer text-sm font-medium text-brand">{vi ? 'Xem báo cáo tư vấn nghề nghiệp' : 'View career consultation report'}</summary>
     {body}
   </details>;
 }

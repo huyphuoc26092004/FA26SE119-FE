@@ -143,7 +143,7 @@ function BookingRow({
       )}
       {hasAdvice && (
         <button type="button" aria-expanded={panel === 'advice'} onClick={() => toggle('advice')} className={linkClass(panel === 'advice')}>
-          {vi ? 'Phiếu tư vấn' : 'Advice report'}
+          {vi ? 'Báo cáo tư vấn nghề nghiệp' : 'Career consultation report'}
         </button>
       )}
     </>

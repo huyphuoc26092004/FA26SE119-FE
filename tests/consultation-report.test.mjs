@@ -7,12 +7,15 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-let server, client, service, Editor, requests, reply;
+let server, client, service, careerService, reportFields, Editor, View, requests, reply;
 const priorStorage = globalThis.sessionStorage;
 before(async () => {
   globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   server = await createServer({ configFile: false, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true }, appType: 'custom' });
   service = await server.ssrLoadModule('/src/services/consultationReportService.ts');
+  careerService = await server.ssrLoadModule('/src/services/careerReportService.ts');
+  reportFields = await server.ssrLoadModule('/src/components/consultation/careerReportFields.ts');
+  ({ default: View } = await server.ssrLoadModule('/src/components/consultation/CareerReportView.tsx'));
   ({ apiClient: client } = await server.ssrLoadModule('/src/services/apiClient.ts'));
   ({ default: Editor } = await server.ssrLoadModule('/src/components/consultation/ConsultationReportEditor.tsx'));
   client.defaults.adapter = async (config) => {
@@ -74,17 +77,56 @@ test('publication requires CV, career and application guidance while optional pi
 test('consultant workspace exposes persistent draft/publication controls only for writable sessions', () => {
   const render = (writable) => {
     const cache = new QueryClient();
-    cache.setQueryData(['consultation-report', 'booked-thread'], { ...report('DRAFT', 1), advice: completeAdvice() });
+    cache.setQueryData(careerService.careerReportKey('booked-thread', 'consultant'), { status: 'DRAFT', version: 1, content: {} });
     cache.setQueryData(['consultation-private-notes', 'booked-thread'], { consultationId: 'booked-thread', consultantId: 'advisor', notes: 'Private note', rubric: {}, version: 0 });
     try { return renderToStaticMarkup(React.createElement(QueryClientProvider, { client: cache }, React.createElement(Editor, { consultationId: 'booked-thread', candidateName: 'Candidate', candidateRole: 'Backend', writable }))); }
     finally { cache.clear(); }
   };
   const active = render(true);
   assert.match(active, /Lưu bản nháp/);
-  assert.match(active, /Publish to candidate|Gửi phiếu cho ứng viên/);
+  assert.match(active, /Công bố báo cáo/);
+  assert.match(active, /Xem trước/);
+  assert.match(active, /Thêm vị trí/);
+  assert.match(active, /Thêm kỹ năng/);
+  assert.match(active, /Thêm giai đoạn/);
   assert.match(active, /Private note/);
   const inactive = render(false);
-  assert.doesNotMatch(inactive, /Lưu bản nháp|Publish to candidate|Gửi phiếu cho ứng viên/);
+  assert.doesNotMatch(inactive, /Lưu bản nháp|Công bố báo cáo/);
   assert.match(inactive, /disabled=""/);
   assert.equal(requests.length, 0);
+});
+
+test('career report uses versioned draft, publication and withdrawal operations', async () => {
+  const content = { overview: { summary: 'Overview' }, conclusion: { direction: 'Backend' } };
+  reply = ({ data }) => {
+    const input = JSON.parse(data);
+    return { status: input.status, version: input.expectedVersion + 1 };
+  };
+  let version = 0;
+  for (const status of ['DRAFT', 'PUBLISHED', 'DRAFT', 'PUBLISHED', 'UNPUBLISHED']) {
+    const saved = await careerService.saveCareerReport('booked-thread', version, status, status === 'UNPUBLISHED' ? undefined : content);
+    version = saved.version;
+  }
+  assert.equal(version, 5);
+  assert.ok(requests.every(({ method, url }) => method === 'put' && url === '/consultations/booked-thread/career-report'));
+  assert.deepEqual(JSON.parse(requests[4].data), { expectedVersion: 4, status: 'UNPUBLISHED' });
+});
+
+test('preview hides empty sections and renders one progress bar for one valid fit score', () => {
+  const render = (content) => renderToStaticMarkup(React.createElement(View, { report: { status: 'DRAFT', content } }));
+  assert.doesNotMatch(render({}), /Tổng quan năng lực|Khoảng cách kỹ năng|Mức lương kỳ vọng/);
+  const preview = render({ positions: [{ title: 'Backend developer', fitPercent: 0 }, { title: 'QA analyst' }] });
+  assert.match(preview, /Backend developer/);
+  assert.equal((preview.match(/<progress/g) ?? []).length, 1);
+  assert.doesNotMatch(preview, /Mức lương kỳ vọng|<textarea/);
+});
+
+test('publication validates sections and list entries before confirmation', () => {
+  assert.ok(reportFields.publishError({}));
+  const content = { overview: { summary: 'Summary' }, conclusion: { direction: 'Backend' } };
+  assert.equal(reportFields.publishError(content), undefined);
+  assert.ok(reportFields.publishError({ ...content, positions: [{}] }));
+  assert.ok(reportFields.publishError({ ...content, skillGaps: [{ name: 'SQL' }] }));
+  assert.ok(reportFields.publishError({ ...content, roadmap: [{}] }));
+  assert.equal(reportFields.publishError({ ...content, skillGaps: [{ name: 'SQL', assessment: 'INSUFFICIENT_DATA' }] }), undefined);
 });
