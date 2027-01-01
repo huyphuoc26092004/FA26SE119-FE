@@ -12,6 +12,49 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Rows look like the backend's answers; expected values are what the web shows.
 void main() {
+  group('career consultation report', () {
+    test('reads published sections, optional salary, and verified jobs', () {
+      final report = ConsultationAdvice.fromJson({
+        'status': 'PUBLISHED',
+        'consultantName': 'Consultant',
+        'publishedAt': '2026-11-01T09:00:00Z',
+        'content': {
+          'overview': {'summary': 'Candidate overview'},
+          'positions': [
+            {'title': 'Developer', 'fitPercent': 0, 'salary': {'target': 10000000, 'currency': 'VND'}},
+          ],
+          'skillGaps': [
+            {'name': 'SQL', 'assessment': 'INSUFFICIENT_DATA'},
+          ],
+          'roadmap': [
+            {'name': 'First month'},
+          ],
+          'jobs': [
+            {'id': 'job-id', 'title': 'Verified JD'},
+          ],
+        },
+      });
+      expect(report.published, isTrue);
+      expect(report.consultantName, 'Consultant');
+      expect(report.publishedAt?.toUtc(), DateTime.utc(2026, 11, 1, 9));
+      expect(report.sections.map((section) => section.title), ['Tổng quan năng lực', 'Developer', 'SQL', 'First month']);
+      expect(report.sections[1].groups.firstWhere((group) => group.$1 == 'Tỷ lệ phù hợp').$2, ['0%']);
+      expect(report.sections[2].groups.single.$2, ['Chưa đủ dữ kiện']);
+      expect(report.jobs.single['title'], 'Verified JD');
+    });
+
+    test('preserves legacy publications and discards unpublished content', () {
+      final legacy = {'applicationAdvice': {'summary': 'Tailor the application'}};
+      expect(ConsultationAdvice.fromJson({'status': 'PUBLISHED', 'legacyAdvice': legacy}).sections.single.summary,
+          'Tailor the application');
+      for (final status in ['EMPTY', 'DRAFT', 'UNPUBLISHED']) {
+        final report = ConsultationAdvice.fromJson({'status': status, 'legacyAdvice': legacy});
+        expect(report.published, isFalse);
+        expect(report.sections, isEmpty);
+      }
+    });
+  });
+
   group('assessment answer selection', () {
     test('legacy questions replace the previous answer', () {
       final question = AssessmentQuestion.fromJson({'id': 'q1'});

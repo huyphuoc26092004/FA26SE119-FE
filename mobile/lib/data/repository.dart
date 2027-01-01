@@ -537,7 +537,7 @@ class CandidateRepository {
       api.post('/consultation-bookings/$id/rating', data: {'rating': rating, 'comment': comment.trim()});
 
   Future<ConsultationAdvice> advice(String threadId) async =>
-      ConsultationAdvice.fromJson(asMap(await api.get('/consultations/$threadId/advice')));
+      ConsultationAdvice.fromJson(asMap(await api.get('/consultations/$threadId/career-report')));
 
   /// Chat consultations from before bookings existed; a booking also makes a
   /// thread, which is left out here.
